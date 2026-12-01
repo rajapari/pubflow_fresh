@@ -2,6 +2,12 @@
 
 export const AUTH_TOKEN_KEY         = 'pubflow_token'
 export const AUTH_REFRESH_TOKEN_KEY = 'pubflow_refresh_token'
+// The ID token, not the access token — Keycloak's RP-initiated logout uses
+// it as `id_token_hint` so it can end the browser's SSO session with one
+// click instead of showing its own "Do you want to log out?" confirmation
+// page (which it falls back to without a hint, since anyone could otherwise
+// link straight to the logout endpoint and force-log-out a visitor).
+export const AUTH_ID_TOKEN_KEY       = 'pubflow_id_token'
 
 const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:'
 
@@ -23,11 +29,22 @@ export function getRefreshToken(): string | null {
   try { return localStorage.getItem(AUTH_REFRESH_TOKEN_KEY) } catch { return null }
 }
 
+export function saveIdToken(token: string) {
+  if (typeof window === 'undefined') return
+  try { localStorage.setItem(AUTH_ID_TOKEN_KEY, token) } catch { /* no-op */ }
+}
+
+export function getIdToken(): string | null {
+  if (typeof window === 'undefined') return null
+  try { return localStorage.getItem(AUTH_ID_TOKEN_KEY) } catch { return null }
+}
+
 export function clearAuthToken() {
   if (typeof window === 'undefined') return
   try {
     localStorage.removeItem(AUTH_TOKEN_KEY)
     localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY)
+    localStorage.removeItem(AUTH_ID_TOKEN_KEY)
     document.cookie = `${AUTH_TOKEN_KEY}=; path=/; max-age=0`
   } catch { /* no-op */ }
 }
@@ -77,6 +94,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     if (!data.access_token) return null
     saveAuthToken(data.access_token)
     if (data.refresh_token) saveRefreshToken(data.refresh_token)
+    if (data.id_token) saveIdToken(data.id_token)
     return data.access_token as string
   } catch {
     return null

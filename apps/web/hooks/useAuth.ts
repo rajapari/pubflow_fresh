@@ -1,18 +1,18 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import Keycloak from 'keycloak-js'
-import { saveAuthToken, clearAuthToken, getAuthToken, getTokenExpiry, refreshAccessToken } from '@/lib/auth'
+import { saveAuthToken, clearAuthToken, getAuthToken, getTokenExpiry, refreshAccessToken, saveIdToken, getIdToken } from '@/lib/auth'
 import { trpc } from '@/lib/trpc-client'
+
+const KC_URL       = process.env.NEXT_PUBLIC_KEYCLOAK_URL       ?? 'http://localhost:8080'
+const KC_REALM     = process.env.NEXT_PUBLIC_KEYCLOAK_REALM     ?? 'pubflow'
+const KC_CLIENT_ID = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? 'pubflow-web'
 
 let kc: Keycloak | null = null
 let kcInitPromise: Promise<boolean> | null = null
 
 function getKC() {
-  if (!kc) kc = new Keycloak({
-    url:      process.env.NEXT_PUBLIC_KEYCLOAK_URL       ?? 'http://localhost:8080',
-    realm:    process.env.NEXT_PUBLIC_KEYCLOAK_REALM     ?? 'pubflow',
-    clientId: process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? 'pubflow-web',
-  })
+  if (!kc) kc = new Keycloak({ url: KC_URL, realm: KC_REALM, clientId: KC_CLIENT_ID })
   return kc
 }
 
@@ -130,11 +130,15 @@ export function useAuth() {
       .then((ok) => {
         if (ok && k.token && k.tokenParsed) {
           saveAuthToken(k.token)
+          if (k.idToken) saveIdToken(k.idToken)
           setAuthed(true)
 
           intervalId = setInterval(() => {
             k.updateToken(60)
-              .then((refreshed) => { if (refreshed && k.token) saveAuthToken(k.token) })
+              .then((refreshed) => {
+                if (refreshed && k.token) saveAuthToken(k.token)
+                if (refreshed && k.idToken) saveIdToken(k.idToken)
+              })
               .catch(() => console.warn('Token refresh failed'))
           }, 30_000)
         }
@@ -174,17 +178,36 @@ export function useAuth() {
     })
   }, [])
 
+  // Keycloak-js's own `.logout()` needs `.init()` to have actually resolved
+  // first — it builds the logout URL from state (authServerUrl/realm/
+  // endpoints) that only `init()` sets up, never the constructor. Most
+  // pages (anything loaded from a localStorage token, i.e. everywhere
+  // except /auth/callback) never call init() at all, so `kcInitPromise` was
+  // null there and this used to skip Keycloak's logout endpoint entirely —
+  // clearing only our own app token while Keycloak's own SSO session
+  // cookie stayed alive. Clicking "Sign In" again then silently
+  // re-authenticated as the same user with no password prompt, since the
+  // browser still had a valid Keycloak session. Confirmed live.
+  //
+  // Fix: always redirect to Keycloak's real end-session endpoint, built
+  // directly from the same config passed to `new Keycloak(...)` — this
+  // needs no init() at all, so it works whether or not this page ever
+  // initialized the SDK.
   const logout = useCallback(() => {
+    // Read the ID token before clearing it — without `id_token_hint`,
+    // Keycloak can't tell this request apart from anyone just linking to
+    // the logout endpoint, so it shows its own "Do you want to log out?"
+    // confirmation page instead of ending the session right away.
+    // Confirmed live: omitting it turned one click into two, with a
+    // jarring, unbranded Keycloak page in between.
+    const idToken = getIdToken()
     clearAuthToken()
-    if (kcInitPromise) {
-      try {
-        getKC().logout({ redirectUri: window.location.origin })
-        return
-      } catch {
-        // fall through to manual redirect below
-      }
-    }
-    window.location.href = '/'
+    const redirectUri = window.location.origin
+    let logoutUrl = `${KC_URL}/realms/${KC_REALM}/protocol/openid-connect/logout`
+      + `?client_id=${encodeURIComponent(KC_CLIENT_ID)}`
+      + `&post_logout_redirect_uri=${encodeURIComponent(redirectUri)}`
+    if (idToken) logoutUrl += `&id_token_hint=${encodeURIComponent(idToken)}`
+    window.location.href = logoutUrl
   }, [])
 
   // The database is the only source of truth for role/profile — see the
