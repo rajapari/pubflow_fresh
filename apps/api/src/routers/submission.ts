@@ -913,6 +913,29 @@ export const submissionRouter = router({
       if (!isValidTransition(sub.status, input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot transition from ${sub.status} to ${input.toStatus}` })
 
+      // Copy editing has its own dedicated endpoints (copyEdit.assign/approve)
+      // that create/complete the actual task alongside the status move — this
+      // generic transition must never be used to skip past either step, or a
+      // paper reaches ARTWORK_PROCESSING with no copy edit ever having
+      // happened at all.
+      if (sub.status === 'ACCEPTED' && input.toStatus === 'COPY_EDITING') {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Assign a copy editor first (copyEdit.assign) — this transitions the submission for you.',
+        })
+      }
+      if (sub.status === 'COPY_EDITING' && input.toStatus === 'ARTWORK_PROCESSING') {
+        const approved = await prisma.copyEdit.findFirst({
+          where: { submissionId: input.submissionId, status: 'APPROVED' },
+        })
+        if (!approved) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: 'The copy edit must be approved first (copyEdit.approve) — this transitions the submission for you.',
+          })
+        }
+      }
+
       // Preflight gate: a PDF_PRINT output must have passed (or warned — not
       // failed) preflight before the submission can move into PROOF_REVIEW.
       // No PDF_PRINT output at all is not itself a block (some publications

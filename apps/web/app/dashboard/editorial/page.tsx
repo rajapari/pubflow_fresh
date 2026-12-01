@@ -14,13 +14,21 @@ import { hasMinRole, type UserRole } from '@pubflow/types'
 const TABS = [
   { key: 'incoming',   label: 'Incoming',    statuses: ['SUBMITTED', 'DESK_REVIEW'] },
   { key: 'review',     label: 'Peer Review', statuses: ['PEER_REVIEW', 'REVISED'] },
-  { key: 'production', label: 'Production',  statuses: ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW'] },
+  // APPROVED belongs here too — it's the final production stage (ready to
+  // publish), not a dead end. It used to fall into neither this tab nor
+  // "Incoming"/"Peer Review", only "All", with no action shown either way.
+  { key: 'production', label: 'Production',  statuses: ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'APPROVED'] },
   { key: 'all',        label: 'All',         statuses: [] },
 ] as const
 
 type TabKey = typeof TABS[number]['key']
 
 interface AssignModal {
+  submissionId: string
+  submissionTitle: string
+}
+
+interface CopyEditModal {
   submissionId: string
   submissionTitle: string
 }
@@ -41,6 +49,7 @@ export default function EditorialPage() {
   const [page, setPage]                 = useState(1)
   const [assignModal, setAssignModal]   = useState<AssignModal | null>(null)
   const [decisionModal, setDecisionModal] = useState<DecisionModal | null>(null)
+  const [copyEditModal, setCopyEditModal] = useState<CopyEditModal | null>(null)
   const { locked, guard } = useActionLock()
 
   const tab = TABS.find(t => t.key === activeTab)!
@@ -60,15 +69,19 @@ export default function EditorialPage() {
   )
 
   const reviewersQ = trpc.user.list.useQuery({ role: 'PEER_REVIEWER' }, { enabled: !!assignModal })
+  const copyEditorsQ = trpc.user.list.useQuery({ role: 'COPY_EDITOR' }, { enabled: !!copyEditModal })
 
-  const advanceMutation  = trpc.submission.advanceStatus.useMutation()
-  const decisionMutation = trpc.submission.makeDecision.useMutation()
-  const assignMutation   = trpc.review.assignReviewer.useMutation()
+  const advanceMutation       = trpc.submission.advanceStatus.useMutation()
+  const decisionMutation      = trpc.submission.makeDecision.useMutation()
+  const assignMutation        = trpc.review.assignReviewer.useMutation()
+  const copyEditAssignMutation = trpc.copyEdit.assign.useMutation()
 
   const [dueDate, setDueDate]       = useState('')
   const [reviewerId, setReviewerId] = useState('')
   const [decision, setDecision]     = useState<'ACCEPT' | 'MINOR_REVISION' | 'MAJOR_REVISION' | 'REJECT' | 'DESK_REJECT'>('ACCEPT')
   const [decisionNotes, setDecisionNotes] = useState('')
+  const [copyEditorId, setCopyEditorId] = useState('')
+  const [copyEditNotes, setCopyEditNotes] = useState('')
 
   async function handleAdvance(submissionId: string, toStatus: string) {
     try {
@@ -95,6 +108,24 @@ export default function EditorialPage() {
       submissionsQ.refetch()
     } catch (err: any) {
       toast.error(err.message ?? 'Failed to assign reviewer')
+    }
+  }
+
+  async function handleAssignCopyEditor() {
+    if (!copyEditModal || !copyEditorId) return
+    try {
+      await copyEditAssignMutation.mutateAsync({
+        submissionId: copyEditModal.submissionId,
+        editorId: copyEditorId,
+        notes: copyEditNotes || undefined,
+      })
+      toast.success('Copy editor assigned successfully')
+      setCopyEditModal(null)
+      setCopyEditorId('')
+      setCopyEditNotes('')
+      submissionsQ.refetch()
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to assign copy editor')
     }
   }
 
@@ -191,8 +222,13 @@ export default function EditorialPage() {
                       <td className="px-4 py-3 text-xs text-gray-400">{formatDate(sub.createdAt)}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {/* Advance to next stage */}
-                          {nextStatus && !['PEER_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status) && (
+                          {/* Advance to next stage — excludes PEER_REVIEW (must
+                              complete via Assign Reviewer / reviews), ACCEPTED
+                              and COPY_EDITING (must go through Assign Copy
+                              Editor / copyEdit.approve — the backend rejects a
+                              blind jump either way, so a generic advance here
+                              would just 400). */}
+                          {nextStatus && !['PEER_REVIEW', 'ACCEPTED', 'COPY_EDITING', 'APPROVED', 'PUBLISHED'].includes(sub.status) && (
                             <button
                               onClick={guard(() => handleAdvance(sub.id, nextStatus))}
                               disabled={advanceMutation.isPending || locked}
@@ -201,6 +237,41 @@ export default function EditorialPage() {
                               <ArrowRight size={12} />
                               {nextStatus.replace(/_/g, ' ')}
                             </button>
+                          )}
+
+                          {/* Assign copy editor — the only way ACCEPTED should
+                              move to COPY_EDITING; creates the actual CopyEdit
+                              task instead of silently skipping it. */}
+                          {sub.status === 'ACCEPTED' && (
+                            <button
+                              onClick={() => setCopyEditModal({ submissionId: sub.id, submissionTitle: sub.title })}
+                              className="flex items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition-colors"
+                            >
+                              <Users size={12} />
+                              Assign Copy Editor
+                            </button>
+                          )}
+
+                          {/* APPROVED is ready to publish — the actual
+                              publish flow lives on the journal's own page
+                              (New Issue → Assign → Publish), which nothing
+                              here used to point to at all. */}
+                          {sub.status === 'APPROVED' && sub.publication?.id && (
+                            <Link href={`/dashboard/publications/${sub.publication.id}`}
+                              className="flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 transition-colors">
+                              <ArrowRight size={12} />
+                              Publish (via Issues)
+                            </Link>
+                          )}
+
+                          {/* COPY_EDITING has no generic advance — it completes
+                              via copyEdit.approve on the Copy Editing queue. */}
+                          {sub.status === 'COPY_EDITING' && (
+                            <Link href="/dashboard/copyediting"
+                              className="flex items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition-colors">
+                              <ArrowRight size={12} />
+                              Copy Editing queue
+                            </Link>
                           )}
 
                           {/* Assign reviewer (for DESK_REVIEW or PEER_REVIEW) */}
@@ -305,6 +376,67 @@ export default function EditorialPage() {
               </button>
               <button
                 onClick={() => setAssignModal(null)}
+                className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Assign Copy Editor Modal */}
+      {copyEditModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold text-gray-900">Assign Copy Editor</h2>
+              <button onClick={() => setCopyEditModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
+            </div>
+            <p className="text-sm text-gray-600 mb-4 truncate">{copyEditModal.submissionTitle}</p>
+
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Copy editor</label>
+                {copyEditorsQ.isLoading ? (
+                  <p className="text-sm text-gray-400">Loading copy editors...</p>
+                ) : (
+                  <select
+                    value={copyEditorId}
+                    onChange={e => setCopyEditorId(e.target.value)}
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  >
+                    <option value="">Select a copy editor…</option>
+                    {(copyEditorsQ.data ?? []).map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.firstName} {c.lastName} ({c.email})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+                <textarea
+                  value={copyEditNotes}
+                  onChange={e => setCopyEditNotes(e.target.value)}
+                  rows={3}
+                  placeholder="Style notes, deadlines, anything the copy editor should know…"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-6 flex gap-3">
+              <button
+                onClick={handleAssignCopyEditor}
+                disabled={!copyEditorId || copyEditAssignMutation.isPending}
+                className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
+              >
+                {copyEditAssignMutation.isPending ? 'Assigning…' : 'Assign'}
+              </button>
+              <button
+                onClick={() => setCopyEditModal(null)}
                 className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               >
                 Cancel
