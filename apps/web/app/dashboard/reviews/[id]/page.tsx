@@ -87,7 +87,9 @@ export default function SubmitReviewPage() {
             <div className="flex justify-between">
               <span className="text-gray-600">Author:</span>
               <span className="font-medium">
-                {review.data.submission?.author?.firstName} {review.data.submission?.author?.lastName}
+                {review.data.submission?.author
+                  ? `${review.data.submission.author.firstName ?? ''} ${review.data.submission.author.lastName ?? ''}`.trim()
+                  : <span className="italic text-gray-500">Hidden — double-blind review</span>}
               </span>
             </div>
             <div className="flex justify-between">

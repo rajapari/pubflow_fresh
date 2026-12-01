@@ -11,6 +11,7 @@ import {
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { useActionLock } from '@/hooks/useActionLock'
 import { useAuth } from '@/hooks/useAuth'
 import { hasMinRole, type UserRole } from '@pubflow/types'
 
@@ -36,6 +37,7 @@ export default function PublicationDetailPage() {
   // stay open to SECTION_EDITOR — hide only what the backend would 403 on.
   const canManage = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
   const { confirm, ConfirmDialog } = useConfirm()
+  const { locked, guard } = useActionLock()
 
   const pubQ    = trpc.publication.byId.useQuery({ id: publicationId })
   const issuesQ = trpc.issue.list.useQuery({ publicationId })
@@ -63,6 +65,7 @@ export default function PublicationDetailPage() {
   const [reviewerInstr, setReviewerInstr] = React.useState('')
   const [apcAmount, setApcAmount] = React.useState('')
   const [apcCurrency, setApcCurrency] = React.useState('usd')
+  const [doubleBlindReview, setDoubleBlindReview] = React.useState(false)
   const [guidelinesLoaded, setGuidelinesLoaded] = React.useState(false)
 
   React.useEffect(() => {
@@ -71,6 +74,7 @@ export default function PublicationDetailPage() {
       setReviewerInstr(pub.reviewerInstructions ?? '')
       setApcAmount(pub.apcAmountCents != null ? String(pub.apcAmountCents / 100) : '')
       setApcCurrency(pub.apcCurrency ?? 'usd')
+      setDoubleBlindReview(Boolean(pub.doubleBlindReview))
       setGuidelinesLoaded(true)
     }
   }, [pub, guidelinesLoaded])
@@ -133,6 +137,7 @@ export default function PublicationDetailPage() {
         // — matches the field's own toggle-off-by-clearing UX below.
         apcAmount: apcAmount.trim() === '' || Number.isNaN(Number(apcAmount)) ? null : Number(apcAmount),
         apcCurrency,
+        doubleBlindReview,
       })
       toast.success('Guidelines saved')
       pubQ.refetch()
@@ -173,7 +178,7 @@ export default function PublicationDetailPage() {
           </div>
           {activeTab === 'issues' && (
             <Button onClick={() => setShowCreate(true)}>
-              <Plus size={14} className="mr-1.5" /> New Issue
+              <Plus size={14} /> New Issue
             </Button>
           )}
           {activeTab === 'guidelines' && canManage && (
@@ -251,17 +256,17 @@ export default function PublicationDetailPage() {
                         {!isPublished && (
                           <>
                             <Button size="sm" variant="secondary" onClick={() => setAssignTarget(isAssigning ? null : issue.id)}>
-                              <UserCheck size={13} className="mr-1" />
+                              <UserCheck size={13} />
                               {isAssigning ? 'Done' : 'Assign'}
                             </Button>
                             {canManage && (
                               <Button
                                 size="sm"
-                                onClick={() => handlePublish(issue.id)}
+                                onClick={guard(() => handlePublish(issue.id))}
                                 loading={publishM.isPending}
-                                disabled={issue._count.submissions === 0}
+                                disabled={issue._count.submissions === 0 || locked}
                               >
-                                <Send size={13} className="mr-1" /> Publish
+                                <Send size={13} /> Publish
                               </Button>
                             )}
                           </>
@@ -438,6 +443,21 @@ export default function PublicationDetailPage() {
                 className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-brand-500 resize-y"
               />
               <p className="text-xs text-gray-400 text-right">{reviewerInstr.length} / 20,000 characters</p>
+
+              <label className="flex items-start gap-2.5 pt-1">
+                <input
+                  type="checkbox"
+                  checked={doubleBlindReview}
+                  onChange={e => setDoubleBlindReview(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-gray-900">Double-blind review</span>
+                  <span className="block text-xs text-gray-500">
+                    Peer reviewers never see the author's name or email for this journal's submissions.
+                  </span>
+                </span>
+              </label>
             </div>
 
             {/* Article Processing Charge */}

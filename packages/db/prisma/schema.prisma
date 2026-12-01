@@ -361,6 +361,9 @@ model Publication {
   coverUrl             String?
   submissionGuidelines String?
   reviewerInstructions String?
+  // When true, peer reviewers never see the author's identity (name/email) —
+  // enforced server-side in review.list/review.byId, not just hidden in the UI.
+  doubleBlindReview    Boolean           @default(false)
   status               PublicationStatus @default(ACTIVE)
   // Article Processing Charge. NULL/0 = no APC for this publication — the
   // invoicing bot skips cleanly rather than billing $0. Cents avoids float

@@ -38,6 +38,7 @@ export const reviewRouter = router({
                 status: true,
                 createdAt: true,
                 author: { select: { id: true, firstName: true, lastName: true, email: true } },
+                publication: { select: { doubleBlindReview: true } },
               },
             },
             reviewer: { select: { id: true, firstName: true, lastName: true, email: true } },
@@ -57,7 +58,16 @@ export const reviewRouter = router({
         }),
       ])
 
-      return { reviews, total, page: input.page, limit: input.limit }
+      // Double-blind review: a reviewer never sees the author's identity for
+      // a publication that has it on — enforced here (the data itself),
+      // not just hidden by the UI. Editors still see it; they're not blind.
+      const visibleReviews = reviews.map((r) =>
+        user.role === 'PEER_REVIEWER' && r.submission.publication.doubleBlindReview
+          ? { ...r, submission: { ...r.submission, author: null } }
+          : r
+      )
+
+      return { reviews: visibleReviews, total, page: input.page, limit: input.limit }
     }),
 
   byId: protectedProcedure
@@ -75,24 +85,30 @@ export const reviewRouter = router({
               abstract: true,
               createdAt: true,
               author: { select: { id: true, firstName: true, lastName: true, email: true } },
+              publication: { select: { doubleBlindReview: true } },
             },
           },
           reviewer: { select: { id: true, firstName: true, lastName: true, email: true } },
         },
       })
       if (!review) throw new TRPCError({ code: 'NOT_FOUND' })
-      
+
       // Tenant isolation + role check
       const submission = await prisma.submission.findUnique({
         where: { id: review.submissionId },
       })
       if (!submission || submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
-      
+
       // Only reviewer or editors can see a review
       if (user.id !== review.reviewerId && !['EDITOR_IN_CHIEF', 'SECTION_EDITOR'].includes(user.role)) {
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
 
+      // Double-blind review: see the note in review.list — same rule, data
+      // itself redacted, not just hidden by the UI.
+      if (user.role === 'PEER_REVIEWER' && review.submission.publication.doubleBlindReview) {
+        return { ...review, submission: { ...review.submission, author: null } }
+      }
       return review
     }),
 

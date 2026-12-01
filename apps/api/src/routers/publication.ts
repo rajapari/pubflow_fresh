@@ -83,6 +83,7 @@ export const publicationRouter = router({
       // unchanged.
       apcAmount:            z.number().min(0).nullable().optional(),
       apcCurrency:          z.string().length(3).toLowerCase().optional(),
+      doubleBlindReview:    z.boolean().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const { id, apcAmount, apcCurrency, ...data } = input
