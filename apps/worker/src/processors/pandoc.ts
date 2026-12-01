@@ -26,7 +26,20 @@ export async function pandocProcessor(job: Job) {
         options: d.options,
       }),
     })
-    if (!res.ok) throw new Error(await res.text())
+    if (!res.ok) {
+      // services/pandoc/server.py returns {error: ...} on failure, but this
+      // used to do `throw new Error(await res.text())` — the same
+      // unparsed-JSON-dump bug fixed for latex.ts's identical pattern.
+      const text = await res.text()
+      let message = text
+      try {
+        const body = JSON.parse(text) as { error?: string }
+        message = body.error || text
+      } catch {
+        // Not JSON — fall back to the raw text.
+      }
+      throw new Error(message)
+    }
 
     const result = await res.json() as {
       content: string
