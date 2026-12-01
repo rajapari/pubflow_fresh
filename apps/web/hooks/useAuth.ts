@@ -2,6 +2,9 @@
 import { useEffect, useState, useCallback } from 'react'
 import Keycloak from 'keycloak-js'
 import { saveAuthToken, clearAuthToken, getAuthToken, getTokenExpiry, refreshAccessToken } from '@/lib/auth'
+import { UserRoleSchema, type UserRole } from '@pubflow/types'
+
+const VALID_ROLES = new Set<string>(UserRoleSchema.options)
 
 let kc: Keycloak | null = null
 let kcInitPromise: Promise<boolean> | null = null
@@ -38,21 +41,36 @@ export interface AuthUser {
   lastName?: string; role: string; tenantId: string
 }
 
+// Keycloak's realm_access/resource_access claims carry its own internal and
+// default roles (offline_access, uma_authorization, default-roles-pubflow)
+// alongside the app's own realm roles (AUTHOR, EDITOR_IN_CHIEF, ...). Picking
+// roles[0] without filtering surfaced "offline access" in the sidebar for
+// plain authors, since Keycloak doesn't guarantee the app role sorts first.
+// Keeping only roles the app actually defines fixes that for every claim shape.
+function isAppRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && VALID_ROLES.has(value)
+}
+
 function parseRoles(claims: Record<string, unknown>): string[] {
   const rawRole = claims['role'] ?? claims['roles']
-  if (typeof rawRole === 'string') return [rawRole]
-  if (Array.isArray(rawRole)) return rawRole.filter((value): value is string => typeof value === 'string')
+  if (typeof rawRole === 'string' && isAppRole(rawRole)) return [rawRole]
+  if (Array.isArray(rawRole)) {
+    const appRoles = rawRole.filter(isAppRole)
+    if (appRoles.length > 0) return appRoles
+  }
 
   const realmAccess = claims['realm_access'] as { roles?: unknown[] } | undefined
   if (realmAccess?.roles && Array.isArray(realmAccess.roles)) {
-    return realmAccess.roles.filter((value): value is string => typeof value === 'string')
+    const appRoles = realmAccess.roles.filter(isAppRole)
+    if (appRoles.length > 0) return appRoles
   }
 
   const resourceAccess = claims['resource_access'] as Record<string, { roles?: unknown[] }> | undefined
   if (resourceAccess) {
     for (const client of Object.values(resourceAccess)) {
       if (client?.roles && Array.isArray(client.roles)) {
-        return client.roles.filter((value): value is string => typeof value === 'string')
+        const appRoles = client.roles.filter(isAppRole)
+        if (appRoles.length > 0) return appRoles
       }
     }
   }
