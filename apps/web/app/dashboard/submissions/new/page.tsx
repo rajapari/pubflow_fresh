@@ -370,11 +370,11 @@ export default function NewSubmissionPage() {
           </Button>
 
           {step < 3 ? (
-            <Button type="button" onClick={handleNext}>
+            <Button key="next" type="button" onClick={handleNext}>
               Next →
             </Button>
           ) : (
-            <Button type="submit" loading={isSubmitting}>
+            <Button key="submit" type="submit" loading={isSubmitting}>
               Create Submission
             </Button>
           )}
