@@ -766,6 +766,14 @@ export const submissionRouter = router({
             autosave:          true,
             forcesave:         false,
             commentAuthorOnly: false,
+            // Manuscript text is confidential editorial content — it must not
+            // be sendable to an outside AI provider, or to an arbitrary
+            // third-party plugin, without the publisher's own control.
+            // Confirmed against ONLYOFFICE's own docs: `ai.disabled` (boolean,
+            // default false) hides the AI Tools tab; `plugins` (boolean,
+            // default true) hides the Plugins tab.
+            ai:      { disabled: true },
+            plugins: false,
           },
         },
       }

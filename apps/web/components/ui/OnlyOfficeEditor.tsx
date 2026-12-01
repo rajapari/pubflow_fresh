@@ -32,7 +32,13 @@ interface OnlyOfficeEditorProps {
     editorConfig: {
       callbackUrl: string
       user: { id: string; name: string; email: string }
-      customization: { autosave: boolean; forcesave: boolean; commentAuthorOnly: boolean }
+      customization: {
+        autosave: boolean
+        forcesave: boolean
+        commentAuthorOnly: boolean
+        ai?: { disabled: boolean }
+        plugins?: boolean
+      }
     }
   }
   token: string
