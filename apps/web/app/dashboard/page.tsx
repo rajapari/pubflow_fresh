@@ -4,8 +4,10 @@ import { FileText, Clock, CheckCircle, TrendingUp, BookOpen, Image, Type, Eye } 
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { formatDate } from '@/lib/utils'
+import { useAuth } from '@/hooks/useAuth'
 
 export default function DashboardPage() {
+  const { user } = useAuth()
   const statsQuery    = trpc.submission.stats.useQuery()
   const recentQuery   = trpc.submission.list.useQuery({ page: 1, limit: 5 })
 
@@ -21,12 +23,15 @@ export default function DashboardPage() {
     { label: 'Published',         value: statsQuery.isLoading ? '—' : published, icon: TrendingUp, color: 'text-purple-600 bg-purple-50' },
   ]
 
-  const quickLinks = [
-    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews' },
-    { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets' },
-    { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs' },
-    { label: 'Proofing',    href: '/dashboard/proofing',    icon: Eye,      desc: 'Proof review sign-off workflow' },
+  // Mirrors Sidebar.tsx's per-item role lists — an author has no business in
+  // any of these editorial-production areas and would only find 403s there.
+  const quickLinksAll = [
+    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PEER_REVIEWER'] },
+    { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets',      roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','ARTWORK_EDITOR'] },
+    { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs', roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','TYPESETTER'] },
+    { label: 'Proofing',    href: '/dashboard/proofing',    icon: Eye,      desc: 'Proof review sign-off workflow',           roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PROOF_READER'] },
   ]
+  const quickLinks = quickLinksAll.filter(ql => !!user && ql.roles.includes(user.role))
 
   return (
     <div className="space-y-6">
@@ -75,7 +80,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-4 ${quickLinks.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {/* Recent submissions */}
         <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
@@ -108,7 +113,8 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Quick links */}
+        {/* Quick links — hidden entirely when the user's role has no editorial-production area to show */}
+        {quickLinks.length > 0 && (
         <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-200">
             <h2 className="font-medium text-gray-900">Workflow Areas</h2>
@@ -132,6 +138,7 @@ export default function DashboardPage() {
             })}
           </ul>
         </div>
+        )}
       </div>
     </div>
   )
