@@ -123,7 +123,11 @@ export const submissionRouter = router({
       const where: Record<string, unknown> = { tenantId: user.tenantId }
       if (input.status)        where['status']        = input.status
       if (input.publicationId) where['publicationId'] = input.publicationId
-      if (user.role === 'AUTHOR') where['authorId']   = user.id
+      if (user.role === 'AUTHOR')       where['authorId'] = user.id
+      // A reviewer only ever sees the papers they were actually assigned to
+      // review — not the whole tenant's submission list, which would also
+      // leak other reviewers' identities and every submission's status.
+      if (user.role === 'PEER_REVIEWER') where['reviews'] = { some: { reviewerId: user.id } }
 
       const [submissions, total] = await Promise.all([
         prisma.submission.findMany({
@@ -161,6 +165,17 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (user.role === 'AUTHOR' && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
+
+      // Same boundary as submission.list: a reviewer may only open a
+      // submission they were actually assigned to review, never any paper
+      // in the tenant by guessing/iterating its id.
+      const isAssignedReviewer = sub.reviews.some(r => r.reviewerId === user.id)
+      if (user.role === 'PEER_REVIEWER' && !isAssignedReviewer) throw new TRPCError({ code: 'FORBIDDEN' })
+
+      // Editorial decisions (accept/reject/revision + the chief editor's own
+      // notes) are editor↔author context, not something a reviewer — even
+      // one assigned to this paper — should see.
+      if (user.role === 'PEER_REVIEWER') return { ...sub, decisions: [] }
       return sub
     }),
 
@@ -649,11 +664,33 @@ export const submissionRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (user.role === 'AUTHOR' && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
 
-      return prisma.workflowLog.findMany({
+      const logs = await prisma.workflowLog.findMany({
         where: { submissionId: input.id },
         include: { submission: { select: { title: true } } },
         orderBy: { createdAt: 'asc' },
       })
+
+      // performedBy is a free-form string (a user id, or the 'SYSTEM'
+      // sentinel bots use) — not a relation — so the UI showed the raw id
+      // instead of a name. Resolve the distinct ids in one query.
+      const userIds = Array.from(new Set(
+        logs.map(l => l.performedBy).filter((id): id is string => !!id && id !== 'SYSTEM')
+      ))
+      const users = userIds.length > 0
+        ? await prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, firstName: true, lastName: true, email: true },
+          })
+        : []
+      const nameById = new Map(users.map(u => [u.id, `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || u.email]))
+
+      return logs.map(log => ({
+        ...log,
+        performedByName:
+          log.performedBy === 'SYSTEM' ? 'System'
+          : log.performedBy ? nameById.get(log.performedBy) ?? log.performedBy
+          : null,
+      }))
     }),
 
   getManuscriptEditorUrl: protectedProcedure
