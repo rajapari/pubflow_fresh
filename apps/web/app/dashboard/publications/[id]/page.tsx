@@ -454,7 +454,7 @@ export default function PublicationDetailPage() {
                 <span>
                   <span className="block text-sm font-medium text-gray-900">Double-blind review</span>
                   <span className="block text-xs text-gray-500">
-                    Peer reviewers never see the author's name or email for this journal's submissions.
+                    Peer reviewers never see the author&apos;s name or email for this journal&apos;s submissions.
                   </span>
                 </span>
               </label>
