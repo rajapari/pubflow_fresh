@@ -1,0 +1,70 @@
+/*
+ * PubFlow branding for Keycloak's built-in "keycloak" login theme.
+ * Colors match apps/web's tailwind "brand" scale (tailwind.config.js) so the
+ * SSO redirect doesn't feel like leaving the product.
+ */
+
+:root {
+  --pf-brand-50:  #EEEDFE;
+  --pf-brand-100: #D5D3FD;
+  --pf-brand-500: #534AB7;
+  --pf-brand-600: #3C3489;
+  --pf-brand-700: #2B245F;
+}
+
+body.login-pf-page {
+  background: linear-gradient(180deg, var(--pf-brand-50) 0%, #FFFFFF 320px);
+}
+
+.login-pf-page .card-pf {
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(43, 36, 95, 0.08), 0 8px 24px rgba(43, 36, 95, 0.12);
+  border-top: 4px solid var(--pf-brand-500);
+}
+
+/* Realm display name ("PubFlow", from realm-export.json's displayName) —
+   add the product mark in front of it instead of Keycloak's plain heading. */
+#kc-header-wrapper {
+  background-image: url(../img/mark.svg);
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 28px 28px;
+  padding-left: 36px;
+  min-height: 28px;
+  color: var(--pf-brand-700);
+  font-weight: 600;
+}
+
+#kc-page-title {
+  color: #111827;
+}
+
+.login-pf-page a,
+#kc-content-wrapper a {
+  color: var(--pf-brand-500);
+}
+.login-pf-page a:hover,
+#kc-content-wrapper a:hover {
+  color: var(--pf-brand-600);
+}
+
+.btn-primary,
+.btn-primary:focus {
+  background-color: var(--pf-brand-500);
+  border-color: var(--pf-brand-500);
+}
+.btn-primary:hover,
+.btn-primary:active {
+  background-color: var(--pf-brand-600);
+  border-color: var(--pf-brand-600);
+}
+
+.form-control:focus {
+  border-color: var(--pf-brand-500);
+  box-shadow: 0 0 0 3px var(--pf-brand-100);
+}
+
+#kc-locale,
+.alert-error {
+  border-radius: 8px;
+}

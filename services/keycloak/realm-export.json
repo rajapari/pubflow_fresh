@@ -2,6 +2,7 @@
   "realm": "pubflow",
   "enabled": true,
   "displayName": "PubFlow",
+  "loginTheme": "pubflow",
   "accessTokenLifespan": 28800,
   "bruteForceProtected": true,
   "registrationAllowed": false,

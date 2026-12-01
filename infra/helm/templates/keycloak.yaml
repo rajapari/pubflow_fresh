@@ -25,6 +25,24 @@ data:
   realm-export.json: |
 {{ .Files.Get "files/keycloak-realm-export.json" | indent 4 }}
 ---
+# PubFlow's own login theme (infra/helm/files/keycloak-theme/ — copied from
+# services/keycloak/themes/pubflow/login/, same reason as the realm export
+# above: Helm's .Files can only read inside the chart directory). Mounted
+# with `items[].path` below so these three flat ConfigMap keys land in the
+# nested layout a Keycloak theme requires.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pubflow-keycloak-theme
+  namespace: {{ .Values.global.namespace }}
+data:
+  theme.properties: |
+{{ .Files.Get "files/keycloak-theme/theme.properties" | indent 4 }}
+  login.css: |
+{{ .Files.Get "files/keycloak-theme/login.css" | indent 4 }}
+  mark.svg: |
+{{ .Files.Get "files/keycloak-theme/mark.svg" | indent 4 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -76,6 +94,8 @@ spec:
           volumeMounts:
             - name: realm-export
               mountPath: /opt/keycloak/data/import
+            - name: pubflow-theme
+              mountPath: /opt/keycloak/themes/pubflow/login
           readinessProbe:
             httpGet: { path: /health/ready, port: 9000 }
             initialDelaySeconds: 30
@@ -86,6 +106,13 @@ spec:
       volumes:
         - name: realm-export
           configMap: { name: pubflow-keycloak-realm }
+        - name: pubflow-theme
+          configMap:
+            name: pubflow-keycloak-theme
+            items:
+              - { key: theme.properties, path: theme.properties }
+              - { key: login.css,        path: resources/css/login.css }
+              - { key: mark.svg,         path: resources/img/mark.svg }
 ---
 apiVersion: v1
 kind: Service

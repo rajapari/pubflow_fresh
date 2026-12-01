@@ -145,6 +145,7 @@ services:
       KC_HTTP_ENABLED: "true"
     volumes:
       - ../../services/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ../../services/keycloak/themes/pubflow:/opt/keycloak/themes/pubflow:ro
       - keycloak_data:/opt/keycloak/data
     ports:
       - "8080:8080"
