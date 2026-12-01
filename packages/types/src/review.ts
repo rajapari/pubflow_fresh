@@ -13,7 +13,11 @@ export type ReviewRecommendation = z.infer<typeof ReviewRecommendationSchema>
 export const AssignReviewerSchema = z.object({
   submissionId: z.string().uuid(),
   reviewerId: z.string().uuid(),
-  dueAt: z.date().optional(),
+  // tRPC's default (non-superjson) transformer sends Dates as plain JSON, so
+  // they arrive here as ISO strings, not Date instances — z.date() rejected
+  // every one with "Expected date, received string". coerce.date() accepts
+  // both, so this also still takes a real Date if a caller ever sends one.
+  dueAt: z.coerce.date().optional(),
 })
 export type AssignReviewer = z.infer<typeof AssignReviewerSchema>
 
