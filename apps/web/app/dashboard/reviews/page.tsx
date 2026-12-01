@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { Clock, CheckCircle, XCircle, PenLine, BookOpen } from 'lucide-react'
 import { formatDate } from '@/lib/utils'
+import { useActionLock } from '@/hooks/useActionLock'
 
 type FilterKey = 'ALL' | 'INVITED' | 'ACCEPTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'DECLINED'
 
@@ -23,6 +24,7 @@ const FILTERS: { key: FilterKey; label: string }[] = [
 export default function ReviewsPage() {
   const router  = useRouter()
   const [filter, setFilter] = React.useState<FilterKey>('ALL')
+  const { locked, guard } = useActionLock()
 
   const reviews      = trpc.review.list.useQuery({})
   const acceptM      = trpc.review.acceptInvitation.useMutation()
@@ -120,8 +122,10 @@ export default function ReviewsPage() {
                     {review.submission?.title ?? 'Unknown submission'}
                   </button>
                   <p className="mt-0.5 text-xs text-gray-500">
-                    By {review.submission?.author?.firstName} {review.submission?.author?.lastName}
-                    {review.dueAt && (
+                    {review.submission?.author
+                      ? <>By {review.submission.author.firstName} {review.submission.author.lastName}</>
+                      : <span className="italic">Author hidden — double-blind review</span>}
+                    {review.dueAt && review.status !== 'SUBMITTED' && (
                       <span className={`ml-3 inline-flex items-center gap-1 ${new Date(review.dueAt) < new Date() ? 'text-red-500' : 'text-gray-400'}`}>
                         <Clock size={11} />
                         Due {formatDate(review.dueAt)}
@@ -135,24 +139,24 @@ export default function ReviewsPage() {
 
                   {review.status === 'INVITED' && (
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={() => handleAccept(review.id)} loading={acceptM.isPending}>
+                      <Button size="sm" onClick={guard(() => handleAccept(review.id))} loading={acceptM.isPending} disabled={locked}>
                         Accept
                       </Button>
-                      <Button size="sm" variant="secondary" onClick={() => handleDecline(review.id)} loading={declineM.isPending}>
+                      <Button size="sm" variant="secondary" onClick={guard(() => handleDecline(review.id))} loading={declineM.isPending} disabled={locked}>
                         Decline
                       </Button>
                     </div>
                   )}
 
                   {review.status === 'ACCEPTED' && (
-                    <Button size="sm" onClick={() => handleStart(review.id)} loading={startM.isPending}>
-                      <PenLine size={13} className="mr-1" /> Start Review
+                    <Button size="sm" onClick={guard(() => handleStart(review.id))} loading={startM.isPending} disabled={locked}>
+                      <PenLine size={13} /> Start Review
                     </Button>
                   )}
 
                   {review.status === 'IN_PROGRESS' && (
                     <Button size="sm" onClick={() => router.push(`/dashboard/reviews/${review.id}`)}>
-                      <PenLine size={13} className="mr-1" /> Continue
+                      <PenLine size={13} /> Continue
                     </Button>
                   )}
 

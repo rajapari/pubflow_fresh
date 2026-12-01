@@ -215,7 +215,7 @@ export default function CopyEditTaskPage() {
             loading={uploading}
             className="w-full justify-center"
           >
-            <CheckCircle size={15} className="mr-1.5" />
+            <CheckCircle size={15} />
             Submit Edited Manuscript
           </Button>
         </div>
@@ -246,7 +246,7 @@ export default function CopyEditTaskPage() {
               onClick={handleApprove}
               loading={approveM.isPending}
             >
-              <CheckCircle size={15} className="mr-1.5" />
+              <CheckCircle size={15} />
               Approve
             </Button>
 
@@ -264,7 +264,7 @@ export default function CopyEditTaskPage() {
                 onClick={handleRequestRevision}
                 loading={requestRevM.isPending}
               >
-                <RefreshCw size={15} className="mr-1.5" />
+                <RefreshCw size={15} />
                 Request Revision
               </Button>
             </div>

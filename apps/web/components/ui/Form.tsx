@@ -119,7 +119,7 @@ export function Button({ variant = 'primary', size = 'md', loading, children, cl
       {...props}
       disabled={loading || props.disabled}
       className={cn(
-        'rounded-lg font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 transition-colors',
+        'inline-flex items-center justify-center gap-1.5 rounded-lg font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 transition-colors',
         variantClasses[variant],
         sizeClasses[size],
         loading || props.disabled ? 'opacity-50 cursor-not-allowed' : '',

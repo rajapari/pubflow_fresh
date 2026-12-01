@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { PenLine, CheckCircle, Clock, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { useActionLock } from '@/hooks/useActionLock'
 
 type FilterKey = 'ALL' | 'ASSIGNED' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REVISION_REQUESTED'
 
@@ -25,6 +26,7 @@ export default function CopyEditingPage() {
   const { user } = useAuth()
   const [filter, setFilter] = React.useState<FilterKey>('ALL')
   const isEditor = user?.role === 'EDITOR_IN_CHIEF' || user?.role === 'SECTION_EDITOR'
+  const { locked, guard } = useActionLock()
 
   const { data, isLoading, refetch } = trpc.copyEdit.list.useQuery({ page: 1, limit: 50 })
   const startM = trpc.copyEdit.start.useMutation()
@@ -129,14 +131,14 @@ export default function CopyEditingPage() {
                   <StatusBadge status={ce.status} />
 
                   {ce.status === 'ASSIGNED' && !isEditor && (
-                    <Button size="sm" onClick={() => handleStart(ce.id)} loading={startM.isPending}>
-                      <PenLine size={13} className="mr-1" /> Start
+                    <Button size="sm" onClick={guard(() => handleStart(ce.id))} loading={startM.isPending} disabled={locked}>
+                      <PenLine size={13} /> Start
                     </Button>
                   )}
 
                   {(ce.status === 'IN_PROGRESS' || ce.status === 'REVISION_REQUESTED') && !isEditor && (
                     <Button size="sm" onClick={() => router.push(`/dashboard/copyediting/${ce.id}`)}>
-                      <PenLine size={13} className="mr-1" /> Continue
+                      <PenLine size={13} /> Continue
                     </Button>
                   )}
 

@@ -102,7 +102,7 @@ export default function ProofReviewPage() {
         </div>
         {isEditor && (
           <Button onClick={() => setShowAssign(v => !v)}>
-            <UserPlus size={14} className="mr-1.5" />
+            <UserPlus size={14} />
             {showAssign ? 'Cancel' : 'Assign Reviewer'}
           </Button>
         )}
@@ -324,7 +324,7 @@ export default function ProofReviewPage() {
                       onClick={() => handleSubmitReview('APPROVED')}
                       loading={submitM.isPending}
                     >
-                      <CheckCircle size={14} className="mr-1.5" /> Approve
+                      <CheckCircle size={14} /> Approve
                     </Button>
                     <Button
                       variant="secondary"
@@ -332,7 +332,7 @@ export default function ProofReviewPage() {
                       onClick={() => handleSubmitReview('NEEDS_REVISION')}
                       loading={submitM.isPending}
                     >
-                      <RefreshCw size={14} className="mr-1.5" /> Needs Revision
+                      <RefreshCw size={14} /> Needs Revision
                     </Button>
                     <Button
                       variant="secondary"
@@ -340,7 +340,7 @@ export default function ProofReviewPage() {
                       onClick={() => handleSubmitReview('REJECTED')}
                       loading={submitM.isPending}
                     >
-                      <XCircle size={14} className="mr-1.5" /> Reject
+                      <XCircle size={14} /> Reject
                     </Button>
                   </div>
                 </div>

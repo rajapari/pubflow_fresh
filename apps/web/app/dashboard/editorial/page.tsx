@@ -8,6 +8,7 @@ import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { formatDate } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
+import { useActionLock } from '@/hooks/useActionLock'
 import { hasMinRole, type UserRole } from '@pubflow/types'
 
 const TABS = [
@@ -40,6 +41,7 @@ export default function EditorialPage() {
   const [page, setPage]                 = useState(1)
   const [assignModal, setAssignModal]   = useState<AssignModal | null>(null)
   const [decisionModal, setDecisionModal] = useState<DecisionModal | null>(null)
+  const { locked, guard } = useActionLock()
 
   const tab = TABS.find(t => t.key === activeTab)!
   // TABS use `as const` so statuses are narrow tuples; cast for runtime comparisons
@@ -179,7 +181,7 @@ export default function EditorialPage() {
                         <Link href={`/dashboard/submissions/${sub.id}`} className="font-medium text-gray-900 hover:text-brand-600 truncate block">
                           {sub.title}
                         </Link>
-                        <p className="text-xs text-gray-400">{sub._count?.reviews ?? 0} reviews</p>
+                        <p className="text-xs text-gray-400">{sub._count?.reviews ?? 0} review{(sub._count?.reviews ?? 0) === 1 ? '' : 's'}</p>
                       </td>
                       <td className="px-4 py-3 text-gray-600 text-xs">
                         {sub.author?.firstName} {sub.author?.lastName}
@@ -192,8 +194,8 @@ export default function EditorialPage() {
                           {/* Advance to next stage */}
                           {nextStatus && !['PEER_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status) && (
                             <button
-                              onClick={() => handleAdvance(sub.id, nextStatus)}
-                              disabled={advanceMutation.isPending}
+                              onClick={guard(() => handleAdvance(sub.id, nextStatus))}
+                              disabled={advanceMutation.isPending || locked}
                               className="flex items-center gap-1 rounded-md bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100 transition-colors"
                             >
                               <ArrowRight size={12} />

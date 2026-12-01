@@ -14,6 +14,11 @@ export function formatBytes(bytes: number) {
   return `${(bytes / Math.pow(k, i)).toFixed(1)} ${s[i]}`
 }
 
+// Covers both SubmissionStatus and ReviewStatus — StatusBadge is used for
+// both, and several of their status codes happened to already overlap
+// (SUBMITTED, ACCEPTED), which hid that the ReviewStatus-only codes
+// (INVITED, DECLINED, IN_PROGRESS, OVERDUE) had no friendly label at all
+// and fell back to showing the raw enum value.
 export const STATUS_LABELS: Record<string, string> = {
   DRAFT:'Draft', SUBMITTED:'Submitted', DESK_REVIEW:'Desk Review',
   PEER_REVIEW:'Peer Review', REVISION_REQUIRED:'Revision Required',
@@ -21,6 +26,7 @@ export const STATUS_LABELS: Record<string, string> = {
   ARTWORK_PROCESSING:'Artwork Processing', TYPESETTING:'Typesetting',
   PROOF_REVIEW:'Proof Review', APPROVED:'Approved',
   PUBLISHED:'Published', REJECTED:'Rejected', WITHDRAWN:'Withdrawn',
+  INVITED:'Invited', DECLINED:'Declined', IN_PROGRESS:'In Progress', OVERDUE:'Overdue',
 }
 
 export const STATUS_COLORS: Record<string, string> = {
@@ -32,4 +38,6 @@ export const STATUS_COLORS: Record<string, string> = {
   PROOF_REVIEW:'bg-violet-100 text-violet-700', APPROVED:'bg-emerald-100 text-emerald-700',
   PUBLISHED:'bg-green-200 text-green-800', REJECTED:'bg-red-100 text-red-700',
   WITHDRAWN:'bg-gray-100 text-gray-400',
+  INVITED:'bg-sky-100 text-sky-700', DECLINED:'bg-gray-100 text-gray-500',
+  IN_PROGRESS:'bg-blue-100 text-blue-700', OVERDUE:'bg-red-100 text-red-700',
 }
