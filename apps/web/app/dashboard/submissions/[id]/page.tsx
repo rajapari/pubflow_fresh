@@ -29,12 +29,86 @@ function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: 
           <div className="font-medium">v{ms.version} {ms.isLatest ? <span className="text-xs text-gray-500">(latest)</span> : null}</div>
           <div className="text-sm text-gray-500">{ms.format}</div>
         </div>
-        <div className="text-sm text-gray-500">Uploaded {ms.createdAt ? formatDate(ms.createdAt) : '—'}</div>
+        <div className="text-sm text-gray-500">Uploaded {ms.uploadedAt ? formatDate(ms.uploadedAt) : '—'}</div>
       </div>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" onClick={handleDownload} loading={downloadQ.isFetching}>↓</Button>
         <Button size="sm" onClick={() => router.push(`/dashboard/submissions/${sub.id}/edit`)}>Open</Button>
       </div>
+    </div>
+  )
+}
+
+// Every bot report (screeningReport/similarityReport/complianceReport/
+// dataAvailabilityReport/licenseReport) is a loosely-shaped JSON blob
+// written by apps/worker's editorial/compliance processors — see those for
+// the authoritative field list per report. All of them carry `status` and
+// `ranAt`; this is just the color for whichever status string shows up.
+const REPORT_STATUS_COLOR: Record<string, string> = {
+  done: 'green', pass: 'green',
+  warn: 'amber', pending: 'amber',
+  fail: 'red', error: 'red',
+  skipped: 'gray',
+}
+
+function ReportStatusPill({ status }: { status: string }) {
+  const color = REPORT_STATUS_COLOR[status] ?? 'gray'
+  return (
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-${color}-100 text-${color}-700`}>
+      {status}
+    </span>
+  )
+}
+
+function BotReportSection({ title, report }: { title: string; report: any }) {
+  if (!report) return null
+  const { status, ranAt, reason, error, ...rest } = report
+  return (
+    <div className="border-t border-gray-100 pt-3 first:border-t-0 first:pt-0">
+      <div className="flex items-center justify-between">
+        <h4 className="text-xs font-semibold text-gray-700">{title}</h4>
+        <ReportStatusPill status={status ?? 'unknown'} />
+      </div>
+      {(reason || error) && (
+        <p className="mt-1 text-xs text-gray-500">{reason ?? error}</p>
+      )}
+
+      {/* Screening triage */}
+      {rest.scopeFit && (
+        <div className="mt-1.5 text-xs text-gray-600 space-y-1">
+          <p><span className="font-medium">Scope:</span> {rest.scopeFit} — {rest.scopeReason}</p>
+          {rest.recommendation && <p><span className="font-medium">Recommendation:</span> {rest.recommendation.replace(/-/g, ' ')}</p>}
+          {rest.qualityFlags?.length > 0 && <p><span className="font-medium">Quality flags:</span> {rest.qualityFlags.join('; ')}</p>}
+          {rest.integrityFlags?.length > 0 && <p className="text-red-600"><span className="font-medium">Integrity flags:</span> {rest.integrityFlags.join('; ')}</p>}
+        </div>
+      )}
+
+      {/* Similarity score */}
+      {rest.score && (
+        <div className="mt-1.5 text-xs text-gray-600 space-y-1">
+          <p><span className="font-medium">Similarity score:</span> {rest.score.aggregatedScore ?? '—'}%</p>
+          {rest.matches?.length > 0 && <p>{rest.matches.length} matching source{rest.matches.length === 1 ? '' : 's'} found</p>}
+        </div>
+      )}
+
+      {/* Compliance (ethics) / data-availability / license completeness */}
+      {rest.missing?.length > 0 && (
+        <p className="mt-1.5 text-xs text-red-600"><span className="font-medium">Missing:</span> {rest.missing.join(', ')}</p>
+      )}
+      {rest.concerns?.length > 0 && (
+        <p className="mt-1 text-xs text-amber-700"><span className="font-medium">AI concerns:</span> {rest.concerns.join('; ')}</p>
+      )}
+      {rest.links && (
+        <div className="mt-1.5 text-xs text-gray-600 space-y-0.5">
+          {rest.links.map((l: any, i: number) => (
+            <p key={i} className={l.ok ? 'text-gray-500' : 'text-red-600'}>
+              {l.ok ? '✓' : '✗'} {l.url}{!l.ok && l.error ? ` — ${l.error}` : ''}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {ranAt && <p className="mt-1.5 text-[11px] text-gray-400">Ran {formatDate(ranAt)}</p>}
     </div>
   )
 }
@@ -178,7 +252,7 @@ export default function SubmissionDetailPage() {
           <h3 className="text-sm text-gray-600 mb-2">Status</h3>
           <div className="flex items-center justify-between">
             <StatusBadge status={sub.status} />
-            <div className="text-sm text-gray-500">{sub.reviews?.length ?? 0} reviews</div>
+            <div className="text-sm text-gray-500">{sub.reviews?.length ?? 0} review{(sub.reviews?.length ?? 0) === 1 ? '' : 's'}</div>
           </div>
         </div>
 
@@ -206,6 +280,23 @@ export default function SubmissionDetailPage() {
             <div className="text-sm text-gray-500">No decisions yet.</div>
           )}
         </div>
+
+        {/* Advisory AI/bot output — editorial and production staff only.
+            Not the author (pre-decision assessment) and not a reviewer
+            (same blind-review confidentiality as the decisions card above). */}
+        {!isAuthor && user?.role !== 'PEER_REVIEWER' &&
+          (sub.screeningReport || sub.similarityReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
+          <div className="bg-white rounded-lg p-6 shadow">
+            <h3 className="text-sm text-gray-600 mb-3">Bot Checks</h3>
+            <div className="space-y-3">
+              <BotReportSection title="Screening triage" report={sub.screeningReport} />
+              <BotReportSection title="Similarity check" report={sub.similarityReport} />
+              <BotReportSection title="Ethics & compliance" report={sub.complianceReport} />
+              <BotReportSection title="Data/code availability" report={sub.dataAvailabilityReport} />
+              <BotReportSection title="License completeness" report={sub.licenseReport} />
+            </div>
+          </div>
+        )}
 
         {sub.apcReport && (sub.apcReport as { status?: string }).status !== 'skipped' && (
           <div className="bg-white rounded-lg p-6 shadow">
