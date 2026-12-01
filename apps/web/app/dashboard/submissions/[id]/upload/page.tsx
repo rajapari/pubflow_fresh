@@ -92,7 +92,7 @@ export default function UploadManuscriptPage() {
           <ArrowLeft size={14} /> All submissions
         </Link>
         <h1 className="text-2xl font-bold text-gray-900">Attach Manuscript</h1>
-        <p className="text-sm text-gray-500 mt-1">Step 3 of 3 — upload a file or write directly in the editor</p>
+        <p className="text-sm text-gray-500 mt-1">Final step — upload a file or write directly in the editor</p>
         <div className="mt-3 w-full bg-gray-200 rounded-full h-1.5">
           <div className="bg-brand-500 h-1.5 rounded-full w-full" />
         </div>
