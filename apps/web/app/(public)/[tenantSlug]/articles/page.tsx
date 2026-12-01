@@ -65,7 +65,16 @@ export default function ArticleListPage({ params, searchParams }: {
       ) : (
         <div className="space-y-6">
           {(articlesQ.data.submissions as any[]).map((art: any) => {
-            const doiPath = art.doi ? encodeURIComponent(art.doi) : art.id
+            // The article page is a catch-all route ([...doi]) specifically
+            // so a DOI's "/" can be a real path separator, reconstructed
+            // there via params.doi.join('/'). encodeURIComponent-ing the
+            // whole DOI turned that "/" into a literal %2F instead — which
+            // Next's router does not decode back into a path separator (by
+            // design, to keep segment counts unambiguous) — so it arrived
+            // as one single, still-encoded segment and never matched the
+            // real DOI. Encode each segment individually instead, joined
+            // by a real "/".
+            const doiPath = art.doi ? art.doi.split('/').map(encodeURIComponent).join('/') : art.id
             return (
               <article key={art.id} className="border-b border-gray-100 pb-6">
                 <Link
