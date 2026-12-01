@@ -2,9 +2,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import Keycloak from 'keycloak-js'
 import { saveAuthToken, clearAuthToken, getAuthToken, getTokenExpiry, refreshAccessToken } from '@/lib/auth'
-import { UserRoleSchema, type UserRole } from '@pubflow/types'
-
-const VALID_ROLES = new Set<string>(UserRoleSchema.options)
+import { trpc } from '@/lib/trpc-client'
 
 let kc: Keycloak | null = null
 let kcInitPromise: Promise<boolean> | null = null
@@ -41,58 +39,16 @@ export interface AuthUser {
   lastName?: string; role: string; tenantId: string
 }
 
-// Keycloak's realm_access/resource_access claims carry its own internal and
-// default roles (offline_access, uma_authorization, default-roles-pubflow)
-// alongside the app's own realm roles (AUTHOR, EDITOR_IN_CHIEF, ...). Picking
-// roles[0] without filtering surfaced "offline access" in the sidebar for
-// plain authors, since Keycloak doesn't guarantee the app role sorts first.
-// Keeping only roles the app actually defines fixes that for every claim shape.
-function isAppRole(value: unknown): value is UserRole {
-  return typeof value === 'string' && VALID_ROLES.has(value)
-}
-
-function parseRoles(claims: Record<string, unknown>): string[] {
-  const rawRole = claims['role'] ?? claims['roles']
-  if (typeof rawRole === 'string' && isAppRole(rawRole)) return [rawRole]
-  if (Array.isArray(rawRole)) {
-    const appRoles = rawRole.filter(isAppRole)
-    if (appRoles.length > 0) return appRoles
-  }
-
-  const realmAccess = claims['realm_access'] as { roles?: unknown[] } | undefined
-  if (realmAccess?.roles && Array.isArray(realmAccess.roles)) {
-    const appRoles = realmAccess.roles.filter(isAppRole)
-    if (appRoles.length > 0) return appRoles
-  }
-
-  const resourceAccess = claims['resource_access'] as Record<string, { roles?: unknown[] }> | undefined
-  if (resourceAccess) {
-    for (const client of Object.values(resourceAccess)) {
-      if (client?.roles && Array.isArray(client.roles)) {
-        const appRoles = client.roles.filter(isAppRole)
-        if (appRoles.length > 0) return appRoles
-      }
-    }
-  }
-
-  return []
-}
-
-function extractUser(k: Keycloak): AuthUser | null {
-  if (!k.token || !k.tokenParsed) return null
-  const p = k.tokenParsed as Record<string, unknown>
-  const roles = parseRoles(p)
-  const role = roles[0] ?? 'AUTHOR'
-  const tenantId = (p['tenantId'] ?? p['tenant_id']) as string | undefined
-
-  return {
-    id:        p['sub']         as string,
-    email:     p['email']       as string,
-    firstName: typeof p['given_name'] === 'string' ? p['given_name'] : undefined,
-    lastName:  typeof p['family_name'] === 'string' ? p['family_name'] : undefined,
-    tenantId:  tenantId ?? '',
-    role,
-  }
+// The Keycloak token only ever carries Keycloak's own built-in roles
+// (offline_access, uma_authorization, default-roles-pubflow) — pubflow-web
+// has no protocol mapper exposing the app's own role, and the DB role can
+// change (tenant.updateUserRole) without Keycloak's realm role assignment
+// ever being touched. So the token is never a reliable source for "what is
+// this user's PubFlow role" — only the database is. These helpers extract
+// just enough from the token to know a session exists (id/email, to decide
+// `authed`); the actual profile/role always comes from trpc.user.me below.
+function hasValidSession(claims: Record<string, unknown>): boolean {
+  return typeof claims['sub'] === 'string' && typeof claims['email'] === 'string'
 }
 
 function saveToken(token: string) {
@@ -117,29 +73,9 @@ function parseJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
-function extractUserFromClaims(claims: Record<string, unknown>): AuthUser | null {
-  const email = claims['email'] as string | undefined
-  const sub = claims['sub'] as string | undefined
-  if (!sub || !email) return null
-
-  const roles = parseRoles(claims)
-  const role = roles[0] ?? 'AUTHOR'
-  const tenantId = (claims['tenantId'] ?? claims['tenant_id']) as string | undefined
-
-  return {
-    id: sub,
-    email,
-    firstName: typeof claims['given_name'] === 'string' ? claims['given_name'] : undefined,
-    lastName: typeof claims['family_name'] === 'string' ? claims['family_name'] : undefined,
-    tenantId: tenantId ?? '',
-    role,
-  }
-}
-
 export function useAuth() {
   const [ready,  setReady]  = useState(false)
   const [authed, setAuthed] = useState(false)
-  const [user,   setUser]   = useState<AuthUser | null>(null)
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -156,9 +92,8 @@ export function useAuth() {
         refreshAccessToken().then(fresh => {
           const t = fresh ?? token
           const claims = parseJwtPayload(t)
-          if (claims && fresh) {
-            const parsedUser = extractUserFromClaims(claims)
-            if (parsedUser) { setUser(parsedUser); setAuthed(true) }
+          if (claims && fresh && hasValidSession(claims)) {
+            setAuthed(true)
           } else {
             clearAuthToken()
           }
@@ -168,12 +103,8 @@ export function useAuth() {
       }
 
       const claims = parseJwtPayload(token)
-      if (claims) {
-        const parsedUser = extractUserFromClaims(claims)
-        if (parsedUser) {
-          setUser(parsedUser)
-          setAuthed(true)
-        }
+      if (claims && hasValidSession(claims)) {
+        setAuthed(true)
       }
 
       setReady(true)
@@ -199,7 +130,6 @@ export function useAuth() {
       .then((ok) => {
         if (ok && k.token && k.tokenParsed) {
           saveAuthToken(k.token)
-          setUser(extractUser(k))
           setAuthed(true)
 
           intervalId = setInterval(() => {
@@ -256,6 +186,26 @@ export function useAuth() {
     }
     window.location.href = '/'
   }, [])
+
+  // The database is the only source of truth for role/profile — see the
+  // note above hasValidSession. `enabled: authed` means this only ever
+  // fires once a session is confirmed, and React Query dedupes it across
+  // every component calling useAuth() at once.
+  const meQuery = trpc.user.me.useQuery(undefined, {
+    enabled: authed,
+    staleTime: 60_000,
+  })
+
+  const user: AuthUser | null = meQuery.data
+    ? {
+        id:        meQuery.data.id,
+        email:     meQuery.data.email,
+        firstName: meQuery.data.firstName ?? undefined,
+        lastName:  meQuery.data.lastName ?? undefined,
+        role:      meQuery.data.role,
+        tenantId:  meQuery.data.tenantId,
+      }
+    : null
 
   return { ready, authed, user, login, logout }
 }

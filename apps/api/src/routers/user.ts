@@ -6,7 +6,7 @@ export const userRouter = router({
     return ctx.prisma.user.findUnique({
       where:  { id: ctx.user.id },
       select: { id:true, email:true, firstName:true, lastName:true,
-                orcid:true, affiliation:true, role:true, createdAt:true },
+                orcid:true, affiliation:true, role:true, tenantId:true, createdAt:true },
     })
   }),
 
