@@ -10,7 +10,7 @@
 // ({ status, ..., ranAt }); AI paths degrade to 'skipped' without a key.
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
-import { randomBytes, createHash } from 'node:crypto'
+import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { EditorialJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
@@ -184,8 +184,13 @@ async function runSimilarity(submissionId: string): Promise<Report> {
   const token = randomBytes(24).toString('hex')
   const tokenHash = createHash('sha256').update(token).digest('hex')
   // Unique per submit attempt (not just per submission) so a resubmit after
-  // an earlier scan can't collide with the still-in-flight one.
-  const scanId = `${submissionId}-${Date.now()}`
+  // an earlier scan can't collide with the still-in-flight one. Copyleaks
+  // caps the id at 36 characters; `${submissionId}-${Date.now()}` was 50
+  // and every scan was rejected before it ever started. scanId itself
+  // doesn't need to encode the submission — webhookBaseUrl already embeds
+  // submissionId and its own token — so a bare UUID (exactly 36 chars,
+  // already unique) is both correct and the simplest fix.
+  const scanId = randomUUID()
   const apiUrl = process.env.API_URL ?? 'http://localhost:3001'
   const webhookBaseUrl = `${apiUrl}/webhooks/copyleaks/${submissionId}/${token}`
 

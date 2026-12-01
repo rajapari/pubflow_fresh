@@ -145,6 +145,10 @@ describe('similarity adapter', () => {
     const report = await run('SIMILARITY') as Record<string, unknown>
     expect(report).toMatchObject({ status: 'pending', provider: 'copyleaks' })
     expect(typeof report.scanId).toBe('string')
+    // Copyleaks rejects any id over 36 characters — `${submissionId}-${Date.now()}`
+    // was 50 and every real scan failed before it started; this mock accepts
+    // anything, so it never actually caught that until this assertion was added.
+    expect((report.scanId as string).length).toBeLessThanOrEqual(36)
     expect(typeof report.tokenHash).toBe('string')
     expect(report.token).toBeUndefined()
     expect(calls.some((u) => u.includes('/scans/submit/file/'))).toBe(true)
