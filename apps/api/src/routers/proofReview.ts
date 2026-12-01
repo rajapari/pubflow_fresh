@@ -13,10 +13,20 @@ export const proofReviewRouter = router({
       })
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      // Only editor or author can view proof reviews
+      // Only editor, author, or an assigned proof reader can view proof
+      // reviews — this list (not just proofReview.byId, which already had
+      // the reviewer check) feeds the Proofing page's links, so missing it
+      // here meant a proof reader got FORBIDDEN and "No proof reviews
+      // assigned" on the very page meant to show her her own assignment.
       const isAuthor = submission.authorId === ctx.user.id
       const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || ctx.user.role === 'SECTION_EDITOR'
-      if (!isAuthor && !isEditor) {
+      const isAssignedProofReader = ctx.user.role === 'PROOF_READER' && Boolean(
+        await ctx.prisma.proofReview.findFirst({
+          where: { submissionId: input.submissionId, reviewerId: ctx.user.id },
+          select: { id: true },
+        })
+      )
+      if (!isAuthor && !isEditor && !isAssignedProofReader) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to view proof reviews for this submission' })
       }
 
@@ -98,6 +108,23 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'User must be SECTION_EDITOR, EDITOR_IN_CHIEF, or PROOF_READER' })
       }
 
+      // There is nothing to proof without an actual typeset output —
+      // previously nothing ever linked one (outputId stayed null forever),
+      // so the proof reviewer could approve a proof with no PDF behind it
+      // at all. Link the latest completed one here; submit() below also
+      // refuses an APPROVED decision without it, in case this submission's
+      // only completed output is later superseded by a failed re-run.
+      const latestOutput = await ctx.prisma.output.findFirst({
+        where: { submissionId: input.submissionId, status: 'COMPLETED' },
+        orderBy: { generatedAt: 'desc' },
+      })
+      if (!latestOutput) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Cannot assign a proof reviewer — no typeset output has completed yet for this submission.',
+        })
+      }
+
       // Serializable isolation closes the check-then-create race: two
       // concurrent assign calls for the same reviewer/round can no longer
       // both pass the "no open review yet" check and create duplicates —
@@ -120,6 +147,7 @@ export const proofReviewRouter = router({
             reviewerId: input.reviewerId,
             round: input.round,
             status: 'OPEN',
+            outputId: latestOutput.id,
           },
           include: {
             reviewer: { select: { id: true, email: true, firstName: true, lastName: true } },
@@ -169,6 +197,15 @@ export const proofReviewRouter = router({
 
       if (review.status === 'SUBMITTED') {
         throw new Error('This proof review has already been submitted')
+      }
+
+      // Defense in depth alongside assign()'s own check: an APPROVED
+      // decision must have an actual typeset output behind it.
+      if (input.status === 'APPROVED' && !review.outputId) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'Cannot approve — no typeset output is linked to this proof review.',
+        })
       }
 
       const updatedReview = await ctx.prisma.proofReview.update({
@@ -530,10 +567,17 @@ export const proofReviewRouter = router({
       })
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      // Only editors/authors can list outputs
+      // Same access boundary as listForSubmission — an assigned proof
+      // reader needs this to see what output she's actually proofing.
       const isAuthor = submission.authorId === ctx.user.id
       const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || ctx.user.role === 'SECTION_EDITOR'
-      if (!isAuthor && !isEditor) {
+      const isAssignedProofReader = ctx.user.role === 'PROOF_READER' && Boolean(
+        await ctx.prisma.proofReview.findFirst({
+          where: { submissionId: input.submissionId, reviewerId: ctx.user.id },
+          select: { id: true },
+        })
+      )
+      if (!isAuthor && !isEditor && !isAssignedProofReader) {
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
 
