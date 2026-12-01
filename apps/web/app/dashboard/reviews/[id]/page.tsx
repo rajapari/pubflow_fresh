@@ -56,7 +56,11 @@ export default function SubmitReviewPage() {
 
   if (review.isLoading) return <div className="p-8">Loading...</div>
   if (!review.data) return <div className="p-8">Review not found</div>
-  if (review.data.status !== 'ACCEPTED') {
+  // "Start Review" (review.startReview) moves an ACCEPTED review to
+  // IN_PROGRESS — a reviewer who already started is still mid-review, not
+  // done, so this page must stay open for them too. The backend's own
+  // review.submit accepts both statuses (plus INVITED) already.
+  if (!['ACCEPTED', 'IN_PROGRESS'].includes(review.data.status)) {
     return (
       <div className="p-8 text-center">
         <p className="text-red-600">Cannot submit review with status: {review.data.status}</p>
