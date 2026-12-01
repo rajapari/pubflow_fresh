@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Loader, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 
 // Mirrors asset.ts's ASSET_EDITOR_ROLES — approve/reject are editor-only on
 // the backend, but this page is reachable by the submission's own author
@@ -21,6 +22,7 @@ export default function AssetsPage() {
   const [activeTab, setActiveTab] = useState<'upload' | 'manage'>('upload')
   const { user } = useAuth()
   const isAssetEditor = !!user && ASSET_EDITOR_ROLES.includes(user.role)
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const assetsQuery = trpc.asset.listForSubmission.useQuery({ submissionId })
   const approveMutation = trpc.asset.approve.useMutation()
@@ -49,7 +51,7 @@ export default function AssetsPage() {
   }
 
   const handleDelete = async (assetId: string) => {
-    if (!confirm('Are you sure you want to delete this asset?')) return
+    if (!(await confirm({ title: 'Delete Asset', message: 'Are you sure you want to delete this asset?', confirmLabel: 'Delete', danger: true }))) return
 
     try {
       await deleteMutation.mutateAsync({ id: assetId })
@@ -68,6 +70,7 @@ export default function AssetsPage() {
 
   return (
     <div className="space-y-6">
+      {ConfirmDialog}
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Artwork Management</h1>
         <p className="text-gray-600 mt-2">Upload and manage figures, tables, and other assets for your submission</p>

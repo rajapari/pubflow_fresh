@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { trpc } from '@/lib/trpc-client'
 import { FormField, TextArea, Button } from '@/components/ui/Form'
 import { OnlyOfficeEditor } from '@/components/ui/OnlyOfficeEditor'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { toast } from 'sonner'
 
 const UpdateSubmissionSchema = z.object({
@@ -29,6 +30,7 @@ export default function EditSubmissionPage() {
   const router = useRouter()
   const submissionId = params.id as string
   const [activeTab, setActiveTab] = React.useState<'editor' | 'metadata'>('editor')
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const utils         = trpc.useUtils()
   const submission    = trpc.submission.byId.useQuery({ id: submissionId })
@@ -79,7 +81,7 @@ export default function EditSubmissionPage() {
   }
 
   const handleDelete = async () => {
-    if (!confirm('Are you sure? This cannot be undone.')) return
+    if (!(await confirm({ title: 'Delete Submission', message: 'Are you sure? This cannot be undone.', confirmLabel: 'Delete', danger: true }))) return
     try {
       await deleteMutation.mutateAsync({ id: submissionId })
       toast.success('Submission deleted')
@@ -106,7 +108,11 @@ export default function EditSubmissionPage() {
   }
 
   const handleSubmitForReview = async () => {
-    if (!confirm('Submit this manuscript for editorial review? You will not be able to edit it until revisions are requested.')) return
+    if (!(await confirm({
+      title: 'Submit for Review',
+      message: 'Submit this manuscript for editorial review? You will not be able to edit it until revisions are requested.',
+      confirmLabel: 'Submit',
+    }))) return
     try {
       await submitM.mutateAsync({ id: submissionId })
       toast.success('Manuscript submitted for review!')
@@ -117,11 +123,13 @@ export default function EditSubmissionPage() {
   }
 
   const handleReopenForRevision = async () => {
-    if (!confirm(
-      'Reopen this submission for revision?\n\n' +
-      'The submitted file is kept as a version in the history, and your edits go to a new copy. ' +
-      'The submission returns to Draft — submit it again when you are done.'
-    )) return
+    if (!(await confirm({
+      title: 'Revise & Resubmit',
+      message: 'Reopen this submission for revision?\n\n' +
+        'The submitted file is kept as a version in the history, and your edits go to a new copy. ' +
+        'The submission returns to Draft — submit it again when you are done.',
+      confirmLabel: 'Reopen',
+    }))) return
     try {
       await reopenM.mutateAsync({ id: submissionId })
       toast.success('Reopened for revision — you can edit the document now')
@@ -169,6 +177,7 @@ export default function EditSubmissionPage() {
     // Editor tab uses the full browser width so OnlyOffice gets a desktop-sized
     // workspace; the metadata form stays in a comfortable centered column.
     <div className={activeTab === 'editor' ? 'w-full py-2' : 'max-w-6xl mx-auto py-8'}>
+      {ConfirmDialog}
       <h1 className="text-2xl font-bold text-gray-900 mb-3">Edit Manuscript</h1>
 
       <div className="flex gap-2 mb-4 border-b border-gray-200">

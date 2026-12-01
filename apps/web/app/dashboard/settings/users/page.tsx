@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { UserPlus, Trash2, RefreshCw, ChevronDown, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 
 const ROLE_OPTIONS = [
   { value: 'SECTION_EDITOR',  label: 'Section Editor' },
@@ -43,6 +44,7 @@ export default function UsersPage() {
   const removeM     = trpc.tenant.removeUser.useMutation()
   const resendM     = trpc.tenant.resendInvite.useMutation()
 
+  const { confirm, ConfirmDialog } = useConfirm()
   const [showInvite, setShowInvite] = useState(false)
   const [inviteForm, setInviteForm] = useState({ email: '', role: 'AUTHOR' as InvitableRole, firstName: '', lastName: '' })
 
@@ -75,7 +77,12 @@ export default function UsersPage() {
   }
 
   async function handleRemove(userId: string, email: string) {
-    if (!confirm(`Remove ${email} from the organisation?`)) return
+    if (!(await confirm({
+      title: 'Remove User',
+      message: `Remove ${email} from the organisation?`,
+      confirmLabel: 'Remove',
+      danger: true,
+    }))) return
     try {
       await removeM.mutateAsync({ userId })
       toast.success('User removed')
@@ -96,6 +103,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-6 max-w-4xl">
+      {ConfirmDialog}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Team Members</h1>

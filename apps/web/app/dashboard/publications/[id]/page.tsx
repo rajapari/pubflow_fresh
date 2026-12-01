@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { useAuth } from '@/hooks/useAuth'
 import { hasMinRole, type UserRole } from '@pubflow/types'
 
@@ -34,6 +35,7 @@ export default function PublicationDetailPage() {
   // EDITOR_IN_CHIEF); issue.create/assign/remove are editorProcedure and
   // stay open to SECTION_EDITOR — hide only what the backend would 403 on.
   const canManage = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const pubQ    = trpc.publication.byId.useQuery({ id: publicationId })
   const issuesQ = trpc.issue.list.useQuery({ publicationId })
@@ -91,7 +93,11 @@ export default function PublicationDetailPage() {
   }
 
   const handlePublish = async (issueId: string) => {
-    if (!confirm('Publish this issue? All APPROVED submissions will be marked PUBLISHED and authors notified.')) return
+    if (!(await confirm({
+      title: 'Publish Issue',
+      message: 'Publish this issue? All APPROVED submissions will be marked PUBLISHED and authors notified.',
+      confirmLabel: 'Publish',
+    }))) return
     try {
       const res = await publishM.mutateAsync({ id: issueId })
       toast.success(`Issue published — ${res.published} article${res.published !== 1 ? 's' : ''} published`)
@@ -150,6 +156,7 @@ export default function PublicationDetailPage() {
 
   return (
     <div className="max-w-4xl space-y-6">
+      {ConfirmDialog}
       {/* Header */}
       <div>
         <button onClick={() => router.push('/dashboard/publications')} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 mb-3">

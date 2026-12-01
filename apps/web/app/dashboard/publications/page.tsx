@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { useAuth } from '@/hooks/useAuth'
 import { hasMinRole, type UserRole } from '@pubflow/types'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 
 const TYPE_LABELS: Record<string, string> = {
   JOURNAL: 'Journal', BOOK: 'Book', BOOK_SERIES: 'Book Series', PROCEEDINGS: 'Proceedings',
@@ -19,6 +20,7 @@ export default function PublicationsPage() {
   // EDITOR_IN_CHIEF) — hide the actions for lower roles instead of
   // show-then-403.
   const canManage = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
+  const { confirm, ConfirmDialog } = useConfirm()
   const [showCreate, setShowCreate] = useState(false)
   const [form, setForm] = useState({ title: '', type: 'JOURNAL' as const, issn: '', isbn: '', description: '' })
 
@@ -46,7 +48,12 @@ export default function PublicationsPage() {
   }
 
   async function handleArchive(id: string) {
-    if (!confirm('Archive this publication? It will no longer accept new submissions.')) return
+    if (!(await confirm({
+      title: 'Archive Publication',
+      message: 'Archive this publication? It will no longer accept new submissions.',
+      confirmLabel: 'Archive',
+      danger: true,
+    }))) return
     try {
       await archiveM.mutateAsync({ id })
       toast.success('Publication archived')
@@ -58,6 +65,7 @@ export default function PublicationsPage() {
 
   return (
     <div className="space-y-5">
+      {ConfirmDialog}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Publications</h1>
