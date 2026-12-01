@@ -15,8 +15,7 @@
 // at startup with ERR_MODULE_NOT_FOUND for './auth.js'. Confirmed by
 // actually building and booting the production Docker image locally.
 //
-// Fix: bundle @pubflow/types (and the one @pubflow/db/catalog data-only
-// subpath apps/api imports) directly into dist/server.js via esbuild —
+// Fix: bundle @pubflow/types directly into dist/server.js via esbuild —
 // the same resolver tsx already uses for dev — while keeping every real
 // npm dependency external (unbundled, resolved normally via node_modules).
 // @pubflow/db itself stays external too: its generated Prisma client

@@ -3,7 +3,6 @@ import { TRPCError } from '@trpc/server'
 import { router, publicProcedure, protectedProcedure, chiefEditorProcedure, adminProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { createKeycloakUser } from '../lib/keycloak-admin.js'
-import { seedDefaultCatalog } from '../lib/default-publications.js'
 
 export const publicationRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -198,9 +197,11 @@ export const tenantRouter = router({
             status:    'ACTIVE',
           },
         })
-        // Seed the publisher → publication catalogue so new tenants have a
-        // populated cascading dropdown immediately without manual setup.
-        await seedDefaultCatalog(tx, tenant.id)
+        // Give the new org its own publisher — not a shared catalog of
+        // unrelated (previously real-world trademarked) publishers — so the
+        // submission wizard's publisher dropdown has exactly one option:
+        // their own.
+        await tx.publisher.create({ data: { tenantId: tenant.id, name: input.orgName } })
         return { tenant, user }
       })
 

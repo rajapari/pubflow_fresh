@@ -233,8 +233,6 @@ async function main() {
     const demoIds = new Set((demoPubs.body?.result?.data ?? []).map((p) => p.id))
     const r = await q('admin', 'publication.list')
     const adminIds = (r.body?.result?.data ?? []).map((p) => p.id)
-    // Titles legitimately collide across tenants (every tenant seeds the same
-    // default catalog — see packages/db/catalog.mts) — only object IDs prove isolation.
     const leaked = adminIds.some((id) => demoIds.has(id))
     expect('tenant isolation: no shared publication IDs across tenants', !leaked, `adminIds(sample)=${JSON.stringify(adminIds.slice(0, 3))}`)
   })
@@ -244,7 +242,7 @@ async function main() {
 
   await test('setup: editor sets an APC on a publication', async () => {
     const pubs = await q('editor', 'publication.list')
-    const target = (pubs.body?.result?.data ?? []).find((p) => p.title === 'Nature Cell Biology') ?? pubs.body?.result?.data?.[0]
+    const target = pubs.body?.result?.data?.[0]
     pubId = target.id
     const r = await m('editor', 'publication.update', { id: pubId, apcAmount: 500, apcCurrency: 'usd' })
     expect('setup: APC set to 500 usd', r.body?.result?.data?.apcAmountCents === 50000, `resp=${JSON.stringify(r.body)}`)

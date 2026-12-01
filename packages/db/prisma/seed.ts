@@ -1,6 +1,4 @@
 import { PrismaClient } from '../generated/client/index.js'
-// Single source of truth for the publisher → publication catalogue.
-import { seedDefaultCatalog } from '../catalog.mjs'
 
 const prisma = new PrismaClient()
 
@@ -183,11 +181,12 @@ async function main() {
   })
   console.info(`✅ Demo publication: ${demoPub.title}`)
 
-  // Seed the publisher → publication catalogue into both tenants so every
-  // user sees the cascading publisher/journal dropdowns populated.
-  await seedDefaultCatalog(prisma, demoTenant.id)
-  await seedDefaultCatalog(prisma, superTenant.id)
-  console.info('✅ Seeded publisher catalogue → demo + admin tenants')
+  // Each tenant already has its own single publisher (PubFlow Press) above —
+  // intentionally not seeded with any other publisher. An earlier version of
+  // this script also seeded a large catalogue of real-world publisher/journal
+  // names (Elsevier, Springer Nature, IEEE, Wiley, ...) into every tenant "so
+  // the dropdown looked populated"; that meant any tenant's author saw those
+  // real brand names as if they were publishers under their own org. Removed.
 
   // ── Users ────────────────────────────────────────────────────────────────
 

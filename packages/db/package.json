@@ -10,8 +10,7 @@
     "db:studio": "prisma studio"
   },
   "exports": {
-    ".": "./generated/client/index.js",
-    "./catalog": "./catalog.mts"
+    ".": "./generated/client/index.js"
   },
   "dependencies": { "@prisma/client": "^5.20.0" },
   "devDependencies": {

@@ -3,7 +3,6 @@ import jwtPlugin from '@fastify/jwt'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { AuthUser } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
-import { seedDefaultCatalog } from '../lib/default-publications.js'
 
 // Extend @fastify/jwt namespace to accept our user shape
 declare module '@fastify/jwt' {
@@ -186,10 +185,16 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
                       firstName: true, lastName: true, orcid: true, role: true, status: true },
           })
 
-          // Seed the publisher → publication catalogue so the new tenant isn't empty
-          await seedDefaultCatalog(prisma, tenant.id)
+          // Give the new tenant its own publisher so the submission wizard's
+          // publisher dropdown has something to show — never a shared catalog
+          // of unrelated (and, previously, real-world trademarked) publishers.
+          await prisma.publisher.upsert({
+            where:  { tenantId_name: { tenantId: tenant.id, name: tenant.name } },
+            update: {},
+            create: { tenantId: tenant.id, name: tenant.name },
+          })
 
-          app.log.info({ sub, email, role }, '✅ Auto-provisioned new user + seeded catalogue')
+          app.log.info({ sub, email, role }, '✅ Auto-provisioned new user + own publisher')
         }
       }
 
@@ -206,15 +211,20 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
 
       if (dbUser.status !== 'ACTIVE') throw new Error('User suspended')
 
-      // Lazy-seed the publisher → publication catalogue for any tenant that
-      // has no publishers yet (also links pre-publisher publications by title).
-      // The in-memory set means the COUNT query runs once per tenant per
-      // process lifetime instead of on every authenticated request.
+      // Lazy-create an own publisher for any tenant that has none yet (covers
+      // tenants created before publishers existed). The in-memory set means
+      // the COUNT query runs once per tenant per process lifetime instead of
+      // on every authenticated request.
       if (!seededTenants.has(dbUser.tenantId)) {
         const publisherCount = await prisma.publisher.count({ where: { tenantId: dbUser.tenantId } })
         if (publisherCount === 0) {
-          await seedDefaultCatalog(prisma, dbUser.tenantId)
-          app.log.info({ tenantId: dbUser.tenantId }, '✅ Lazy-seeded publisher catalogue for tenant')
+          const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: dbUser.tenantId } })
+          await prisma.publisher.upsert({
+            where:  { tenantId_name: { tenantId: tenant.id, name: tenant.name } },
+            update: {},
+            create: { tenantId: tenant.id, name: tenant.name },
+          })
+          app.log.info({ tenantId: dbUser.tenantId }, '✅ Lazy-created own publisher for tenant')
         }
         seededTenants.add(dbUser.tenantId)
       }
