@@ -34,7 +34,25 @@ export async function latexProcessor(job: Job) {
         resources,
       }),
     })
-    if (!res.ok) throw new Error(await res.text())
+    if (!res.ok) {
+      // services/latex/server.py returns a JSON body on failure
+      // ({error, log, errors, logs}), but this used to do
+      // `throw new Error(await res.text())` — dumping the raw, unparsed
+      // JSON string as the error message. Output.errorMessage ended up
+      // holding that whole blob, and the typesetting page's 60-character
+      // preview of it showed an unreadable fragment that read as nothing
+      // more than "Compile failed" to anyone looking at it. Parse it and
+      // surface the actual compiler log instead.
+      const text = await res.text()
+      let message = text
+      try {
+        const body = JSON.parse(text) as { error?: string; log?: string }
+        message = [body.error, body.log].filter(Boolean).join('\n\n') || text
+      } catch {
+        // Not JSON (a proxy/5xx page, etc.) — fall back to the raw text.
+      }
+      throw new Error(message)
+    }
     const raw = await res.json() as {
       pdf: string
       logs?: string
@@ -99,7 +117,11 @@ export async function latexProcessor(job: Job) {
 
     return { outputKey, fileSizeBytes: pdf.length, errors: result.errors }
   } catch (err) {
-    await prisma.output.update({ where: { id: d.outputId }, data: { status: 'FAILED', errorMessage: String(err) } })
+    // LaTeX compile logs can run long; the fatal error is almost always
+    // near the end, not the start, so keep the tail when truncating.
+    const full = String(err)
+    const errorMessage = full.length > 4000 ? `…${full.slice(-4000)}` : full
+    await prisma.output.update({ where: { id: d.outputId }, data: { status: 'FAILED', errorMessage } })
     throw err
   }
 }
