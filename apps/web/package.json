@@ -7,7 +7,7 @@
     "dev:demo": "next dev --port 3000",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint && tsc --noEmit"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.0",

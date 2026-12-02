@@ -95,18 +95,19 @@ export default function TypesettingPage() {
   const submissionsQ = trpc.typesetting.listSubmissions.useQuery({ status: statusTab as any, page, limit: 20 })
   const triggerM     = trpc.typesetting.triggerJob.useMutation()
   const utils        = trpc.useUtils()
+  // Jobs finish in the background; without polling the panel kept showing
+  // QUEUED (from the 60s query cache) long after a job had completed or
+  // failed. A plain boolean rather than a refetchInterval callback: the
+  // callback's inferred tRPC query type is too deep for the type checker.
+  const [jobsRunning, setJobsRunning] = useState(false)
   const outputsQ     = trpc.typesetting.listOutputs.useQuery(
     { submissionId: expandedId! },
-    {
-      enabled: !!expandedId,
-      // Jobs finish in the background; without polling the panel kept
-      // showing QUEUED (from the 60s query cache) long after a job had
-      // completed or failed.
-      refetchInterval: (query) =>
-        (query.state.data as Array<{ status: string }> | undefined)
-          ?.some(o => o.status === 'QUEUED' || o.status === 'PROCESSING') ? 3000 : false,
-    }
+    { enabled: !!expandedId, refetchInterval: jobsRunning ? 3000 : false }
   )
+  useEffect(() => {
+    const outputs = outputsQ.data as Array<{ status: string }> | undefined
+    setJobsRunning(!!outputs?.some(o => o.status === 'QUEUED' || o.status === 'PROCESSING'))
+  }, [outputsQ.data])
 
   const jatsSelected = outputFormat === 'JATS_XML'
   const enginesForFormat = ENGINES.filter(e => ENGINE_FORMATS[e].includes(outputFormat))
