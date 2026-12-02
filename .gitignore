@@ -27,3 +27,6 @@ test-results
 playwright-report
 blob-report
 e2e/.cache
+
+# Local upload test files (generated, ~19 MB)
+/test-data/
