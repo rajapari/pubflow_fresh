@@ -16,6 +16,10 @@ export const LatexJobSchema = z.object({
   submissionId: z.string().uuid(),
   outputId: z.string().uuid(),
   inputMinioKey: z.string(),
+  // What the manuscript file actually is. Anything other than 'latex' is
+  // converted (docx/odt/markdown → LaTeX via the Pandoc service) or
+  // unpacked (zip/7z bundle, by the LaTeX service) before compiling.
+  inputFormat: z.enum(['latex', 'docx', 'odt', 'markdown', 'zip', '7z']).default('latex'),
   documentClass: z.string().default('article'),
   engine: z.enum(['xelatex','lualatex','pdflatex']).default('xelatex'),
   passes: z.number().min(1).max(4).default(2),

@@ -10,6 +10,30 @@ const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 
 // the role actually named after the stage use its own dedicated queue.
 const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN']
 
+// What the LaTeX worker receives for each stored manuscript type. The
+// stored ManuscriptFormat alone isn't enough: 'DOCX' also covers legacy
+// .doc uploads (application/msword) and 'ZIP' also covers .7z and .rar,
+// so the file extension decides between those.
+function latexInputFormat(format: string, minioKey: string): string {
+  const ext = minioKey.split('.').pop()?.toLowerCase() ?? ''
+  switch (format) {
+    case 'LATEX':    return 'latex'
+    case 'ODT':      return 'odt'
+    case 'MARKDOWN': return 'markdown'
+    case 'DOCX':
+      if (ext === 'doc')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Legacy .doc files can\'t be typeset — re-save the manuscript as .docx and upload it again' })
+      return 'docx'
+    case 'ZIP':
+      if (ext === 'zip' || ext === '7z') return ext
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `.${ext} archives can't be typeset — re-pack the LaTeX sources as a .zip or .7z` })
+    case 'RTF':
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'RTF manuscripts can\'t be typeset — upload the manuscript as .docx' })
+    default:
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `${format} manuscripts can't be typeset — upload the Word, LaTeX or ZIP source` })
+  }
+}
+
 export const typeSettingRouter = router({
   listSubmissions: protectedProcedure
     .input(z.object({
@@ -33,6 +57,9 @@ export const typeSettingRouter = router({
             author:      { select: { id: true, firstName: true, lastName: true } },
             publication: { select: { id: true, title: true } },
             outputs:     { orderBy: { createdAt: 'desc' }, take: 3 },
+            // The row's "N outputs" label used outputs.length, which the
+            // take: 3 above caps — a submission with 9 outputs said "3".
+            _count:      { select: { outputs: true } },
             manuscripts: { where: { isLatest: true } },
           },
           orderBy: { updatedAt: 'desc' },
@@ -84,6 +111,11 @@ export const typeSettingRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Submission must be in a production stage (currently ${sub.status})` })
       if (!sub.manuscripts[0])
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'No manuscript uploaded yet' })
+      // LaTeX and Scribus only ever produce PDF. Without this, a stale
+      // engine value from the web dialog queued "LATEX for HTML" and the
+      // worker compiled a PDF that was then stored as an HTML output.
+      if (input.engine !== 'PANDOC' && !['PDF_PRINT', 'PDF_WEB'].includes(input.outputFormat))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `${input.engine} only produces PDF, not ${input.outputFormat}` })
 
       // Resolve the layout template: explicit id, else publication default.
       let template = null
@@ -146,6 +178,9 @@ export const typeSettingRouter = router({
         if (!PANDOC_INPUT_FORMATS.has(pandocInputFormat))
           throw new TRPCError({ code: 'BAD_REQUEST', message: `${sub.manuscripts[0].format} manuscripts cannot be converted via Pandoc` })
       }
+      const latexInput = input.engine === 'LATEX'
+        ? latexInputFormat(sub.manuscripts[0].format, sub.manuscripts[0].minioKey)
+        : ''
 
       const output = await prisma.output.create({
         data: {
@@ -174,6 +209,7 @@ export const typeSettingRouter = router({
         // filename the worker writes — one shared normalizer guarantees it.
         const className = template ? normalizeTemplateClassName(template.name) : 'article'
         jobData['documentClass'] = className
+        jobData['inputFormat']   = latexInput
         jobData['engine']        = 'xelatex'
         jobData['passes']        = 2
         if (template?.generatedMinioKey) {
