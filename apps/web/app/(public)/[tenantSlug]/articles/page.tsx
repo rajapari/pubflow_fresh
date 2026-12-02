@@ -87,6 +87,9 @@ export default function ArticleListPage({ params, searchParams }: {
                 </Link>
                 <p className="mt-1 text-sm text-gray-500">
                   {art.author.firstName} {art.author.lastName}
+                  {((art.coAuthors as any[]) ?? []).map((co: any, i: number) => (
+                    <span key={i}>, {co.name}</span>
+                  ))}
                   {art.issue && ` · Vol. ${art.issue.volume ?? '–'} No. ${art.issue.number ?? '–'} (${art.issue.year})`}
                   {art.publication && ` · ${art.publication.title}`}
                 </p>

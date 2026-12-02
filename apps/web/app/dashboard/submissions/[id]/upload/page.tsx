@@ -124,6 +124,8 @@ export default function UploadManuscriptPage() {
 
   if (!sub) return <div className="p-8 text-red-600">Submission not found.</div>
 
+  const coAuthors = ((sub as any).coAuthors as any[]) ?? []
+
   return (
     <div className="max-w-2xl mx-auto py-8 space-y-6">
       {/* Header */}
@@ -152,6 +154,14 @@ export default function UploadManuscriptPage() {
           <div>
             <p className="text-xs text-gray-500 mb-0.5">Abstract</p>
             <p className="text-sm text-gray-700 line-clamp-3">{sub.abstract}</p>
+          </div>
+        )}
+        {coAuthors.length > 0 && (
+          <div>
+            <p className="text-xs text-gray-500 mb-0.5">Co-Authors</p>
+            <p className="text-sm text-gray-700">
+              {coAuthors.map((co: any) => co.name).join(', ')}
+            </p>
           </div>
         )}
         {(sub.keywords as string[]).length > 0 && (
