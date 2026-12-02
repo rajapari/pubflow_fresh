@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { ChevronRight, Users, ArrowRight, XCircle, CheckCircle, Clock } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { Modal } from '@/components/ui/Modal'
 import { formatDate } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
@@ -45,6 +46,10 @@ export default function EditorialPage() {
   // — SECTION_EDITOR has nav access to this page but would get a FORBIDDEN
   // from the backend, so hide the button rather than show-then-fail.
   const canDecide = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
+  // review.assignReviewer and copyEdit.assign are both editorProcedure
+  // (rank >= SECTION_EDITOR) on the backend — guarding the buttons here too
+  // instead of relying only on the Sidebar nav not linking here.
+  const canAssign = !!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR')
   const [activeTab, setActiveTab]       = useState<TabKey>('incoming')
   const [page, setPage]                 = useState(1)
   const [assignModal, setAssignModal]   = useState<AssignModal | null>(null)
@@ -244,7 +249,7 @@ export default function EditorialPage() {
                           {/* Assign copy editor — the only way ACCEPTED should
                               move to COPY_EDITING; creates the actual CopyEdit
                               task instead of silently skipping it. */}
-                          {sub.status === 'ACCEPTED' && (
+                          {canAssign && sub.status === 'ACCEPTED' && (
                             <button
                               onClick={() => setCopyEditModal({ submissionId: sub.id, submissionTitle: sub.title })}
                               className="flex items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition-colors"
@@ -277,7 +282,7 @@ export default function EditorialPage() {
                           )}
 
                           {/* Assign reviewer (for DESK_REVIEW or PEER_REVIEW) */}
-                          {['DESK_REVIEW', 'PEER_REVIEW', 'REVISED'].includes(sub.status) && (
+                          {canAssign && ['DESK_REVIEW', 'PEER_REVIEW', 'REVISED'].includes(sub.status) && (
                             <button
                               onClick={() => setAssignModal({ submissionId: sub.id, submissionTitle: sub.title })}
                               className="flex items-center gap-1 rounded-md bg-purple-50 px-2 py-1 text-xs font-medium text-purple-700 hover:bg-purple-100 transition-colors"
@@ -329,181 +334,181 @@ export default function EditorialPage() {
 
       {/* Assign Reviewer Modal */}
       {assignModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Assign Reviewer</h2>
-              <button onClick={() => setAssignModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
-            </div>
-            <p className="text-sm text-gray-600 mb-4 truncate">{assignModal.submissionTitle}</p>
+        <Modal onClose={() => setAssignModal(null)}>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">Assign Reviewer</h2>
+            <button onClick={() => setAssignModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
+          </div>
+          <p className="text-sm text-gray-600 mb-4 truncate">{assignModal.submissionTitle}</p>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Reviewer</label>
-                {reviewersQ.isLoading ? (
-                  <p className="text-sm text-gray-400">Loading reviewers...</p>
-                ) : (
-                  <select
-                    value={reviewerId}
-                    onChange={e => setReviewerId(e.target.value)}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  >
-                    <option value="">Select a reviewer…</option>
-                    {(reviewersQ.data ?? []).map((r: any) => (
-                      <option key={r.id} value={r.id}>
-                        {r.firstName} {r.lastName} ({r.email})
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Due date (optional)</label>
-                <input
-                  type="date"
-                  value={dueDate}
-                  onChange={e => setDueDate(e.target.value)}
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="assign-reviewer-select" className="block text-sm font-medium text-gray-700 mb-1">Reviewer</label>
+              {reviewersQ.isLoading ? (
+                <p className="text-sm text-gray-400">Loading reviewers...</p>
+              ) : (
+                <select
+                  id="assign-reviewer-select"
+                  value={reviewerId}
+                  onChange={e => setReviewerId(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
+                >
+                  <option value="">Select a reviewer…</option>
+                  {(reviewersQ.data ?? []).map((r: any) => (
+                    <option key={r.id} value={r.id}>
+                      {r.firstName} {r.lastName} ({r.email})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-
-            <div className="mt-6 flex gap-3">
-              <button
-                onClick={handleAssign}
-                disabled={!reviewerId || assignMutation.isPending}
-                className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
-              >
-                {assignMutation.isPending ? 'Assigning…' : 'Assign'}
-              </button>
-              <button
-                onClick={() => setAssignModal(null)}
-                className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
+            <div>
+              <label htmlFor="assign-reviewer-due-date" className="block text-sm font-medium text-gray-700 mb-1">Due date (optional)</label>
+              <input
+                id="assign-reviewer-due-date"
+                type="date"
+                value={dueDate}
+                onChange={e => setDueDate(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
             </div>
           </div>
-        </div>
+
+          <div className="mt-6 flex gap-3">
+            <button
+              onClick={handleAssign}
+              disabled={!reviewerId || assignMutation.isPending}
+              className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
+            >
+              {assignMutation.isPending ? 'Assigning…' : 'Assign'}
+            </button>
+            <button
+              onClick={() => setAssignModal(null)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Assign Copy Editor Modal */}
       {copyEditModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Assign Copy Editor</h2>
-              <button onClick={() => setCopyEditModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
-            </div>
-            <p className="text-sm text-gray-600 mb-4 truncate">{copyEditModal.submissionTitle}</p>
+        <Modal onClose={() => setCopyEditModal(null)}>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">Assign Copy Editor</h2>
+            <button onClick={() => setCopyEditModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
+          </div>
+          <p className="text-sm text-gray-600 mb-4 truncate">{copyEditModal.submissionTitle}</p>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Copy editor</label>
-                {copyEditorsQ.isLoading ? (
-                  <p className="text-sm text-gray-400">Loading copy editors...</p>
-                ) : (
-                  <select
-                    value={copyEditorId}
-                    onChange={e => setCopyEditorId(e.target.value)}
-                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                  >
-                    <option value="">Select a copy editor…</option>
-                    {(copyEditorsQ.data ?? []).map((c: any) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName} ({c.email})
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
-                <textarea
-                  value={copyEditNotes}
-                  onChange={e => setCopyEditNotes(e.target.value)}
-                  rows={3}
-                  placeholder="Style notes, deadlines, anything the copy editor should know…"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
-                />
-              </div>
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="assign-copyeditor-select" className="block text-sm font-medium text-gray-700 mb-1">Copy editor</label>
+              {copyEditorsQ.isLoading ? (
+                <p className="text-sm text-gray-400">Loading copy editors...</p>
+              ) : (
+                <select
+                  id="assign-copyeditor-select"
+                  value={copyEditorId}
+                  onChange={e => setCopyEditorId(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="">Select a copy editor…</option>
+                  {(copyEditorsQ.data ?? []).map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.firstName} {c.lastName} ({c.email})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-
-            <div className="mt-6 flex gap-3">
-              <button
-                onClick={handleAssignCopyEditor}
-                disabled={!copyEditorId || copyEditAssignMutation.isPending}
-                className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
-              >
-                {copyEditAssignMutation.isPending ? 'Assigning…' : 'Assign'}
-              </button>
-              <button
-                onClick={() => setCopyEditModal(null)}
-                className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
+            <div>
+              <label htmlFor="assign-copyeditor-notes" className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+              <textarea
+                id="assign-copyeditor-notes"
+                value={copyEditNotes}
+                onChange={e => setCopyEditNotes(e.target.value)}
+                rows={3}
+                placeholder="Style notes, deadlines, anything the copy editor should know…"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
+              />
             </div>
           </div>
-        </div>
+
+          <div className="mt-6 flex gap-3">
+            <button
+              onClick={handleAssignCopyEditor}
+              disabled={!copyEditorId || copyEditAssignMutation.isPending}
+              className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
+            >
+              {copyEditAssignMutation.isPending ? 'Assigning…' : 'Assign'}
+            </button>
+            <button
+              onClick={() => setCopyEditModal(null)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Editorial Decision Modal */}
       {decisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Editorial Decision</h2>
-              <button onClick={() => setDecisionModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
-            </div>
-            <p className="text-sm text-gray-600 mb-4 truncate">{decisionModal.submissionTitle}</p>
+        <Modal onClose={() => setDecisionModal(null)}>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">Editorial Decision</h2>
+            <button onClick={() => setDecisionModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
+          </div>
+          <p className="text-sm text-gray-600 mb-4 truncate">{decisionModal.submissionTitle}</p>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Decision</label>
-                <select
-                  value={decision}
-                  onChange={e => setDecision(e.target.value as any)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  {decisionModal.currentStatus === 'SUBMITTED' || decisionModal.currentStatus === 'DESK_REVIEW'
-                    ? <option value="DESK_REJECT">Desk Reject</option>
-                    : null}
-                  <option value="ACCEPT">Accept</option>
-                  <option value="MINOR_REVISION">Minor Revision</option>
-                  <option value="MAJOR_REVISION">Major Revision</option>
-                  <option value="REJECT">Reject</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
-                <textarea
-                  value={decisionNotes}
-                  onChange={e => setDecisionNotes(e.target.value)}
-                  rows={4}
-                  placeholder="Provide feedback to the author…"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
-                />
-              </div>
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="decision-select" className="block text-sm font-medium text-gray-700 mb-1">Decision</label>
+              <select
+                id="decision-select"
+                value={decision}
+                onChange={e => setDecision(e.target.value as any)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+                {decisionModal.currentStatus === 'SUBMITTED' || decisionModal.currentStatus === 'DESK_REVIEW'
+                  ? <option value="DESK_REJECT">Desk Reject</option>
+                  : null}
+                <option value="ACCEPT">Accept</option>
+                <option value="MINOR_REVISION">Minor Revision</option>
+                <option value="MAJOR_REVISION">Major Revision</option>
+                <option value="REJECT">Reject</option>
+              </select>
             </div>
-
-            <div className="mt-6 flex gap-3">
-              <button
-                onClick={handleDecision}
-                disabled={decisionMutation.isPending}
-                className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
-              >
-                {decisionMutation.isPending ? 'Saving…' : 'Record Decision'}
-              </button>
-              <button
-                onClick={() => setDecisionModal(null)}
-                className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
+            <div>
+              <label htmlFor="decision-notes" className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+              <textarea
+                id="decision-notes"
+                value={decisionNotes}
+                onChange={e => setDecisionNotes(e.target.value)}
+                rows={4}
+                placeholder="Provide feedback to the author…"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
+              />
             </div>
           </div>
-        </div>
+
+          <div className="mt-6 flex gap-3">
+            <button
+              onClick={handleDecision}
+              disabled={decisionMutation.isPending}
+              className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
+            >
+              {decisionMutation.isPending ? 'Saving…' : 'Record Decision'}
+            </button>
+            <button
+              onClick={() => setDecisionModal(null)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   )
