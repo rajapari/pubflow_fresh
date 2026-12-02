@@ -7,10 +7,19 @@ import { hasMinRole } from '@pubflow/types'
 
 const t = initTRPC.context<Context>().create({
   errorFormatter({ shape, error }) {
+    // tRPC's own default already omits shape.data.stack outside dev (gated
+    // on NODE_ENV internally), but that's an implicit library default this
+    // code never states — stripping it explicitly here means production
+    // safety doesn't depend on tRPC's internals staying the same, and
+    // reviewing this file is enough to confirm it rather than needing to
+    // check @trpc/server's source too. Error *messages* still reach the
+    // client either way (callers rely on them for validation feedback);
+    // only the Node stack trace (with local filesystem paths) is removed.
+    const { stack: _stack, ...dataWithoutStack } = shape.data
     return {
       ...shape,
       data: {
-        ...shape.data,
+        ...(process.env.NODE_ENV === 'production' ? dataWithoutStack : shape.data),
         zodError: error.cause instanceof ZodError ? error.cause.flatten() : null,
       },
     }
