@@ -111,6 +111,42 @@ export const typeSettingRouter = router({
       if (input.engine === 'SCRIBUS' && !template?.generatedMinioKey)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Scribus typesetting requires a READY layout template' })
 
+      // No PDF_PRINT/PDF_WEB entry on purpose: pandoc's own PDF path shells
+      // out to pdflatex by default, and services/pandoc's image never
+      // installs a TeX engine (confirmed live — every PDF request through
+      // it 500s with "pdflatex not found"). The LATEX engine exists
+      // specifically for PDF output (full TeX Live, see docker-compose.yml's
+      // resource comment) — the check below already rejects an
+      // engine/format combination Pandoc can't do with a clear BAD_REQUEST;
+      // leaving PDF_PRINT/PDF_WEB out of this map is what makes that branch
+      // actually fire for them instead of silently mapping to a broken path.
+      const PANDOC_FORMAT: Record<string, string> = {
+        EPUB:      'epub',
+        HTML:      'html',
+        JATS_XML:  'jats',
+        DOCX:      'docx',
+        BIBTEX:    'bibtex',
+      }
+
+      // Validate the Pandoc-specific combination *before* creating the
+      // Output row below — this used to run after, so a rejected request
+      // (e.g. PANDOC + PDF_PRINT, which the web UI's own dropdown used to
+      // allow by mistake) still left a permanent Output row stuck at
+      // QUEUED forever, since the throw happened before the job was ever
+      // enqueued to move it out of that state.
+      let pandocInputFormat = ''
+      if (input.engine === 'PANDOC') {
+        const pandocFmt = PANDOC_FORMAT[input.outputFormat]
+        if (!pandocFmt) throw new TRPCError({ code: 'BAD_REQUEST', message: `${input.outputFormat} is not supported by Pandoc` })
+        // PandocJobSchema.inputFormat only accepts docx/latex/markdown/odt —
+        // PDF/RTF/ZIP manuscripts have no Pandoc conversion path and would
+        // crash the worker on job.data validation if queued.
+        const PANDOC_INPUT_FORMATS = new Set(['docx', 'latex', 'markdown', 'odt'])
+        pandocInputFormat = sub.manuscripts[0].format.toLowerCase()
+        if (!PANDOC_INPUT_FORMATS.has(pandocInputFormat))
+          throw new TRPCError({ code: 'BAD_REQUEST', message: `${sub.manuscripts[0].format} manuscripts cannot be converted via Pandoc` })
+      }
+
       const output = await prisma.output.create({
         data: {
           submissionId: input.submissionId,
@@ -129,35 +165,9 @@ export const typeSettingRouter = router({
         inputMinioKey: sub.manuscripts[0].minioKey,
       }
 
-      // No PDF_PRINT/PDF_WEB entry on purpose: pandoc's own PDF path shells
-      // out to pdflatex by default, and services/pandoc's image never
-      // installs a TeX engine (confirmed live — every PDF request through
-      // it 500s with "pdflatex not found"). The LATEX engine exists
-      // specifically for PDF output (full TeX Live, see docker-compose.yml's
-      // resource comment) — the branch below already rejects an
-      // engine/format combination Pandoc can't do with a clear BAD_REQUEST;
-      // leaving PDF_PRINT/PDF_WEB out of this map is what makes that branch
-      // actually fire for them instead of silently mapping to a broken path.
-      const PANDOC_FORMAT: Record<string, string> = {
-        EPUB:      'epub',
-        HTML:      'html',
-        JATS_XML:  'jats',
-        DOCX:      'docx',
-        BIBTEX:    'bibtex',
-      }
-
       if (input.engine === 'PANDOC') {
-        const pandocFmt = PANDOC_FORMAT[input.outputFormat]
-        if (!pandocFmt) throw new TRPCError({ code: 'BAD_REQUEST', message: `${input.outputFormat} is not supported by Pandoc` })
-        // PandocJobSchema.inputFormat only accepts docx/latex/markdown/odt —
-        // PDF/RTF/ZIP manuscripts have no Pandoc conversion path and would
-        // crash the worker on job.data validation if queued.
-        const PANDOC_INPUT_FORMATS = new Set(['docx', 'latex', 'markdown', 'odt'])
-        const inputFormat = sub.manuscripts[0].format.toLowerCase()
-        if (!PANDOC_INPUT_FORMATS.has(inputFormat))
-          throw new TRPCError({ code: 'BAD_REQUEST', message: `${sub.manuscripts[0].format} manuscripts cannot be converted via Pandoc` })
-        jobData['inputFormat']  = inputFormat
-        jobData['outputFormat'] = pandocFmt
+        jobData['inputFormat']  = pandocInputFormat
+        jobData['outputFormat'] = PANDOC_FORMAT[input.outputFormat]
         jobData['options']      = { citationStyle: 'apa' }
       } else if (input.engine === 'LATEX') {
         // Class name must match the generator's \ProvidesClass and the .cls

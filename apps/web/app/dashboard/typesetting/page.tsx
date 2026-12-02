@@ -6,6 +6,7 @@ import { Type, Play, Download, RefreshCw, XCircle, Info } from 'lucide-react'
 import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { Modal } from '@/components/ui/Modal'
 import { formatDate } from '@/lib/utils'
 
 const STATUS_TABS = [
@@ -34,9 +35,15 @@ const FORMAT_LABEL: Record<string, string> = {
   JSON_LD:   'JSON-LD',
 }
 
-// Formats supported by each engine (for UI validation)
+// Formats supported by each engine (for UI validation) — must match the
+// backend's own validation in apps/api/src/routers/typesetting.ts exactly.
+// PANDOC intentionally has no PDF_PRINT/PDF_WEB: services/pandoc's image
+// never installs a TeX engine, so the backend always rejects that
+// combination with a BAD_REQUEST. This list used to claim Pandoc supported
+// PDF too, so the dialog's own default (PANDOC + PDF_PRINT) picked a
+// combination that was guaranteed to fail the moment it was submitted.
 const ENGINE_FORMATS: Record<string, string[]> = {
-  PANDOC: ['PDF_PRINT', 'PDF_WEB', 'EPUB', 'HTML', 'JATS_XML', 'DOCX', 'BIBTEX'],
+  PANDOC: ['EPUB', 'HTML', 'JATS_XML'],
   LATEX:  ['PDF_PRINT', 'PDF_WEB'],
   SCRIBUS:['PDF_PRINT', 'PDF_WEB'],
 }
@@ -77,7 +84,10 @@ export default function TypesettingPage() {
   const [statusTab, setStatusTab] = useState<string | undefined>(undefined)
   const [page, setPage]           = useState(1)
   const [triggerModal, setTriggerModal] = useState<TriggerModal | null>(null)
-  const [engine, setEngine]             = useState<Engine>('PANDOC')
+  // LATEX + PDF_PRINT, not PANDOC + PDF_PRINT: Pandoc can't produce PDF at
+  // all (see ENGINE_FORMATS above), so the dialog must open on a real,
+  // working combination rather than one the backend immediately rejects.
+  const [engine, setEngine]             = useState<Engine>('LATEX')
   const [outputFormat, setOutputFormat] = useState<OutputFmt>('PDF_PRINT')
   const [expandedId, setExpandedId]     = useState<string | null>(null)
 
@@ -266,85 +276,85 @@ export default function TypesettingPage() {
 
       {/* Generate output modal */}
       {triggerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold text-gray-900">Generate Output</h2>
-              <button onClick={() => setTriggerModal(null)} className="text-gray-400 hover:text-gray-600">
-                <XCircle size={20} />
-              </button>
-            </div>
-
-            <p className="text-sm text-gray-600 mb-5 truncate font-medium">{triggerModal.title}</p>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1.5">Output Format</label>
-                <select
-                  value={outputFormat}
-                  onChange={e => setOutputFormat(e.target.value as OutputFmt)}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  <option value="PDF_PRINT">PDF (Print) — high-res, crop marks</option>
-                  <option value="PDF_WEB">PDF (Web) — optimised for screen</option>
-                  <option value="EPUB">EPUB — e-reader format</option>
-                  <option value="HTML">HTML — web publication</option>
-                  <option value="JATS_XML">JATS XML — PubMed / CrossRef indexing</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1.5">
-                  Layout Engine
-                  {jatsSelected && <span className="ml-1 font-normal text-gray-400">(locked for JATS)</span>}
-                </label>
-                <select
-                  value={effectiveEngine}
-                  onChange={e => handleEngineChange(e.target.value as Engine)}
-                  disabled={jatsSelected}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-gray-50 disabled:text-gray-400"
-                >
-                  {/* Only show engines that support the selected format */}
-                  {['PANDOC', 'LATEX', 'SCRIBUS'].filter(e => ENGINE_FORMATS[e].includes(outputFormat)).map(e => (
-                    <option key={e} value={e}>
-                      {e === 'PANDOC'  ? 'Pandoc — fast, multi-format'     : ''}
-                      {e === 'LATEX'   ? 'LaTeX — high-quality PDF'         : ''}
-                      {e === 'SCRIBUS' ? 'Scribus — professional layout'    : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {jatsSelected && (
-                <div className="flex gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-700">
-                  <Info size={14} className="shrink-0 mt-0.5" />
-                  <span>
-                    JATS XML is the standard format for PubMed, CrossRef, and PMC indexing.
-                    Pandoc converts DOCX/ODT manuscripts to JATS 1.3 with metadata headers.
-                    The resulting <code>.xml</code> file can be submitted directly to CrossRef Metadata Plus.
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 flex gap-3">
-              <button
-                onClick={handleTrigger}
-                disabled={triggerM.isPending}
-                className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
-              >
-                <Play size={14} />
-                {triggerM.isPending ? 'Queuing…' : 'Queue Job'}
-              </button>
-              <button
-                onClick={() => setTriggerModal(null)}
-                className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-            </div>
+        <Modal onClose={() => setTriggerModal(null)}>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">Generate Output</h2>
+            <button onClick={() => setTriggerModal(null)} className="text-gray-400 hover:text-gray-600">
+              <XCircle size={20} />
+            </button>
           </div>
-        </div>
+
+          <p className="text-sm text-gray-600 mb-5 truncate font-medium">{triggerModal.title}</p>
+
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="output-format-select" className="block text-xs font-medium text-gray-700 mb-1.5">Output Format</label>
+              <select
+                id="output-format-select"
+                value={outputFormat}
+                onChange={e => setOutputFormat(e.target.value as OutputFmt)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+                <option value="PDF_PRINT">PDF (Print) — high-res, crop marks</option>
+                <option value="PDF_WEB">PDF (Web) — optimised for screen</option>
+                <option value="EPUB">EPUB — e-reader format</option>
+                <option value="HTML">HTML — web publication</option>
+                <option value="JATS_XML">JATS XML — PubMed / CrossRef indexing</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="output-engine-select" className="block text-xs font-medium text-gray-700 mb-1.5">
+                Layout Engine
+                {jatsSelected && <span className="ml-1 font-normal text-gray-400">(locked for JATS)</span>}
+              </label>
+              <select
+                id="output-engine-select"
+                value={effectiveEngine}
+                onChange={e => handleEngineChange(e.target.value as Engine)}
+                disabled={jatsSelected}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-gray-50 disabled:text-gray-400"
+              >
+                {/* Only show engines that support the selected format */}
+                {['PANDOC', 'LATEX', 'SCRIBUS'].filter(e => ENGINE_FORMATS[e].includes(outputFormat)).map(e => (
+                  <option key={e} value={e}>
+                    {e === 'PANDOC'  ? 'Pandoc — fast, multi-format'     : ''}
+                    {e === 'LATEX'   ? 'LaTeX — high-quality PDF'         : ''}
+                    {e === 'SCRIBUS' ? 'Scribus — professional layout'    : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {jatsSelected && (
+              <div className="flex gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-700">
+                <Info size={14} className="shrink-0 mt-0.5" />
+                <span>
+                  JATS XML is the standard format for PubMed, CrossRef, and PMC indexing.
+                  Pandoc converts DOCX/ODT manuscripts to JATS 1.3 with metadata headers.
+                  The resulting <code>.xml</code> file can be submitted directly to CrossRef Metadata Plus.
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 flex gap-3">
+            <button
+              onClick={handleTrigger}
+              disabled={triggerM.isPending}
+              className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
+            >
+              <Play size={14} />
+              {triggerM.isPending ? 'Queuing…' : 'Queue Job'}
+            </button>
+            <button
+              onClick={() => setTriggerModal(null)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   )
