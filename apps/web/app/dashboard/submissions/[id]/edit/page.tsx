@@ -5,8 +5,9 @@ import { useParams, useRouter } from 'next/navigation'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { OptionalOrcidSchema, LICENSE_OPTIONS } from '@pubflow/types'
 import { trpc } from '@/lib/trpc-client'
-import { FormField, TextArea, Button } from '@/components/ui/Form'
+import { FormField, TextArea, Select, Button } from '@/components/ui/Form'
 import { OnlyOfficeEditor } from '@/components/ui/OnlyOfficeEditor'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { toast } from 'sonner'
@@ -19,7 +20,7 @@ const UpdateSubmissionSchema = z.object({
     name: z.string(),
     email: z.string().email(),
     affiliation: z.string().optional(),
-    orcid: z.string().optional(),
+    orcid: OptionalOrcidSchema,
   })).optional(),
 })
 
@@ -40,7 +41,35 @@ export default function EditSubmissionPage() {
   const deleteMutation = trpc.submission.deleteDraft.useMutation()
   const submitM        = trpc.submission.submit.useMutation()
   const reopenM        = trpc.submission.reopenForRevision.useMutation()
+  const complianceM    = trpc.submission.updateCompliance.useMutation()
   const submissionData = submission.data as any
+
+  const [disclosuresOpen, setDisclosuresOpen] = React.useState(false)
+  const [compliance, setCompliance] = React.useState({
+    licenseType: '',
+    agreeToCopyright: false,
+    ethicsStatement: '',
+    trialRegistrationNumber: '',
+    fundingStatement: '',
+    coiStatement: '',
+    dataAvailabilityStatement: '',
+  })
+  const [complianceTouched, setComplianceTouched] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!submissionData) return
+    setCompliance({
+      licenseType: submissionData.licenseType ?? '',
+      agreeToCopyright: !!submissionData.copyrightAgreedAt,
+      ethicsStatement: submissionData.ethicsStatement ?? '',
+      trialRegistrationNumber: submissionData.trialRegistrationNumber ?? '',
+      fundingStatement: submissionData.fundingStatement ?? '',
+      coiStatement: submissionData.coiStatement ?? '',
+      dataAvailabilityStatement: submissionData.dataAvailabilityStatement ?? '',
+    })
+  }, [submissionData])
+
+  const complianceValid = !!compliance.licenseType && compliance.agreeToCopyright
 
   const {
     register,
@@ -108,12 +137,27 @@ export default function EditSubmissionPage() {
   }
 
   const handleSubmitForReview = async () => {
+    setComplianceTouched(true)
+    if (!complianceValid) {
+      toast.error('Choose a license and agree to the copyright terms before submitting — see the Metadata tab')
+      return
+    }
     if (!(await confirm({
       title: 'Submit for Review',
       message: 'Submit this manuscript for editorial review? You will not be able to edit it until revisions are requested.',
       confirmLabel: 'Submit',
     }))) return
     try {
+      await complianceM.mutateAsync({
+        id: submissionId,
+        licenseType: compliance.licenseType as any,
+        agreeToCopyright: compliance.agreeToCopyright,
+        ethicsStatement: compliance.ethicsStatement || undefined,
+        trialRegistrationNumber: compliance.trialRegistrationNumber || undefined,
+        fundingStatement: compliance.fundingStatement || undefined,
+        coiStatement: compliance.coiStatement || undefined,
+        dataAvailabilityStatement: compliance.dataAvailabilityStatement || undefined,
+      })
       await submitM.mutateAsync({ id: submissionId })
       toast.success('Manuscript submitted for review!')
       router.push(`/dashboard/submissions/${submissionId}`)
@@ -281,6 +325,85 @@ export default function EditSubmissionPage() {
               <p className="text-xs text-gray-500 mb-2">Edit keywords directly in this list</p>
             </div>
 
+            <div className="p-4 border border-gray-200 rounded-lg space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-semibold text-gray-900">Compliance &amp; Licensing</h3>
+                <span className="text-xs text-gray-400">Required before submitting</span>
+              </div>
+
+              <Select
+                label="License"
+                value={compliance.licenseType}
+                onChange={(e) => setCompliance(c => ({ ...c, licenseType: e.target.value }))}
+                options={LICENSE_OPTIONS}
+                error={complianceTouched && !compliance.licenseType ? 'Choose a license for the published article' : undefined}
+                required
+              />
+
+              <div>
+                <label className="flex items-start gap-2 text-sm text-gray-700">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={compliance.agreeToCopyright}
+                    onChange={(e) => setCompliance(c => ({ ...c, agreeToCopyright: e.target.checked }))}
+                  />
+                  I confirm I have the right to publish this work and agree to the selected license and the journal&apos;s copyright/author terms.
+                  <span className="text-red-500">*</span>
+                </label>
+                {complianceTouched && !compliance.agreeToCopyright && (
+                  <p className="mt-1 text-sm text-red-600">You must agree to the copyright/author terms to submit</p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDisclosuresOpen(o => !o)}
+                className="text-xs font-medium text-blue-600 hover:text-blue-700"
+              >
+                {disclosuresOpen ? '▲' : '▼'} Ethics, funding &amp; data availability (optional, but reviewed by editors)
+              </button>
+
+              {disclosuresOpen && (
+                <div className="space-y-4 border-t border-gray-100 pt-4">
+                  <TextArea
+                    label="Ethics statement"
+                    rows={2}
+                    value={compliance.ethicsStatement}
+                    onChange={(e) => setCompliance(c => ({ ...c, ethicsStatement: e.target.value }))}
+                    placeholder="IRB/IACUC approval, informed consent, or 'Not applicable'"
+                  />
+                  <TextArea
+                    label="Clinical trial registration number (optional)"
+                    rows={1}
+                    value={compliance.trialRegistrationNumber}
+                    onChange={(e) => setCompliance(c => ({ ...c, trialRegistrationNumber: e.target.value }))}
+                  />
+                  <TextArea
+                    label="Funding statement"
+                    rows={2}
+                    value={compliance.fundingStatement}
+                    onChange={(e) => setCompliance(c => ({ ...c, fundingStatement: e.target.value }))}
+                    placeholder="Grant numbers and funding sources, or 'No funding received'"
+                  />
+                  <TextArea
+                    label="Conflict of interest statement"
+                    rows={2}
+                    value={compliance.coiStatement}
+                    onChange={(e) => setCompliance(c => ({ ...c, coiStatement: e.target.value }))}
+                    placeholder="Declare any conflicts, or 'The authors declare no conflict of interest'"
+                  />
+                  <TextArea
+                    label="Data / code availability statement"
+                    rows={2}
+                    value={compliance.dataAvailabilityStatement}
+                    onChange={(e) => setCompliance(c => ({ ...c, dataAvailabilityStatement: e.target.value }))}
+                    placeholder="Where the underlying data or code can be accessed, including any URLs or DOIs"
+                  />
+                </div>
+              )}
+            </div>
+
             <div>
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Co-Authors</h3>
               {coAuthorFields.map((field, idx) => (
@@ -313,6 +436,8 @@ export default function EditSubmissionPage() {
                   <FormField
                     label="ORCID (optional)"
                     {...register(`coAuthors.${idx}.orcid`)}
+                    placeholder="0000-0000-0000-0000"
+                    error={errors.coAuthors?.[idx]?.orcid?.message}
                   />
                 </div>
               ))}

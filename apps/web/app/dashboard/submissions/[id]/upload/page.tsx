@@ -1,14 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, CheckCircle, ChevronDown, ChevronUp, Upload, PenLine } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
+import { LICENSE_OPTIONS } from '@pubflow/types'
 import { trpc } from '@/lib/trpc-client'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { AssetUpload } from '@/components/ui/AssetUpload'
-import { Button } from '@/components/ui/Form'
+import { Button, Select, TextArea } from '@/components/ui/Form'
 
 type AssetType = 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'COVER'
 type ManuscriptMode = 'upload' | 'editor'
@@ -30,12 +31,39 @@ export default function UploadManuscriptPage() {
   const [artworkOpen,       setArtworkOpen]       = useState(false)
   const [selectedAssetType, setSelectedAssetType] = useState<AssetType>('FIGURE')
   const [assetCount,        setAssetCount]        = useState(0)
+  const [disclosuresOpen,   setDisclosuresOpen]   = useState(false)
+  const [compliance, setCompliance] = useState({
+    licenseType: '',
+    agreeToCopyright: false,
+    ethicsStatement: '',
+    trialRegistrationNumber: '',
+    fundingStatement: '',
+    coiStatement: '',
+    dataAvailabilityStatement: '',
+  })
+  const [complianceTouched, setComplianceTouched] = useState(false)
 
   const submissionQ        = trpc.submission.byId.useQuery({ id: submissionId })
   const submitM            = trpc.submission.submit.useMutation()
   const createBlankM       = trpc.submission.createBlankManuscript.useMutation()
+  const complianceM        = trpc.submission.updateCompliance.useMutation()
 
   const sub = submissionQ.data
+
+  useEffect(() => {
+    if (!sub) return
+    setCompliance({
+      licenseType: (sub as any).licenseType ?? '',
+      agreeToCopyright: !!(sub as any).copyrightAgreedAt,
+      ethicsStatement: (sub as any).ethicsStatement ?? '',
+      trialRegistrationNumber: (sub as any).trialRegistrationNumber ?? '',
+      fundingStatement: (sub as any).fundingStatement ?? '',
+      coiStatement: (sub as any).coiStatement ?? '',
+      dataAvailabilityStatement: (sub as any).dataAvailabilityStatement ?? '',
+    })
+  }, [sub])
+
+  const complianceValid = !!compliance.licenseType && compliance.agreeToCopyright
 
   const handleManuscriptComplete = async () => {
     setManuscriptReady(true)
@@ -60,7 +88,22 @@ export default function UploadManuscriptPage() {
   }
 
   const handleSubmit = async () => {
+    setComplianceTouched(true)
+    if (!complianceValid) {
+      toast.error('Choose a license and agree to the copyright terms before submitting')
+      return
+    }
     try {
+      await complianceM.mutateAsync({
+        id: submissionId,
+        licenseType: compliance.licenseType as any,
+        agreeToCopyright: compliance.agreeToCopyright,
+        ethicsStatement: compliance.ethicsStatement || undefined,
+        trialRegistrationNumber: compliance.trialRegistrationNumber || undefined,
+        fundingStatement: compliance.fundingStatement || undefined,
+        coiStatement: compliance.coiStatement || undefined,
+        dataAvailabilityStatement: compliance.dataAvailabilityStatement || undefined,
+      })
       await submitM.mutateAsync({ id: submissionId })
       toast.success('Submission sent to editorial team!')
       router.push(`/dashboard/submissions/${submissionId}`)
@@ -302,6 +345,92 @@ export default function UploadManuscriptPage() {
         )}
       </div>
 
+      {/* ── Section 3: Compliance & Licensing ── */}
+      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+        <div className="flex items-center gap-2 px-6 pt-5 pb-4">
+          <div className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${complianceValid ? 'bg-green-500 text-white' : 'bg-brand-500 text-white'}`}>
+            {complianceValid ? '✓' : '3'}
+          </div>
+          <h2 className="text-sm font-semibold text-gray-900">Compliance &amp; Licensing</h2>
+          <span className="ml-auto text-xs text-gray-400">Required</span>
+        </div>
+
+        <div className="px-6 pb-6 space-y-4">
+          <Select
+            label="License"
+            value={compliance.licenseType}
+            onChange={(e) => setCompliance(c => ({ ...c, licenseType: e.target.value }))}
+            options={LICENSE_OPTIONS}
+            error={complianceTouched && !compliance.licenseType ? 'Choose a license for the published article' : undefined}
+            required
+          />
+
+          <div>
+            <label className="flex items-start gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={compliance.agreeToCopyright}
+                onChange={(e) => setCompliance(c => ({ ...c, agreeToCopyright: e.target.checked }))}
+              />
+              I confirm I have the right to publish this work and agree to the selected license and the journal&apos;s copyright/author terms.
+              <span className="text-red-500">*</span>
+            </label>
+            {complianceTouched && !compliance.agreeToCopyright && (
+              <p className="mt-1 text-sm text-red-600">You must agree to the copyright/author terms to submit</p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setDisclosuresOpen(o => !o)}
+            className="flex items-center gap-1.5 text-xs font-medium text-brand-600 hover:text-brand-700"
+          >
+            {disclosuresOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            Ethics, funding &amp; data availability (optional, but reviewed by editors)
+          </button>
+
+          {disclosuresOpen && (
+            <div className="space-y-4 border-t border-gray-100 pt-4">
+              <TextArea
+                label="Ethics statement"
+                rows={2}
+                value={compliance.ethicsStatement}
+                onChange={(e) => setCompliance(c => ({ ...c, ethicsStatement: e.target.value }))}
+                placeholder="IRB/IACUC approval, informed consent, or 'Not applicable'"
+              />
+              <TextArea
+                label="Clinical trial registration number (optional)"
+                rows={1}
+                value={compliance.trialRegistrationNumber}
+                onChange={(e) => setCompliance(c => ({ ...c, trialRegistrationNumber: e.target.value }))}
+              />
+              <TextArea
+                label="Funding statement"
+                rows={2}
+                value={compliance.fundingStatement}
+                onChange={(e) => setCompliance(c => ({ ...c, fundingStatement: e.target.value }))}
+                placeholder="Grant numbers and funding sources, or 'No funding received'"
+              />
+              <TextArea
+                label="Conflict of interest statement"
+                rows={2}
+                value={compliance.coiStatement}
+                onChange={(e) => setCompliance(c => ({ ...c, coiStatement: e.target.value }))}
+                placeholder="Declare any conflicts, or 'The authors declare no conflict of interest'"
+              />
+              <TextArea
+                label="Data / code availability statement"
+                rows={2}
+                value={compliance.dataAvailabilityStatement}
+                onChange={(e) => setCompliance(c => ({ ...c, dataAvailabilityStatement: e.target.value }))}
+                placeholder="Where the underlying data or code can be accessed, including any URLs or DOIs"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* ── Actions ── */}
       <div className="flex items-center justify-between">
         <Button
@@ -312,8 +441,8 @@ export default function UploadManuscriptPage() {
         </Button>
 
         <Button
-          disabled={!manuscriptReady || submitM.isPending}
-          loading={submitM.isPending}
+          disabled={!manuscriptReady || submitM.isPending || complianceM.isPending}
+          loading={submitM.isPending || complianceM.isPending}
           onClick={handleSubmit}
         >
           Submit for Review →

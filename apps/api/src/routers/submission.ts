@@ -230,6 +230,11 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot submit from ${sub.status} status` })
       if (sub.manuscripts.length === 0)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Upload a manuscript file first' })
+      // Mirrors the LICENSE compliance bot's own "hard completeness gate"
+      // (apps/worker/src/processors/compliance.ts) — enforced here too so a
+      // submission can't reach editorial review already guaranteed to fail it.
+      if (!sub.licenseType || !sub.copyrightAgreedAt)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose a license and agree to the copyright terms before submitting' })
 
       const updated = await prisma.submission.update({
         where: { id: input.id },
