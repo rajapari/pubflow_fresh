@@ -1,12 +1,14 @@
 'use client'
 
-import React from 'react'
+import React, { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { Download, RefreshCw } from 'lucide-react'
 import { trpc } from '@/lib/trpc-client'
 import { FormField, TextArea, Button } from '@/components/ui/Form'
+import { formatDate } from '@/lib/utils'
 import { toast } from 'sonner'
 
 const SubmitReviewSchema = z.object({
@@ -16,6 +18,33 @@ const SubmitReviewSchema = z.object({
 })
 
 type FormData = z.infer<typeof SubmitReviewSchema>
+
+// Lazy-fetches a signed download URL only when clicked — the reviewer
+// couldn't actually read the paper before, since this form never linked to
+// the manuscript at all.
+function ManuscriptDownloadButton({ submissionId }: { submissionId: string }) {
+  const [enabled, setEnabled] = useState(false)
+  const urlQ = trpc.submission.getManuscriptDownloadUrl.useQuery({ submissionId }, { enabled })
+
+  useEffect(() => {
+    if (urlQ.data?.url) {
+      window.open(urlQ.data.url, '_blank')
+      setEnabled(false)
+    }
+  }, [urlQ.data?.url])
+
+  return (
+    <button
+      type="button"
+      onClick={() => setEnabled(true)}
+      disabled={urlQ.isLoading}
+      className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-brand-700 hover:border-brand-300 hover:bg-brand-50 disabled:opacity-50"
+    >
+      {urlQ.isLoading ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
+      Download Manuscript
+    </button>
+  )
+}
 
 const RECOMMENDATIONS = {
   ACCEPT: { label: 'Accept', color: 'green' },
@@ -78,7 +107,12 @@ export default function SubmitReviewPage() {
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-8">
         <div className="bg-white rounded-lg p-6 shadow">
-          <h2 className="text-xl font-semibold text-gray-900 mb-4">Submission Details</h2>
+          <div className="flex items-start justify-between gap-4 mb-4">
+            <h2 className="text-xl font-semibold text-gray-900">Submission Details</h2>
+            {review.data.submission?.id && (
+              <ManuscriptDownloadButton submissionId={review.data.submission.id} />
+            )}
+          </div>
           <div className="space-y-3 text-sm">
             <div className="flex justify-between">
               <span className="text-gray-600">Title:</span>
@@ -95,10 +129,18 @@ export default function SubmitReviewPage() {
             <div className="flex justify-between">
               <span className="text-gray-600">Submitted:</span>
               <span className="font-medium">
-                {new Date(review.data.submission?.createdAt).toLocaleDateString()}
+                {review.data.submission?.createdAt ? formatDate(review.data.submission.createdAt) : '—'}
               </span>
             </div>
           </div>
+          {review.data.submission?.abstract && (
+            <div className="mt-4 pt-4 border-t border-gray-100">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">Abstract</p>
+              <p className="text-sm leading-relaxed text-gray-700 whitespace-pre-wrap">
+                {review.data.submission.abstract}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-lg p-6 shadow space-y-6">
