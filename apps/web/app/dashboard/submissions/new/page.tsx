@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { OptionalOrcidSchema } from '@pubflow/types'
 import { trpc } from '@/lib/trpc-client'
 import { FormField, TextArea, Select, Button } from '@/components/ui/Form'
 import { toast } from 'sonner'
@@ -22,7 +23,7 @@ const CreateSubmissionSchema = z.object({
     name:        z.string().min(1, 'Name required'),
     email:       z.string().email('Valid email required'),
     affiliation: z.string().optional(),
-    orcid:       z.string().optional(),
+    orcid:       OptionalOrcidSchema,
   })).default([]),
 })
 
@@ -344,6 +345,7 @@ export default function NewSubmissionPage() {
                   label="ORCID (optional)"
                   {...register(`coAuthors.${idx}.orcid`)}
                   placeholder="0000-0000-0000-0000"
+                  error={errors.coAuthors?.[idx]?.orcid?.message}
                 />
               </div>
             ))}

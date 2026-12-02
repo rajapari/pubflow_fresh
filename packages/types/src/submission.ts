@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { OptionalOrcidSchema } from './orcid.js'
 
 export const SubmissionStatusSchema = z.enum([
   'DRAFT','SUBMITTED','DESK_REVIEW','PEER_REVIEW','REVISION_REQUIRED',
@@ -39,7 +40,7 @@ export const CreateSubmissionSchema = z.object({
     name: z.string(),
     email: z.string().email(),
     affiliation: z.string().optional(),
-    orcid: z.string().optional(),
+    orcid: OptionalOrcidSchema,
   })).default([]),
 })
 export type CreateSubmission = z.infer<typeof CreateSubmissionSchema>
@@ -58,7 +59,7 @@ export const UpdateSubmissionSchema = z.object({
     name: z.string(),
     email: z.string().email(),
     affiliation: z.string().optional(),
-    orcid: z.string().optional(),
+    orcid: OptionalOrcidSchema,
   })).optional(),
 })
 export type UpdateSubmission = z.infer<typeof UpdateSubmissionSchema>

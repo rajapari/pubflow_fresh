@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Download, ExternalLink, FileText, RefreshCw } from 'lucide-react'
 import { trpc } from '@/components/providers'
+import { isValidOrcid } from '@pubflow/types'
 
 const FORMAT_LABEL: Record<string, string> = {
   PDF_PRINT: 'PDF (Print)',
@@ -100,7 +101,11 @@ export default function ArticlePage({ params }: { params: { tenantSlug: string; 
             <span>
               {art.author.firstName} {art.author.lastName}
               {art.author.affiliation && <span className="text-gray-400"> ({art.author.affiliation})</span>}
-              {art.author.orcid && (
+              {/* Validate here too, not just on input — this is read-only
+                  display of whatever is already in the database, and a
+                  stored "1234" (accepted before input validation existed)
+                  must not render as a broken orcid.org/1234 link. */}
+              {art.author.orcid && isValidOrcid(art.author.orcid) && (
                 <a href={`https://orcid.org/${art.author.orcid}`} target="_blank" rel="noopener noreferrer"
                   className="ml-1 text-xs text-green-600 hover:underline">ORCID</a>
               )}
@@ -109,7 +114,7 @@ export default function ArticlePage({ params }: { params: { tenantSlug: string; 
               <span key={i}>
                 {co.name}
                 {co.affiliation && <span className="text-gray-400"> ({co.affiliation})</span>}
-                {co.orcid && (
+                {co.orcid && isValidOrcid(co.orcid) && (
                   <a href={`https://orcid.org/${co.orcid}`} target="_blank" rel="noopener noreferrer"
                     className="ml-1 text-xs text-green-600 hover:underline">ORCID</a>
                 )}

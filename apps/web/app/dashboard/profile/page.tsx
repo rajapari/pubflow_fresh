@@ -5,6 +5,7 @@ import { User, Mail, Award, Building2, Calendar, Shield, Save, KeyRound } from '
 import { toast } from 'sonner'
 import { trpc } from '@/lib/trpc-client'
 import { useAuth } from '@/hooks/useAuth'
+import { isValidOrcid } from '@pubflow/types'
 
 const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN:     'Super Admin',
@@ -32,6 +33,11 @@ export default function ProfilePage() {
     affiliation: '',
   })
   const [dirty, setDirty] = useState(false)
+  // The `pattern` attribute on the input below only checks the grouping
+  // format — it accepted plenty of fake-but-well-shaped ids. isValidOrcid
+  // also checks the real ISO 7064 checksum digit, same as the backend.
+  const orcidError = form.orcid.trim() && !isValidOrcid(form.orcid)
+    ? 'Enter a valid ORCID iD, e.g. 0000-0002-1825-0097' : null
 
   useEffect(() => {
     if (profile) {
@@ -51,6 +57,7 @@ export default function ProfilePage() {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
+    if (orcidError) { toast.error(orcidError); return }
     try {
       await updateM.mutateAsync({
         firstName:   form.firstName   || undefined,
@@ -164,9 +171,11 @@ export default function ProfilePage() {
             onChange={handleChange}
             placeholder="0000-0000-0000-0000"
             pattern="^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$"
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500"
+            className={`w-full rounded-lg border px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500 ${orcidError ? 'border-red-400' : 'border-gray-300'}`}
           />
-          <p className="mt-1 text-xs text-gray-400">Your persistent digital identifier as a researcher.</p>
+          {orcidError
+            ? <p className="mt-1 text-xs text-red-600">{orcidError}</p>
+            : <p className="mt-1 text-xs text-gray-400">Your persistent digital identifier as a researcher.</p>}
         </div>
 
         <div>
@@ -185,7 +194,7 @@ export default function ProfilePage() {
         <div className="flex items-center gap-3 pt-2 border-t border-gray-100">
           <button
             type="submit"
-            disabled={!dirty || updateM.isPending}
+            disabled={!dirty || !!orcidError || updateM.isPending}
             className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
           >
             <Save size={14} />

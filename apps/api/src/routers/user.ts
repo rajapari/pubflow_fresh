@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { router, protectedProcedure } from '../trpc/procedures.js'
+import { NullableOrcidSchema } from '@pubflow/types'
 
 export const userRouter = router({
   me: protectedProcedure.query(async ({ ctx }) => {
@@ -14,7 +15,7 @@ export const userRouter = router({
     .input(z.object({
       firstName:   z.string().min(1).max(100).optional(),
       lastName:    z.string().max(100).optional(),
-      orcid:       z.string().max(50).optional().nullable(),
+      orcid:       NullableOrcidSchema,
       affiliation: z.string().max(200).optional().nullable(),
     }))
     .mutation(async ({ ctx, input }) => {
