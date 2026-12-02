@@ -55,18 +55,20 @@ export default function EditorialPage() {
   const tab = TABS.find(t => t.key === activeTab)!
   // TABS use `as const` so statuses are narrow tuples; cast for runtime comparisons
   const statuses = tab.statuses as unknown as string[]
-  const statusFilter = statuses.length === 1 ? (statuses[0] as any) : undefined
 
+  // Filtering by the whole status set server-side, before pagination, is
+  // the actual fix — this used to fetch one plain page (whatever the 20
+  // most recent submissions across every status happened to be) and only
+  // THEN filter it down client-side to the tab's statuses. A tab whose
+  // matches weren't among that one page's 20 showed too few results, or
+  // "No submissions", while more sat on a page that was never fetched.
   const submissionsQ = trpc.submission.list.useQuery({
-    status: statusFilter,
+    statuses: statuses.length > 0 ? (statuses as any) : undefined,
     page,
     limit: 20,
   })
 
-  // Filter client-side for multi-status tabs
-  const submissions = (submissionsQ.data?.submissions ?? []).filter((s: any) =>
-    statuses.length === 0 || statuses.includes(s.status)
-  )
+  const submissions = submissionsQ.data?.submissions ?? []
 
   const reviewersQ = trpc.user.list.useQuery({ role: 'PEER_REVIEWER' }, { enabled: !!assignModal })
   const copyEditorsQ = trpc.user.list.useQuery({ role: 'COPY_EDITOR' }, { enabled: !!copyEditModal })

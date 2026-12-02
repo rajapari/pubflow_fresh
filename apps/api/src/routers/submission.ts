@@ -114,6 +114,14 @@ export const submissionRouter = router({
   list: protectedProcedure
     .input(z.object({
       status: SubmissionStatusSchema.optional(),
+      // For a tab like Editorial's "Incoming" (SUBMITTED + DESK_REVIEW) that
+      // spans more than one status — filtering by a single `status` can't
+      // express that, and filtering client-side on an already-paginated
+      // page silently lost submissions sitting on a later page (fewer than
+      // `limit` matches could show up per page, or none, while more existed
+      // further in). Filtering by the whole set here, before pagination, is
+      // what actually fixes that instead of just hiding it better.
+      statuses: z.array(SubmissionStatusSchema).optional(),
       publicationId: z.string().uuid().optional(),
       page:  z.number().min(1).default(1),
       limit: z.number().min(1).max(100).default(20),
@@ -121,7 +129,8 @@ export const submissionRouter = router({
     .query(async ({ ctx, input }) => {
       const { user, prisma } = ctx
       const where: Record<string, unknown> = { tenantId: user.tenantId }
-      if (input.status)        where['status']        = input.status
+      if (input.status)             where['status'] = input.status
+      else if (input.statuses?.length) where['status'] = { in: input.statuses }
       if (input.publicationId) where['publicationId'] = input.publicationId
       if (user.role === 'AUTHOR')       where['authorId'] = user.id
       // A reviewer only ever sees the papers they were actually assigned to
