@@ -152,6 +152,7 @@ export default function SubmissionDetailPage() {
   }
 
   if (submissionQ.isLoading) return <div className="p-8">Loading...</div>
+  if (submissionQ.error?.data?.code === 'FORBIDDEN') return <div className="p-8 text-red-600">No access</div>
   if (submissionQ.error) return <div className="p-8 text-red-600">Error loading submission</div>
   if (!submissionQ.data) return <div className="p-8">Submission not found</div>
 

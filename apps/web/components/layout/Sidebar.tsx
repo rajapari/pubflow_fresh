@@ -2,14 +2,19 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, ROLE_LABELS } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 
 const NAV = [
   { label:'Dashboard',    href:'/dashboard',             icon:LayoutDashboard, roles:['ALL'] },
   { label:'Submissions',  href:'/dashboard/submissions',  icon:FileText,        roles:['ALL'] },
   { label:'Publications', href:'/dashboard/publications', icon:BookOpen,        roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR'] },
-  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PEER_REVIEWER'] },
+  // PEER_REVIEWER has its own dedicated "Reviews" page below — the Editorial
+  // queue's actions (assign reviewer/copy editor, advance status, record a
+  // decision) are all editorProcedure+ on the backend, which a reviewer
+  // never passes, so showing them the link just led to buttons that always
+  // 403'd.
+  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR'] },
   { label:'Reviews',      href:'/dashboard/reviews',      icon:MessageSquare,   roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PEER_REVIEWER'] },
   { label:'Copy Editing', href:'/dashboard/copyediting',  icon:PenLine,         roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','COPY_EDITOR'] },
   { label:'Artwork',      href:'/dashboard/artwork',       icon:Image,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','ARTWORK_EDITOR'] },
@@ -98,7 +103,7 @@ export function Sidebar() {
               <p className="truncate text-xs font-medium text-gray-900">
                 {user.firstName ? `${user.firstName} ${user.lastName ?? ''}`.trim() : user.email}
               </p>
-              <p className="truncate text-xs text-gray-400">{user.role.replace(/_/g,' ')}</p>
+              <p className="truncate text-xs text-gray-400">{ROLE_LABELS[user.role] ?? user.role}</p>
             </div>
           </div>
         </div>
