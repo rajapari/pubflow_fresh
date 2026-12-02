@@ -12,11 +12,30 @@
   --pf-brand-700: #2B245F;
 }
 
-body.login-pf-page {
-  background: linear-gradient(180deg, var(--pf-brand-50) 0%, #FFFFFF 320px);
+/* The "keycloak" base theme's page background is a `.login-pf-page` DIV,
+   not `<body>` (confirmed live — body carries no classes at all; `<html>`
+   carries `login-pf`). `body.login-pf-page` never matched anything, so
+   this never actually applied — the page fell through to whatever dark
+   default color the bundled PatternFly CSS sets for dark-mode viewers
+   (confirmed live: a near-black body, independent of anything here),
+   leaving #kc-header-wrapper's dark-purple text unreadable on it. Setting
+   it on html/body too, not just the DIV, so it wins regardless of which
+   element actually paints the visible background — and !important because
+   the dark-mode default is itself inside a @media query, which otherwise
+   out-specificities a later plain selector at equal specificity. */
+html, body, .login-pf-page {
+  background: linear-gradient(180deg, var(--pf-brand-50) 0%, #FFFFFF 320px) !important;
 }
 
+/* The base theme's .card-pf bleeds 10px past each edge via negative
+   margins (width: 1300px against a 1280px-wide page, confirmed live) —
+   presumably meant to be offset by a container this page doesn't have.
+   That's the actual source of the horizontal scrollbar. Replace it with a
+   normal centered, width-capped card instead of trying to patch the bleed. */
 .login-pf-page .card-pf {
+  width: auto;
+  max-width: 440px;
+  margin: 40px auto;
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(43, 36, 95, 0.08), 0 8px 24px rgba(43, 36, 95, 0.12);
   border-top: 4px solid var(--pf-brand-500);
@@ -48,13 +67,22 @@ body.login-pf-page {
   color: var(--pf-brand-600);
 }
 
+/* The actual submit button (confirmed live) is PatternFly v4/5's
+   `pf-c-button pf-m-primary` — this "keycloak" base theme mixes that in
+   for buttons on top of its otherwise-classic (PatternFly v3) layout, so
+   `.btn-primary` alone (the classic button class) never matched it and it
+   stayed Keycloak's default blue. Covering both either way. */
 .btn-primary,
-.btn-primary:focus {
+.btn-primary:focus,
+.pf-c-button.pf-m-primary,
+.pf-c-button.pf-m-primary:focus {
   background-color: var(--pf-brand-500);
   border-color: var(--pf-brand-500);
 }
 .btn-primary:hover,
-.btn-primary:active {
+.btn-primary:active,
+.pf-c-button.pf-m-primary:hover,
+.pf-c-button.pf-m-primary:active {
   background-color: var(--pf-brand-600);
   border-color: var(--pf-brand-600);
 }
