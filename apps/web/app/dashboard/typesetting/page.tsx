@@ -78,6 +78,7 @@ function DownloadButton({ outputId }: { outputId: string }) {
 interface TriggerModal { submissionId: string; title: string }
 
 type Engine = 'LATEX' | 'PANDOC' | 'SCRIBUS'
+const ENGINES: Engine[] = ['PANDOC', 'LATEX', 'SCRIBUS']
 type OutputFmt = 'PDF_PRINT' | 'PDF_WEB' | 'EPUB' | 'HTML' | 'JATS_XML'
 
 export default function TypesettingPage() {
@@ -93,29 +94,34 @@ export default function TypesettingPage() {
 
   const submissionsQ = trpc.typesetting.listSubmissions.useQuery({ status: statusTab as any, page, limit: 20 })
   const triggerM     = trpc.typesetting.triggerJob.useMutation()
+  const utils        = trpc.useUtils()
   const outputsQ     = trpc.typesetting.listOutputs.useQuery(
     { submissionId: expandedId! },
-    { enabled: !!expandedId }
+    {
+      enabled: !!expandedId,
+      // Jobs finish in the background; without polling the panel kept
+      // showing QUEUED (from the 60s query cache) long after a job had
+      // completed or failed.
+      refetchInterval: (query) =>
+        (query.state.data as Array<{ status: string }> | undefined)
+          ?.some(o => o.status === 'QUEUED' || o.status === 'PROCESSING') ? 3000 : false,
+    }
   )
 
-  // When JATS XML is selected, Pandoc is the only valid engine
   const jatsSelected = outputFormat === 'JATS_XML'
-  const effectiveEngine: Engine = jatsSelected ? 'PANDOC' : engine
+  const enginesForFormat = ENGINES.filter(e => ENGINE_FORMATS[e].includes(outputFormat))
+  // The engine dropdown only lists engines that support the chosen format,
+  // so a stored engine that doesn't is never what's on screen. This used to
+  // submit the stored value anyway: switch the format to HTML and the
+  // dropdown showed Pandoc while the job went out as "LATEX for HTML".
+  // Derive what's actually submitted from what's actually shown.
+  const effectiveEngine: Engine = enginesForFormat.includes(engine) ? engine : enginesForFormat[0]!
 
-  // Keep engine in sync when format changes
-  useEffect(() => {
-    if (jatsSelected) setEngine('PANDOC')
-  }, [jatsSelected])
-
-  // When engine changes, reset format if it's unsupported by the new engine
-  const handleEngineChange = (e: Engine) => {
-    setEngine(e)
-    if (!ENGINE_FORMATS[e].includes(outputFormat)) {
-      setOutputFormat('PDF_PRINT')
-    }
+  const handleFormatChange = (f: OutputFmt) => {
+    setOutputFormat(f)
+    const supported = ENGINES.filter(e => ENGINE_FORMATS[e].includes(f))
+    if (!supported.includes(engine)) setEngine(supported[0]!)
   }
-
-  const availableFormats = ENGINE_FORMATS[effectiveEngine]
 
   async function handleTrigger() {
     if (!triggerModal) return
@@ -128,6 +134,7 @@ export default function TypesettingPage() {
       toast.success(`${effectiveEngine} job queued for ${FORMAT_LABEL[outputFormat] ?? outputFormat}`)
       setTriggerModal(null)
       submissionsQ.refetch()
+      utils.typesetting.listOutputs.invalidate({ submissionId: triggerModal.submissionId })
     } catch (err: any) {
       toast.error(err.message ?? 'Failed to queue job')
     }
@@ -185,7 +192,7 @@ export default function TypesettingPage() {
                     <div className="flex gap-3 text-xs text-gray-400">
                       <span>{sub.publication?.title}</span>
                       <span>{sub.author?.firstName} {sub.author?.lastName}</span>
-                      <span>{sub.outputs?.length ?? 0} output{sub.outputs?.length !== 1 ? 's' : ''}</span>
+                      <span>{sub._count?.outputs ?? 0} output{sub._count?.outputs !== 1 ? 's' : ''}</span>
                     </div>
                   </div>
                   <div className="flex shrink-0 gap-2">
@@ -232,7 +239,7 @@ export default function TypesettingPage() {
                               {out.generatedAt && (
                                 <span className="text-xs text-gray-400">{formatDate(out.generatedAt)}</span>
                               )}
-                              {out.fileSizeBytes && out.status === 'COMPLETED' && (
+                              {out.fileSizeBytes > 0 && out.status === 'COMPLETED' && (
                                 <span className="text-xs text-gray-400">
                                   {(out.fileSizeBytes / 1024).toFixed(0)} KB
                                 </span>
@@ -292,7 +299,7 @@ export default function TypesettingPage() {
               <select
                 id="output-format-select"
                 value={outputFormat}
-                onChange={e => setOutputFormat(e.target.value as OutputFmt)}
+                onChange={e => handleFormatChange(e.target.value as OutputFmt)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
                 <option value="PDF_PRINT">PDF (Print) — high-res, crop marks</option>
@@ -306,17 +313,18 @@ export default function TypesettingPage() {
             <div>
               <label htmlFor="output-engine-select" className="block text-xs font-medium text-gray-700 mb-1.5">
                 Layout Engine
-                {jatsSelected && <span className="ml-1 font-normal text-gray-400">(locked for JATS)</span>}
+                {enginesForFormat.length === 1 && (
+                  <span className="ml-1 font-normal text-gray-400">(the only engine for this format)</span>
+                )}
               </label>
               <select
                 id="output-engine-select"
                 value={effectiveEngine}
-                onChange={e => handleEngineChange(e.target.value as Engine)}
-                disabled={jatsSelected}
+                onChange={e => setEngine(e.target.value as Engine)}
+                disabled={enginesForFormat.length === 1}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-gray-50 disabled:text-gray-400"
               >
-                {/* Only show engines that support the selected format */}
-                {['PANDOC', 'LATEX', 'SCRIBUS'].filter(e => ENGINE_FORMATS[e].includes(outputFormat)).map(e => (
+                {enginesForFormat.map(e => (
                   <option key={e} value={e}>
                     {e === 'PANDOC'  ? 'Pandoc — fast, multi-format'     : ''}
                     {e === 'LATEX'   ? 'LaTeX — high-quality PDF'         : ''}
