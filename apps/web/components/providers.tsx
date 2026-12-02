@@ -29,8 +29,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         // focus — it made pages visibly "reload" on each window switch.
         refetchOnWindowFocus: false,
         retry: (failureCount, error) => {
-          // Don't retry on auth errors
-          if (error instanceof TRPCClientError && error.data?.httpStatus === 401) return false
+          // Don't retry on auth errors (401) or access-denied errors (403) —
+          // retrying either just re-runs the exact same rejection, so a
+          // forbidden page sat retrying for ~13s (2 retries with the
+          // default exponential backoff) before finally showing an error.
+          if (error instanceof TRPCClientError
+            && (error.data?.httpStatus === 401 || error.data?.httpStatus === 403)) return false
           return failureCount < 2
         },
       },
