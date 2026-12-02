@@ -5,7 +5,13 @@ const nextConfig = {
   // apps/web/Dockerfile's production CMD runs the standalone server output
   // directly (apps/web/.next/standalone/server.js) — without this, that
   // file never gets built and the container crashes on startup.
-  output: 'standalone',
+  //
+  // Only for the Docker build (which sets NEXT_STANDALONE=1), never a local
+  // build: on Windows with pnpm, the standalone output is full of symlinks
+  // pointing into the real node_modules, and the next `next dev`/`next build`
+  // cleans .next with a delete that follows symlinks into their targets —
+  // emptying esbuild, @opentelemetry/api, ajv-formats, etc. in node_modules.
+  ...(process.env.NEXT_STANDALONE === '1' ? { output: 'standalone' } : {}),
   webpack: (config) => {
     // packages/types/src/index.ts re-exports using TS's ESM convention
     // (`export * from './auth.js'`, pointing at the sibling auth.ts) — tsc,

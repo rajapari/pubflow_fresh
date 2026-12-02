@@ -47,7 +47,8 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
 # as the deps-stage COPYs above. apps/api/Dockerfile does this same step
 # before its own build.
 RUN pnpm --filter @pubflow/db db:generate
-RUN pnpm --filter @pubflow/web build
+# Standalone output is opt-in (see next.config.mjs) — only this image needs it.
+RUN NEXT_STANDALONE=1 pnpm --filter @pubflow/web build
 EXPOSE 3000
 # Monorepo workspace builds mirror the repo-relative path in the standalone
 # output (apps/web/.next/standalone/apps/web/server.js), not a flat
