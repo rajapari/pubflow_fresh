@@ -7,6 +7,7 @@ import React from 'react'
 import { useParams } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -38,6 +39,7 @@ const QUERY_COLORS: Record<string, string> = {
 export default function ProofWorkbenchPage() {
   const { reviewId } = useParams<{ id: string; reviewId: string }>()
   const { user } = useAuth()
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const wb = trpc.proofReview.workbench.useQuery(
     { proofReviewId: reviewId },
@@ -137,6 +139,7 @@ export default function ProofWorkbenchPage() {
 
   return (
     <div className="flex h-[calc(100vh-4rem)] flex-col">
+      {ConfirmDialog}
       {/* Header */}
       <div className="flex items-center justify-between border-b bg-white px-6 py-3">
         <div>
@@ -151,6 +154,13 @@ export default function ProofWorkbenchPage() {
           <div className="flex gap-2">
             <Button
               onClick={async () => {
+                if (!(await confirm({
+                  title: 'Approve proof',
+                  message: openCorrections > 0
+                    ? `Approve this proof with ${openCorrections} open correction${openCorrections === 1 ? '' : 's'} still unresolved?`
+                    : 'Approve this proof? This marks it ready for publication.',
+                  confirmLabel: 'Approve',
+                }))) return
                 try {
                   await submitM.mutateAsync({ id: reviewId, status: 'APPROVED' })
                   toast.success('Proof approved'); refresh()
@@ -162,6 +172,11 @@ export default function ProofWorkbenchPage() {
             </Button>
             <Button
               onClick={async () => {
+                if (!(await confirm({
+                  title: 'Request corrections',
+                  message: 'Send this proof back for corrections instead of approving it?',
+                  confirmLabel: 'Request corrections',
+                }))) return
                 try {
                   await submitM.mutateAsync({ id: reviewId, status: 'NEEDS_REVISION' })
                   toast.success('Revision requested'); refresh()
