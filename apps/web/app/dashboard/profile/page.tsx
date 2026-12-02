@@ -6,18 +6,7 @@ import { toast } from 'sonner'
 import { trpc } from '@/lib/trpc-client'
 import { useAuth } from '@/hooks/useAuth'
 import { isValidOrcid } from '@pubflow/types'
-
-const ROLE_LABELS: Record<string, string> = {
-  SUPER_ADMIN:     'Super Admin',
-  EDITOR_IN_CHIEF: 'Editor in Chief',
-  SECTION_EDITOR:  'Section Editor',
-  COPY_EDITOR:     'Copy Editor',
-  ARTWORK_EDITOR:  'Artwork Editor',
-  TYPESETTER:      'Typesetter',
-  PEER_REVIEWER:   'Peer Reviewer',
-  AUTHOR:          'Author',
-  READER:          'Reader',
-}
+import { ROLE_LABELS } from '@/lib/utils'
 
 export default function ProfilePage() {
   const { user: authUser } = useAuth()

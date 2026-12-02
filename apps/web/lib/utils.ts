@@ -29,6 +29,24 @@ export const STATUS_LABELS: Record<string, string> = {
   INVITED:'Invited', DECLINED:'Declined', IN_PROGRESS:'In Progress', OVERDUE:'Overdue',
 }
 
+// Shared across every page that shows a user's role (Sidebar, profile,
+// reviewer-assignment dropdowns, …) — a raw `role.replace(/_/g, ' ')` only
+// swaps the underscore and leaves the rest as-is, so "EDITOR_IN_CHIEF"
+// became "EDITOR IN CHIEF" and "AUTHOR" (no underscore at all) stayed
+// exactly as raw as the enum itself.
+export const ROLE_LABELS: Record<string, string> = {
+  SUPER_ADMIN:     'Super Admin',
+  EDITOR_IN_CHIEF: 'Editor in Chief',
+  SECTION_EDITOR:  'Section Editor',
+  COPY_EDITOR:     'Copy Editor',
+  ARTWORK_EDITOR:  'Artwork Editor',
+  TYPESETTER:      'Typesetter',
+  PROOF_READER:    'Proof Reader',
+  PEER_REVIEWER:   'Peer Reviewer',
+  AUTHOR:          'Author',
+  READER:          'Reader',
+}
+
 export const STATUS_COLORS: Record<string, string> = {
   DRAFT:'bg-gray-100 text-gray-600', SUBMITTED:'bg-blue-100 text-blue-700',
   DESK_REVIEW:'bg-yellow-100 text-yellow-700', PEER_REVIEW:'bg-purple-100 text-purple-700',

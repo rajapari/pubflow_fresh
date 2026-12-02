@@ -218,7 +218,9 @@ export default function SubmissionDetailPage() {
                       </div>
                       <div className="text-xs text-gray-500">Submitted: {r.submittedAt ? formatDate(r.submittedAt) : '—'}</div>
                     </div>
-                    <div className="text-sm text-gray-500">Status: {r.status}</div>
+                    <div className="flex items-center gap-1.5 text-sm text-gray-500">
+                      Status: <StatusBadge status={r.status} />
+                    </div>
                   </div>
 
                   <div className="mt-3">

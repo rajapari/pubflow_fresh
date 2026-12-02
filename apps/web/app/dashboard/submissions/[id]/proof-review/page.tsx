@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { ROLE_LABELS } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -124,7 +125,7 @@ export default function ProofReviewPage() {
                 <option value="">Select a reviewer…</option>
                 {allAssignees.map((u: any) => (
                   <option key={u.id} value={u.id}>
-                    {u.firstName} {u.lastName} ({u.role.replace(/_/g, ' ')})
+                    {u.firstName} {u.lastName} ({ROLE_LABELS[u.role] ?? u.role})
                   </option>
                 ))}
               </select>
