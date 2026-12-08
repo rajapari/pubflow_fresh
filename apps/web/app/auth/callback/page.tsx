@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/useAuth'
+import { takePostLoginRedirect } from '@/lib/auth'
 
 export default function AuthCallbackPage() {
   const router = useRouter()
@@ -11,7 +12,7 @@ export default function AuthCallbackPage() {
   useEffect(() => {
     if (!ready) return
     if (authed) {
-      router.replace('/dashboard')
+      router.replace(takePostLoginRedirect())
     } else {
       router.replace('/login')
     }

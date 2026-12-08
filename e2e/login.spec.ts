@@ -67,3 +67,34 @@ test('the password grant is rejected even if someone posts directly to Keycloak'
   const body = await res.json()
   expect(body.error).toBe('unauthorized_client')
 })
+
+async function signInAsEditor(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: /sign in/i }).click()
+  await page.waitForURL('**/realms/pubflow/protocol/openid-connect/**', { timeout: 10_000 })
+  await page.locator('#username, input[name="username"]').fill('editor@demo-journal.local')
+  await page.locator('#password, input[name="password"]').fill('Editor@Demo2025!')
+  await page.locator('#kc-login, button[type="submit"], input[type="submit"]').first().click()
+}
+
+test('?redirect= survives the SSO round trip', async ({ page }) => {
+  await page.goto('/login?redirect=%2Fdashboard%2Feditorial')
+  await signInAsEditor(page)
+  await page.waitForURL('**/dashboard/editorial', { timeout: 15_000 })
+})
+
+test('an off-site ?redirect= is ignored (no open redirect)', async ({ page }) => {
+  await page.goto('/login?redirect=%2F%2Fevil.example.com%2Fx')
+  await signInAsEditor(page)
+  await page.waitForURL('**/dashboard', { timeout: 15_000 })
+  expect(new URL(page.url()).host).toBe('localhost:3000')
+})
+
+test('Keycloak header shows the mark beside the title, centred', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByRole('button', { name: /sign in/i }).click()
+  await page.waitForURL('**/realms/pubflow/protocol/openid-connect/**', { timeout: 10_000 })
+  const header = page.locator('#kc-header-wrapper')
+  await expect(header).toHaveCSS('display', 'flex')
+  await expect(header).toHaveCSS('justify-content', 'center')
+  await header.screenshot({ path: 'test-results/keycloak-header.png' })
+})

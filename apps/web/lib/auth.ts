@@ -54,6 +54,33 @@ export function getAuthToken(): string | null {
   try { return localStorage.getItem(AUTH_TOKEN_KEY) } catch { return null }
 }
 
+// Where to go after signing in. Keycloak's redirect URI must stay fixed
+// (/auth/callback), so the ?redirect= target is parked in sessionStorage for
+// the round trip — it used to be dropped, landing every sign-in on /dashboard.
+const POST_LOGIN_REDIRECT_KEY = 'pubflow_post_login_redirect'
+
+/** Only same-site paths: never "//evil.example" or "/\\evil.example". */
+function isSafeRedirect(target: string): boolean {
+  return target.startsWith('/') && !target.startsWith('//') && !target.startsWith('/\\')
+}
+
+export function rememberPostLoginRedirect(target: string | null) {
+  if (typeof window === 'undefined') return
+  try {
+    if (target && isSafeRedirect(target)) sessionStorage.setItem(POST_LOGIN_REDIRECT_KEY, target)
+    else sessionStorage.removeItem(POST_LOGIN_REDIRECT_KEY)
+  } catch { /* no-op */ }
+}
+
+export function takePostLoginRedirect(): string {
+  if (typeof window === 'undefined') return '/dashboard'
+  try {
+    const target = sessionStorage.getItem(POST_LOGIN_REDIRECT_KEY)
+    sessionStorage.removeItem(POST_LOGIN_REDIRECT_KEY)
+    return target && isSafeRedirect(target) ? target : '/dashboard'
+  } catch { return '/dashboard' }
+}
+
 /** Returns the JWT exp (seconds since epoch), or 0 if unreadable. */
 export function getTokenExpiry(token: string): number {
   try {
@@ -81,6 +108,9 @@ export async function refreshAccessToken(): Promise<string | null> {
   const kcClient = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? 'pubflow-web'
 
   try {
+    // Bounded: the dashboard shows "Loading PubFlow…" until this settles, so
+    // a Keycloak that accepts the connection but never answers used to leave
+    // the page stuck there until a manual reload.
     const res = await fetch(`${kcUrl}/realms/${kcRealm}/protocol/openid-connect/token`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -89,6 +119,7 @@ export async function refreshAccessToken(): Promise<string | null> {
         client_id:     kcClient,
         refresh_token: refreshToken,
       }),
+      signal: AbortSignal.timeout(8000),
     })
     const data = await res.json()
     if (!data.access_token) return null

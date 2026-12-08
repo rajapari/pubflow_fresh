@@ -43,15 +43,24 @@ html, body, .login-pf-page {
 
 /* Realm display name ("PubFlow", from realm-export.json's displayName) —
    add the product mark in front of it instead of Keycloak's plain heading. */
+/* The wrapper is a full-width block with centred text, so a left-edge
+   background image put the mark at the far left of the page, well apart
+   from the centred title. Make the mark part of a centred inline row. */
 #kc-header-wrapper {
-  background-image: url(../img/mark.svg);
-  background-repeat: no-repeat;
-  background-position: left center;
-  background-size: 28px 28px;
-  padding-left: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   min-height: 28px;
   color: var(--pf-brand-700);
   font-weight: 600;
+}
+#kc-header-wrapper::before {
+  content: '';
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  background: url(../img/mark.svg) no-repeat center / contain;
 }
 
 #kc-page-title {

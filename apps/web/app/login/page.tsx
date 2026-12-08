@@ -6,6 +6,7 @@ import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
+import { rememberPostLoginRedirect } from '@/lib/auth'
 
 // SSO is the only login path, deliberately: the previous email/password
 // form posted the password straight to Keycloak via the resource-owner
@@ -21,6 +22,7 @@ export default function LoginPage() {
 
   const handleSignIn = async () => {
     setIsLoading(true)
+    rememberPostLoginRedirect(new URLSearchParams(window.location.search).get('redirect'))
     try {
       await login()
     } catch {

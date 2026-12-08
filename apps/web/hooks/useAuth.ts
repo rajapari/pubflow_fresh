@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import Keycloak from 'keycloak-js'
-import { saveAuthToken, clearAuthToken, getAuthToken, getTokenExpiry, refreshAccessToken, saveIdToken, getIdToken } from '@/lib/auth'
+import { saveAuthToken, clearAuthToken, getAuthToken, getTokenExpiry, refreshAccessToken, saveIdToken, getIdToken, saveRefreshToken } from '@/lib/auth'
 import { trpc } from '@/lib/trpc-client'
 
 const KC_URL       = process.env.NEXT_PUBLIC_KEYCLOAK_URL       ?? 'http://localhost:8080'
@@ -131,12 +131,17 @@ export function useAuth() {
         if (ok && k.token && k.tokenParsed) {
           saveAuthToken(k.token)
           if (k.idToken) saveIdToken(k.idToken)
+          // refreshAccessToken() relies on this, but it was never saved —
+          // so once the short-lived access token expired, every page load
+          // signed the user out instead of quietly renewing the session.
+          if (k.refreshToken) saveRefreshToken(k.refreshToken)
           setAuthed(true)
 
           intervalId = setInterval(() => {
             k.updateToken(60)
               .then((refreshed) => {
                 if (refreshed && k.token) saveAuthToken(k.token)
+                if (refreshed && k.refreshToken) saveRefreshToken(k.refreshToken)
                 if (refreshed && k.idToken) saveIdToken(k.idToken)
               })
               .catch(() => console.warn('Token refresh failed'))
