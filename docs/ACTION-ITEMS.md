@@ -1,53 +1,116 @@
-# PubFlow — Owner Action Items
+# PubFlow — Action Items
 
-**As of 2026-07-19.** Phases A–D of the bot pipeline are built, tested (worker 101 / api 33 / python 42), and green in CI. Everything below is what only the **owner** can do: credentials, memberships, and decisions. Ordered by impact.
+**As of 2026-12-08.** Replaces the 2026-07-19 list. Since then, the workflow has been through several rounds of browser testing and fixes: login/SSO, uploads, versioning, artwork QA, proof review, labels, and citation tags. The fixes are pushed to master and CI is green.
 
-## 1. ~~Activate the AI bots~~ — done (2026-08-06)
-Dev key (`pubflow-dev-worker`) live in local `.env` as `ANTHROPIC_API_KEY_DEV`, verified with a real API call. Prod key (`pubflow-prod-worker`) created — still needs the `ANTHROPIC_API_KEY_PROD` GitHub repo secret added (see item 5) before it's live in the cluster.
+Status key: ✅ done · 🟡 partly done · ⏳ open · ⏸ on hold by decision · ❓ needs your confirmation
 
-## 2. ~~Similarity provider~~ — done (2026-08-06)
-Chose Copyleaks. Live adapter built: `apps/worker/src/lib/copyleaks.ts` (login + submit) and the SIMILARITY job in `editorialProcessor` submit the latest manuscript on SUBMITTED. Results arrive asynchronously via `POST /webhooks/copyleaks/:submissionId/:token/:status` (`apps/api/src/routes/webhooks.ts`) — Copyleaks doesn't sign webhooks, so a per-scan token (only its SHA-256 hash is ever persisted) authenticates the callback instead. `similarityReport` goes `pending` → `done` (score + up to 50 matched sources) or `error`.
+---
 
-Verified live: real `COPYLEAKS_API_KEY`/`COPYLEAKS_EMAIL` login + submit succeeded against the real API (sandbox mode, no credits spent). **Not yet verified**: the webhook delivery leg, since Copyleaks calls back to a publicly-reachable URL and local dev isn't reachable from the internet. To fully verify end-to-end: either (a) deploy to a real environment with a public `API_URL` and submit a real test manuscript, or (b) tunnel local dev (ngrok/Cloudflare Tunnel) temporarily and set `API_URL` to the tunnel URL before submitting. Set `COPYLEAKS_SANDBOX=true` for that first test — synthetic results, no real credits or actual similarity detection, still exercises the full webhook round-trip.
+## 1. Previous list compared with today
 
-Scope note: `similarityReport` carries a numeric score + matched-source titles, not a shareable report URL — Copyleaks' completion webhook doesn't include one; generating a downloadable/viewable report is a separate async "export" API call. Skipped for v1 since the score + matches already give an editor enough to act on; revisit if a linkable report becomes a real need.
+| # (old) | Item | Then | Now |
+|---|---|---|---|
+| 1 | Activate AI bots | Dev key live; prod key needs `ANTHROPIC_API_KEY_PROD` repo secret | ❓ Dev key is still set. I couldn't confirm the repo secret because the `gh` CLI isn't logged in on this machine. Check under GitHub → Settings → Secrets. |
+| 2 | Similarity (Copyleaks) | Login and submit verified; webhook leg unverified | ⏳ Unchanged. The callback still needs a public URL: a tunnel or a real deployment, with `COPYLEAKS_SANDBOX=true`. |
+| 3 | DOAJ / Portico / CLOCKSS memberships | Not started | ⏳ Unchanged. All three env vars are unset. The deposit adapters themselves aren't built either (see §4). |
+| 4.1 | Crossref | Credentials needed | ⏳ `CROSSREF_LOGIN_ID` is unset and `CROSSREF_TEST_MODE=true`. |
+| 4.2 | PubMed Central | Agreement needed | ⏳ `PMC_FTP_HOST` is unset. |
+| 4.3 | Lulu POD | Keys needed | ⏳ `LULU_CLIENT_KEY` is unset. |
+| 4.4 | Stripe live | Keys needed | ⏳ `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are still placeholders, so APC invoicing has never reached the real Stripe API. |
+| 4.5 | Production SMTP | Replace Mailpit | ⏳ `SMTP_HOST` is still localhost, so no real email is delivered. |
+| 5 | Go-live deployment | Not started | 🟡 Pre-go-live audit done (2026-11-07): Docker boot, Keycloak self-heal, migrations hook, health checks. Still open: `infra/helm/values.yaml` has `CHANGEME` hosts, no cluster exists, and the Helm first-install hook fix hasn't been tested on a real cluster. |
+| 6.1 | Style profiles per journal | Not started | ⏳ The dev DB has **0** style profiles, so the copyedit bot only uses its built-in defaults. |
+| 6.2 | IDML templates | Not started | 🟡 4 layout templates exist. Per-journal porting and a default template for each journal are still to do. |
+| 6.3 | Reviewer affiliations | Not started | ⏳ 3 reviewer accounts, **none** with an affiliation, so the conflict-of-interest filter in reviewer matching has nothing to compare. |
+| 6.4 | Review AI drafts before use | Working practice | Unchanged. This is a standing rule, not a task. |
+| 7.1 | APC model | Done | ✅ Built. Still needs a live Stripe test (4.4). |
+| 7.2 | Compliance bots | Done | ✅ |
+| 7.3 | Social auto-posting | Drafts only | ⏸ Unchanged. The promo kit produces drafts; nothing is posted automatically. |
+| 8 | Free staging/demo environment (Cloudflare Tunnel) | In progress | ❓ No progress is recorded since 2026-08-06. Confirm whether it's running. It is also the easiest way to close item 2. |
+| — | Known untested paths | 4 listed | 🟡 DOCX→PDF typesetting now works and is tested. Still untested: live AI behaviour, Scribus end to end, live similarity and archival. |
 
-## 3. Archival & indexing memberships (weeks of lead time — start early)
-| Target | Action | Env var |
+---
+
+## 2. Fixes still open in the existing workflow
+
+Found by reading the code against the workflow; none of these is fixed yet.
+
+| Priority | Issue | Effect | Where |
+|---|---|---|---|
+| ✅ Fixed 2026-12-08 | ~~**XML/EPUB validation doesn't gate publishing.**~~ Issue publishing now refuses while an article's newest JATS XML or EPUB failed validation or hasn't finished it. The generic status change can't publish either. | | |
+| ✅ Fixed 2026-12-08 | ~~**No way to withdraw a submission.**~~ There's now a Withdraw button on the submission page for the author or an editor, any time before acceptance. Open reviews are cancelled, and editors and reviewers are emailed. | | |
+| **High** | **Double-blind review only hides names in the app.** `doubleBlindReview` hides the author in the UI, but the manuscript file reviewers download still has the authors' names, affiliations and metadata. The Anonymizer bot isn't built. | Double-blind journals aren't actually blind. | `review.ts`; see Anonymizer in §4 |
+| ✅ Fixed 2026-12-08 | ~~Artwork editors are emailed using the **copy-edit assignment** template.~~ They now get their own "Artwork ready for review" email. | | |
+| Medium | SVG and EPS figures get **no quality check at all**, because the image service (Pillow) can't read them. They wait for manual approval, but nothing checks size, fonts or conversion. | Vector figures reach typesetting unchecked. | Vector Converter in §4 |
+| Medium | Login tokens (access and refresh) are kept in `localStorage`. | If any script injection (XSS) bug ever appears, sessions could be stolen. An existing design decision; review it before go-live. | `apps/web/lib/auth.ts` |
+| Low | The promo kit's SEO tags use the **submission** date as the publication date and don't put authors in "Last, First" form. They don't match the portal's own tags, fixed 2026-12-08. | Unused today. Wrong if anyone uses them. | `apps/worker/src/processors/marketing.ts` (`buildSeoTags`) |
+| Low | The output-format list includes `WEASYPRINT` (engine), `BIBTEX` and `JSON_LD`, which can't actually be produced from the UI. | Dead options in the data model. | `schema.prisma`, typesetting |
+| Low | `docs/bots-architecture.md` roadmap table is out of date: Phase C/D still show 🔜 for things that are built. `PUBFLOW_AGENT_SPEC.md` still says "Phase 1 complete, 2–4 pending". | Misleading for anyone onboarding. | docs |
+
+**Please retest in the browser** (I verified these with API tests only, not by clicking through):
+- Artwork Review: reasons shown; approving supplementary files.
+- The typesetting warning, which now includes supplementary files.
+- The proof-review assign dialog and the decision confirmations.
+- The copy editor's note and filename.
+- Labels and date formats.
+
+**New working practice:** supplementary files (data, code, documents) now stay "not reviewed yet" until an editor approves them on Artwork Review. Moving to Typesetting warns until they're approved.
+
+---
+
+## 3. On hold (deliberately deferred)
+
+| Item | Why it's on hold | What unblocks it |
 |---|---|---|
-| DOAJ | doaj.org/apply (journal must meet OA/licensing criteria) | `DOAJ_API_KEY` |
-| Portico | Preservation agreement at portico.org | `PORTICO_FTP_HOST` (+ creds) |
-| CLOCKSS | Membership at clockss.org | `CLOCKSS_ENDPOINT` |
+| Fake publisher/journal catalog cleanup (38/94 rows, 2 tenants) in dev DB | Your decision: keep it until dev/testing is finished | You say testing is done |
+| Social auto-posting | Drafts only by design | Platform API credentials + your explicit approval |
+| Copyleaks shareable report (PDF/link) | Skipped for v1; the score and matched sources are enough | A real need for linkable reports |
+| Archival deposits (DOAJ/Portico/CLOCKSS) | Untested deposits to real archives were judged unacceptable | Memberships + credentials (item 3) |
+| Search (Meilisearch) | Container exists (`search` profile) but isn't wired into the app; portal/list search uses the database | Decide whether full-text search is needed for launch |
+| Production cluster test of Helm | No Kubernetes on this machine | A staging cluster |
 
-Per-target adapters activate/finish once each credential is handed over.
+---
 
-## 4. Production registration credentials (integrations already built)
-1. **Crossref**: membership → `CROSSREF_LOGIN_ID/PASSWORD` secrets; per-tenant `doiPrefix`; disable `CROSSREF_TEST_MODE` in prod.
-2. **PubMed Central**: PMC participation agreement → `PMC_FTP_HOST/USERNAME/PASSWORD/PATH`.
-3. **Lulu POD**: developers.lulu.com → `LULU_CLIENT_KEY/SECRET`, choose `LULU_POD_PACKAGE_ID`.
-4. **Stripe**: live `STRIPE_SECRET_KEY`, live webhook → `STRIPE_WEBHOOK_SECRET`, live Prices → `STRIPE_PRICE_PROFESSIONAL/ENTERPRISE`.
-5. **Production SMTP**: replace Mailpit values (`SMTP_HOST/PORT/FROM`) with SES/Postmark/Mailgun — until then no real notifications are delivered.
+## 4. Scope items not yet built
 
-## 5. Go-live deployment
-1. Provision k8s + managed Postgres/Redis + S3-compatible storage.
-2. Commit real hostnames/endpoints in `infra/helm/values.yaml`.
-3. Repo **Secrets**: `KUBECONFIG` (presence enables the deploy job) + all `PROD_*` secrets referenced in `.github/workflows/ci.yml`.
-4. Repo **Variables** (public, baked into browser bundle): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_KEYCLOAK_URL`, `NEXT_PUBLIC_KEYCLOAK_REALM`, `NEXT_PUBLIC_KEYCLOAK_CLIENT_ID`.
-5. Push to master → Helm deploy + rollout checks run automatically.
+Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `docs/bots-architecture.md`. Items marked 🔜 there and confirmed absent in the code:
 
-## 6. Editorial setup (in-app, per journal)
-1. Create **StyleProfiles** (manual + house rules) and mark publication defaults — the copyedit bot uses them automatically.
-2. Collect publisher layouts, **export InDesign → IDML**, upload for porting; designer finishes the scaffold once per journal; mark default.
-3. Reviewer accounts need `affiliation` filled (COI filter) and role `PEER_REVIEWER`.
-4. Working practice: AI outputs are drafts — review alt-text (`needsReview`), promo posts, and decision letters before use.
+### From the product spec
+| Item | Spec section | Status |
+|---|---|---|
+| In-browser image editing (miniPaint) on Artwork | 3.1 | ⏳ Not built |
+| Penpot cover/template design integration | Stack | ⏳ Container only; no app integration |
+| IngramSpark print-on-demand (alongside Lulu) | 4.1 | ⏳ Not built (Lulu only) |
+| WeasyPrint engine | 5 (enum) | ⏳ Enum value only |
+| Book-specific structure (chapters, edited volumes, per-chapter DOIs/ISBN) | 1 ("journals **and book publishers**") | ❓ Books are handled as one submission each, with no chapter model. Decide whether books need more for launch. |
 
-## 7. Decisions that unblock the last deferred work
-1. ~~APC invoicing model~~ — done (2026-08-06). Chose Stripe Invoices on acceptance. On the ACCEPT decision, `apcProcessor` (`apps/worker/src/processors/apc.ts`) finds-or-creates a Stripe Customer for the author and sends a Stripe Invoice (`collection_method: send_invoice` — an emailed payment link, no card-on-file needed) for the publication's configured APC amount. Set the amount per publication in-app: Publications → [journal] → Author Guidelines tab → Article Processing Charge (empty = no APC, skips cleanly). Payment status (`paid`/`payment_failed`/`void`/`uncollectible`) mirrors onto `Submission.apcReport` via new `invoice.*` cases in the existing Stripe webhook handler, shown on the submission detail page. **No separate dunning bot was needed** — Stripe's own invoice reminders (Settings → Billing → Invoicing in the Stripe Dashboard) already cover that; turn them on there once you're live. **Not yet live-verified**: `STRIPE_SECRET_KEY` is still the `sk_test_CHANGE_ME` placeholder (see item 4.4) — code is thoroughly unit-tested against a mocked Stripe SDK (9 new tests: processor logic, webhook mirroring, dispatch wiring) but hasn't hit the real Stripe API yet. Once you drop in a real test-mode key, accept a test submission and confirm the invoice actually arrives.
-2. ~~Compliance bots~~ — done (2026-07-21): ethics/funding/COI plausibility, data-availability link validation, license/copyright completeness gate, all auto-run on SUBMITTED. See `docs/bots-architecture.md`.
-3. **Social auto-posting** — currently drafts-only by design; requires platform API credentials + explicit approval.
+### From the bot catalog
+| Stage | Bot | Value | Status |
+|---|---|---|---|
+| Intake | Metadata Extraction (GROBID) | Auto-fill title/authors/refs | ⏳ |
+| Intake | Reference Validator (Crossref lookups) | Catch broken/fake references | ⏳ |
+| Peer review | **Anonymizer** | Required for real double-blind (see §2) | ⏳ **Recommended first** |
+| Peer review | Review Quality | Flag thin reviews | ⏳ |
+| Copyedit | Reference Styler (CSL) | Re-format references to journal style | ⏳ |
+| Copyedit | Author Query bot | Structured queries at copyedit (proof stage already has them) | ⏳ |
+| Artwork | **Vector Converter** (EPS/SVG) | Closes the unchecked-vector gap in §2 | ⏳ |
+| Artwork | Figure Permissions Checker | Third-party figure rights | ⏳ |
+| Typesetting | Pagination QA (overfull boxes, widows) | Catch layout faults before proof | ⏳ |
+| POD | Cover/Spine bot | Spine width from page count | ⏳ |
+| Marketing | Newsletter/alerts | Email new articles to subscribers | ⏳ |
+| Marketing | Lay summary + social drafts | — | 🟡 Built inside the promo kit; the doc still says 🔜 |
+| Marketing | SEO/Scholar meta | — | ✅ Portal citation tags complete (2026-12-08) |
+| Integrity | AI-content & image-manipulation checks | Research-integrity screening | ⏳ |
+| Post-publication | Errata, retractions, Crossmark | Needed once articles are live | ⏳ |
+| Accessibility | WCAG / PDF-UA checks | Accessibility compliance of outputs | ⏳ |
 
-## 8. Editorial setup + free staging/demo environment — in progress (started 2026-08-06)
-Doing items 6.1–6.4 (StyleProfile, IDML template porting, reviewer affiliations, AI-draft review practice) alongside setting up a free, browser-reachable test/demo environment on your own machine (Cloudflare Tunnel — no hosting cost, no cloud account needed to start). Full step-by-step plan, honest tradeoffs (your machine must stay on; tunnel URLs regenerate on restart), and the zero-cost upgrade path (Oracle Cloud Always Free) if you outgrow it: **`docs/staging-environment-setup.md`**.
+---
 
-## Known untested paths (need services/creds not present in dev)
-DOCX text extraction via the pandoc container; AI-live behavior (all AI tests use stubs); Scribus composition end-to-end; live similarity/archival providers.
+## 5. Suggested order
+
+1. ~~**Workflow fixes:** XML/EPUB publish gate, withdraw flow, artwork-editor email template~~ — done 2026-12-08.
+2. **Anonymizer**, if any journal will run double-blind review.
+3. **Editorial setup in the app:** style profiles, reviewer affiliations, default templates (items 6.1–6.3).
+4. **Staging environment** (item 8), which also lets you verify Copyleaks (item 2) and Stripe test mode (4.4).
+5. **Go-live credentials and deployment** (items 4 and 5).
+6. Remaining scope bots, in the order your first journals need them. Post-publication (errata/retractions) and accessibility are usually needed soonest after launch.
