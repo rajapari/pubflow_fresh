@@ -1,11 +1,13 @@
 'use client'
 
 import React from 'react'
+import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { ROLE_LABELS } from '@/lib/utils'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { ROLE_LABELS, formatDate, labelFor } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -13,20 +15,35 @@ import {
 } from 'lucide-react'
 
 const EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN']
+const PDF_FORMATS = ['PDF_PRINT', 'PDF_WEB']
+const FORMAT_LABEL: Record<string, string> = {
+  PDF_PRINT: 'PDF (Print)', PDF_WEB: 'PDF (Web)', HTML: 'HTML', EPUB: 'EPUB', JATS_XML: 'JATS XML',
+}
+const DECIDED = ['APPROVED', 'REJECTED', 'NEEDS_REVISION', 'SUBMITTED']
 
-const STATUS_COLORS: Record<string, string> = {
-  OPEN:           'bg-gray-100 text-gray-600',
-  IN_PROGRESS:    'bg-blue-100 text-blue-700',
-  SUBMITTED:      'bg-indigo-100 text-indigo-700',
-  APPROVED:       'bg-green-100 text-green-700',
-  REJECTED:       'bg-red-100 text-red-700',
-  NEEDS_REVISION: 'bg-amber-100 text-amber-700',
+const DECISION_CONFIRM: Record<'APPROVED' | 'NEEDS_REVISION' | 'REJECTED', { title: string; message: string; label: string }> = {
+  APPROVED: {
+    title: 'Approve proof',
+    message: 'Approve this proof? Once every proofreader approves, the paper is ready to publish.',
+    label: 'Approve',
+  },
+  NEEDS_REVISION: {
+    title: 'Request corrections',
+    message: 'Send this proof back to typesetting for corrections?',
+    label: 'Request corrections',
+  },
+  REJECTED: {
+    title: 'Reject proof',
+    message: 'Reject this proof? It goes back to typesetting.',
+    label: 'Reject',
+  },
 }
 
 export default function ProofReviewPage() {
   const { id: submissionId } = useParams<{ id: string }>()
   const { user } = useAuth()
   const isEditor = EDITOR_ROLES.includes(user?.role ?? '')
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const reviewsQ  = trpc.proofReview.listForSubmission.useQuery({ submissionId })
   const outputsQ  = trpc.proofReview.listOutputs.useQuery({ submissionId })
@@ -42,13 +59,25 @@ export default function ProofReviewPage() {
   const assignM   = trpc.proofReview.assign.useMutation()
   const submitM   = trpc.proofReview.submit.useMutation()
 
+  const reviews = (reviewsQ.data as any[]) ?? []
+  const outputs = (outputsQ.data as any[]) ?? []
+  const pdfOutputs = outputs.filter((o: any) => PDF_FORMATS.includes(o.format))
+  const latestRound = reviews.reduce((max: number, r: any) => Math.max(max, r.round), 0)
+
   const [selectedId, setSelectedId]         = React.useState<string | null>(null)
   const [comments, setComments]             = React.useState('')
   const [showAssign, setShowAssign]         = React.useState(false)
   const [assignEditorId, setAssignEditorId] = React.useState('')
   const [assignRound, setAssignRound]       = React.useState(1)
+  const [assignOutputId, setAssignOutputId] = React.useState('')
 
-  const selected = (reviewsQ.data as any[] | undefined)?.find((r: any) => r.id === selectedId)
+  // Default the new assignment to the current round and the newest PDF.
+  React.useEffect(() => { setAssignRound(Math.max(1, latestRound)) }, [latestRound])
+  React.useEffect(() => {
+    if (!assignOutputId && pdfOutputs[0]) setAssignOutputId(pdfOutputs[0].id)
+  }, [pdfOutputs, assignOutputId])
+
+  const selected = reviews.find((r: any) => r.id === selectedId)
 
   // Download URL is fetched lazily when user clicks
   const [downloadOutputId, setDownloadOutputId] = React.useState<string | null>(null)
@@ -65,6 +94,8 @@ export default function ProofReviewPage() {
 
   const handleSubmitReview = async (status: 'APPROVED' | 'REJECTED' | 'NEEDS_REVISION') => {
     if (!selectedId) return
+    const c = DECISION_CONFIRM[status]
+    if (!(await confirm({ title: c.title, message: c.message, confirmLabel: c.label, danger: status === 'REJECTED' }))) return
     try {
       await submitM.mutateAsync({ id: selectedId, status, comments: comments.trim() || undefined })
       toast.success('Review submitted')
@@ -76,9 +107,9 @@ export default function ProofReviewPage() {
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!assignEditorId) return
+    if (!assignEditorId || !assignOutputId) return
     try {
-      await assignM.mutateAsync({ submissionId, reviewerId: assignEditorId, round: assignRound })
+      await assignM.mutateAsync({ submissionId, reviewerId: assignEditorId, round: assignRound, outputId: assignOutputId })
       toast.success('Proof reviewer assigned')
       setShowAssign(false)
       setAssignEditorId('')
@@ -91,11 +122,13 @@ export default function ProofReviewPage() {
     ...(proofReadersQ.data ?? []),
   ]
 
-  const reviews = (reviewsQ.data as any[]) ?? []
-  const outputs = (outputsQ.data as any[]) ?? []
+  const outputLabel = (o: any) =>
+    [FORMAT_LABEL[o.format] ?? o.format, o.engine ? `via ${labelFor(o.engine)}` : null, o.generatedAt ? formatDate(o.generatedAt) : null]
+      .filter(Boolean).join(' · ')
 
   return (
     <div className="space-y-6 max-w-5xl">
+      {ConfirmDialog}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Proof Review</h1>
@@ -113,35 +146,58 @@ export default function ProofReviewPage() {
       {isEditor && showAssign && (
         <form onSubmit={handleAssign} className="rounded-xl border border-brand-200 bg-brand-50 p-5 space-y-4">
           <h2 className="text-sm font-semibold text-brand-800">Assign Proof Reviewer</h2>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Reviewer</label>
-              <select
-                required
-                value={assignEditorId}
-                onChange={e => setAssignEditorId(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-              >
-                <option value="">Select a reviewer…</option>
-                {allAssignees.map((u: any) => (
-                  <option key={u.id} value={u.id}>
-                    {u.firstName} {u.lastName} ({ROLE_LABELS[u.role] ?? u.role})
-                  </option>
-                ))}
-              </select>
+          {pdfOutputs.length === 0 ? (
+            <p className="text-sm text-amber-800">
+              There is no completed PDF to proof yet. Generate one on the{' '}
+              <Link href="/dashboard/typesetting" className="font-medium underline">Typesetting</Link> page first.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label htmlFor="proof-assign-reviewer" className="block text-xs font-medium text-gray-600 mb-1">Reviewer</label>
+                <select
+                  id="proof-assign-reviewer"
+                  required
+                  value={assignEditorId}
+                  onChange={e => setAssignEditorId(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="">Select a reviewer…</option>
+                  {allAssignees.map((u: any) => (
+                    <option key={u.id} value={u.id}>
+                      {u.firstName} {u.lastName} ({ROLE_LABELS[u.role] ?? u.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="proof-assign-output" className="block text-xs font-medium text-gray-600 mb-1">PDF to proof</label>
+                <select
+                  id="proof-assign-output"
+                  required
+                  value={assignOutputId}
+                  onChange={e => setAssignOutputId(e.target.value)}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  {pdfOutputs.map((o: any) => (
+                    <option key={o.id} value={o.id}>{outputLabel(o)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="proof-assign-round" className="block text-xs font-medium text-gray-600 mb-1">Round</label>
+                <input
+                  id="proof-assign-round"
+                  type="number"
+                  min="1"
+                  value={assignRound}
+                  onChange={e => setAssignRound(Number(e.target.value))}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Round</label>
-              <input
-                type="number"
-                min="1"
-                value={assignRound}
-                onChange={e => setAssignRound(Number(e.target.value))}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-              />
-            </div>
-          </div>
-          <Button type="submit" loading={assignM.isPending}>Assign</Button>
+          )}
+          <Button type="submit" loading={assignM.isPending} disabled={pdfOutputs.length === 0}>Assign</Button>
         </form>
       )}
 
@@ -153,19 +209,16 @@ export default function ProofReviewPage() {
             {outputs.map((out: any) => (
               <div key={out.id} className="flex items-center justify-between rounded-lg border border-gray-100 bg-gray-50 px-4 py-2.5">
                 <div className="text-sm">
-                  <span className="font-medium">{out.format}</span>
-                  <span className="ml-2 text-xs text-gray-400">v{out.version} · {out.status}</span>
+                  <span className="font-medium">{outputLabel(out)}</span>
                 </div>
-                {out.status === 'COMPLETED' && (
-                  <button
-                    onClick={() => setDownloadOutputId(out.id)}
-                    disabled={downloadQ.isLoading && downloadOutputId === out.id}
-                    className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200 transition-colors"
-                  >
-                    <Download size={12} />
-                    {downloadQ.isLoading && downloadOutputId === out.id ? 'Preparing…' : 'Download'}
-                  </button>
-                )}
+                <button
+                  onClick={() => setDownloadOutputId(out.id)}
+                  disabled={downloadQ.isLoading && downloadOutputId === out.id}
+                  className="inline-flex items-center gap-1 rounded-lg bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-200 transition-colors"
+                >
+                  <Download size={12} />
+                  {downloadQ.isLoading && downloadOutputId === out.id ? 'Preparing…' : 'Download'}
+                </button>
               </div>
             ))}
           </div>
@@ -187,50 +240,43 @@ export default function ProofReviewPage() {
               <p className="text-xs text-gray-400">No proof reviews assigned</p>
             </div>
           ) : (
+            // A card with a real link, not a link inside a <button>: some
+            // browsers deliver clicks on a button's children to the button
+            // itself, so "Open proof workbench" used to just expand the panel.
             reviews.map((r: any) => (
-              <button
+              <div
                 key={r.id}
-                onClick={() => { setSelectedId(r.id); setComments('') }}
                 className={[
-                  'w-full rounded-xl border-2 p-4 text-left transition-colors',
-                  selectedId === r.id
-                    ? 'border-brand-400 bg-brand-50'
-                    : 'border-gray-200 bg-white hover:border-gray-300',
+                  'rounded-xl border-2 p-4 transition-colors',
+                  selectedId === r.id ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-white',
                 ].join(' ')}
               >
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <p className="text-sm font-medium text-gray-900 truncate">
                     {r.reviewer?.firstName} {r.reviewer?.lastName}
                   </p>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_COLORS[r.status] ?? 'bg-gray-100 text-gray-600'}`}>
-                    {r.status.replace(/_/g, ' ')}
-                  </span>
+                  <StatusBadge status={r.status} className="shrink-0" />
                 </div>
                 <p className="text-xs text-gray-400">Round {r.round}</p>
                 {r.submittedAt && (
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Submitted {new Date(r.submittedAt).toLocaleDateString()}
-                  </p>
+                  <p className="text-xs text-gray-400 mt-0.5">Submitted {formatDate(r.submittedAt)}</p>
                 )}
-                {/* span, not <a>: anchors can't nest inside the row button */}
-                <span
-                  role="link"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    window.location.href = `/dashboard/submissions/${submissionId}/proof/${r.id}`
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.stopPropagation()
-                      window.location.href = `/dashboard/submissions/${submissionId}/proof/${r.id}`
-                    }
-                  }}
-                  className="mt-1.5 inline-block text-xs font-medium text-brand-600 hover:underline"
-                >
-                  Open proof workbench →
-                </span>
-              </button>
+                <div className="mt-2 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => { setSelectedId(r.id); setComments('') }}
+                    className="text-xs font-medium text-gray-600 hover:text-gray-900 hover:underline"
+                  >
+                    View details
+                  </button>
+                  <Link
+                    href={`/dashboard/submissions/${submissionId}/proof/${r.id}`}
+                    className="text-xs font-medium text-brand-600 hover:underline"
+                  >
+                    Open proof workbench →
+                  </Link>
+                </div>
+              </div>
             ))
           )}
         </div>
@@ -260,7 +306,7 @@ export default function ProofReviewPage() {
                   {selected.submittedAt && (
                     <div>
                       <p className="text-xs text-gray-400">Submitted</p>
-                      <p className="font-medium">{new Date(selected.submittedAt).toLocaleDateString()}</p>
+                      <p className="font-medium">{formatDate(selected.submittedAt)}</p>
                     </div>
                   )}
                 </div>
@@ -272,11 +318,8 @@ export default function ProofReviewPage() {
                   <h3 className="text-sm font-semibold text-gray-800 mb-3">Output for Review</h3>
                   <div className="flex items-center justify-between rounded-lg bg-gray-50 border border-gray-100 px-4 py-3">
                     <div className="text-sm">
-                      <p className="font-medium">{selected.output.format}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">
-                        {selected.output.status}
-                        {selected.output.generatedAt && ` · ${new Date(selected.output.generatedAt).toLocaleDateString()}`}
-                      </p>
+                      <p className="font-medium">{outputLabel(selected.output)}</p>
+                      <p className="text-xs text-gray-400 mt-0.5">{labelFor(selected.output.status)}</p>
                     </div>
                     {selected.output.status === 'COMPLETED' && (
                       <button
@@ -291,7 +334,7 @@ export default function ProofReviewPage() {
               )}
 
               {/* Submitted comments */}
-              {selected.status === 'SUBMITTED' && selected.comments && (
+              {DECIDED.includes(selected.status) && selected.comments && (
                 <div className="rounded-xl border border-gray-200 bg-white p-5">
                   <h3 className="text-sm font-semibold text-gray-800 mb-2">Reviewer Comments</h3>
                   <p className="text-sm text-gray-700 whitespace-pre-wrap">{selected.comments}</p>
@@ -307,10 +350,11 @@ export default function ProofReviewPage() {
                   <h3 className="text-sm font-semibold text-gray-800">Submit Your Review</h3>
 
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1.5">
+                    <label htmlFor="proof-review-comments" className="block text-xs font-medium text-gray-600 mb-1.5">
                       Comments (optional)
                     </label>
                     <textarea
+                      id="proof-review-comments"
                       value={comments}
                       onChange={e => setComments(e.target.value)}
                       rows={4}
@@ -347,8 +391,8 @@ export default function ProofReviewPage() {
                 </div>
               )}
 
-              {/* Already submitted state */}
-              {selected.status !== 'OPEN' && selected.status !== 'IN_PROGRESS' && !selected.comments && (
+              {/* Decided state */}
+              {DECIDED.includes(selected.status) && (
                 <div className={[
                   'flex items-center gap-2 rounded-xl border p-4 text-sm font-medium',
                   selected.status === 'APPROVED'
@@ -361,7 +405,9 @@ export default function ProofReviewPage() {
                     ? <><CheckCircle size={16} /> Approved</>
                     : selected.status === 'REJECTED'
                     ? <><XCircle size={16} /> Rejected</>
-                    : <><RefreshCw size={16} /> Needs revision</>
+                    : selected.status === 'NEEDS_REVISION'
+                    ? <><RefreshCw size={16} /> Needs revision</>
+                    : <>Decision recorded</>
                   }
                 </div>
               )}

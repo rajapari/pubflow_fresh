@@ -89,7 +89,11 @@ export function FileUpload({
     const mimeType = detectMime(file)
 
     if (!ACCEPTED_MIME[mimeType]) {
-      toast.error(`"${file.name}" is not a supported format. Accepted: DOCX, ODT, RTF, LaTeX, Markdown, plain text.`)
+      toast.error(`"${file.name}" is not a supported format. Accepted: DOCX, DOC, ODT, RTF, LaTeX, Markdown, plain text, PDF, ZIP, 7Z.`)
+      return
+    }
+    if (file.size === 0) {
+      toast.error(`"${file.name}" is empty.`)
       return
     }
     if (file.size > maxSize) {
@@ -103,7 +107,7 @@ export function FileUpload({
 
     try {
       // Step 1: Get presigned PUT URL from API
-      const { uploadUrl, key, manuscriptId } = await getUrlMutation.mutateAsync({
+      const { uploadUrl, key, uploadId } = await getUrlMutation.mutateAsync({
         submissionId,
         filename: file.name,
         mimeType,
@@ -129,11 +133,11 @@ export function FileUpload({
 
       setProgress(92)
 
-      // Step 3: Confirm upload and queue normalisation job
-      await confirmMutation.mutateAsync({ submissionId, manuscriptId, minioKey: key })
+      // Step 3: Server checks the file's contents, then records the new version
+      const { manuscriptId, version } = await confirmMutation.mutateAsync({ submissionId, uploadId })
 
       setProgress(100)
-      toast.success('Manuscript uploaded successfully!')
+      toast.success(`Manuscript uploaded (version ${version}).`)
       await onUploadComplete(file, key, manuscriptId)
 
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -246,7 +250,7 @@ export function FileUpload({
 
       <div className="flex items-start gap-2 rounded-lg bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-800">
         <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-        <span>Your manuscript will be normalised to a standard format to ensure compatibility across the review pipeline.</span>
+        <span>The file is checked on upload — empty, damaged or mislabelled files (for example an image renamed to .docx) are refused with the reason.</span>
       </div>
     </div>
   )

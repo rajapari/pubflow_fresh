@@ -7,7 +7,8 @@ import { ChevronRight, Users, ArrowRight, XCircle, CheckCircle, Clock } from 'lu
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
-import { formatDate } from '@/lib/utils'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
 import { hasMinRole, type UserRole } from '@pubflow/types'
@@ -56,6 +57,7 @@ export default function EditorialPage() {
   const [decisionModal, setDecisionModal] = useState<DecisionModal | null>(null)
   const [copyEditModal, setCopyEditModal] = useState<CopyEditModal | null>(null)
   const { locked, guard } = useActionLock()
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const tab = TABS.find(t => t.key === activeTab)!
   // TABS use `as const` so statuses are narrow tuples; cast for runtime comparisons
@@ -93,9 +95,27 @@ export default function EditorialPage() {
   async function handleAdvance(submissionId: string, toStatus: string) {
     try {
       await advanceMutation.mutateAsync({ submissionId, toStatus: toStatus as any })
-      toast.success(`Moved to ${toStatus.replace(/_/g, ' ')}`)
+      toast.success(`Moved to ${labelFor(toStatus)}`)
       submissionsQ.refetch()
     } catch (err: any) {
+      // Outstanding artwork is a warning, not a block: show it and let the
+      // editor choose to continue anyway.
+      if (err?.data?.code === 'PRECONDITION_FAILED') {
+        const go = await confirm({
+          title: `Move to ${labelFor(toStatus)}?`,
+          message: `${err.message}\n\nReview it on the Artwork page first, or continue anyway.`,
+          confirmLabel: 'Continue anyway',
+        })
+        if (!go) return
+        try {
+          await advanceMutation.mutateAsync({ submissionId, toStatus: toStatus as any, acknowledgeArtworkIssues: true })
+          toast.success(`Moved to ${labelFor(toStatus)}`)
+          submissionsQ.refetch()
+        } catch (retryErr: any) {
+          toast.error(retryErr.message ?? 'Failed to advance status')
+        }
+        return
+      }
       toast.error(err.message ?? 'Failed to advance status')
     }
   }
@@ -144,7 +164,7 @@ export default function EditorialPage() {
         decision,
         notes: decisionNotes || undefined,
       })
-      toast.success(`Decision recorded: ${decision.replace(/_/g, ' ')}`)
+      toast.success(`Decision recorded: ${labelFor(decision)}`)
       setDecisionModal(null)
       setDecision('ACCEPT')
       setDecisionNotes('')
@@ -168,6 +188,7 @@ export default function EditorialPage() {
 
   return (
     <div className="space-y-5">
+      {ConfirmDialog}
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Editorial Dashboard</h1>
         <p className="mt-1 text-sm text-gray-500">Manage the full submission workflow</p>
@@ -235,14 +256,17 @@ export default function EditorialPage() {
                               Editor / copyEdit.approve — the backend rejects a
                               blind jump either way, so a generic advance here
                               would just 400). */}
-                          {nextStatus && !['PEER_REVIEW', 'ACCEPTED', 'COPY_EDITING', 'APPROVED', 'PUBLISHED'].includes(sub.status) && (
+                          {/* PROOF_REVIEW is excluded too: approval comes from
+                              the proofreader's decision, never a bare button
+                              (the backend refuses it without one). */}
+                          {nextStatus && !['PEER_REVIEW', 'ACCEPTED', 'COPY_EDITING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status) && (
                             <button
                               onClick={guard(() => handleAdvance(sub.id, nextStatus))}
                               disabled={advanceMutation.isPending || locked}
                               className="flex items-center gap-1 rounded-md bg-brand-50 px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-100 transition-colors"
                             >
                               <ArrowRight size={12} />
-                              {nextStatus.replace(/_/g, ' ')}
+                              {labelFor(nextStatus)}
                             </button>
                           )}
 
@@ -268,6 +292,17 @@ export default function EditorialPage() {
                               className="flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 transition-colors">
                               <ArrowRight size={12} />
                               Publish (via Issues)
+                            </Link>
+                          )}
+
+                          {/* Proof review is run from its own page: assign a
+                              proofreader (which starts the stage) and follow
+                              the decision. Nothing used to link there. */}
+                          {['TYPESETTING', 'PROOF_REVIEW'].includes(sub.status) && (
+                            <Link href={`/dashboard/submissions/${sub.id}/proof-review`}
+                              className="flex items-center gap-1 rounded-md bg-violet-50 px-2 py-1 text-xs font-medium text-violet-700 hover:bg-violet-100 transition-colors">
+                              <ArrowRight size={12} />
+                              Proof review
                             </Link>
                           )}
 

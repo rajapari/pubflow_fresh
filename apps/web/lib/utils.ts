@@ -27,6 +27,26 @@ export const STATUS_LABELS: Record<string, string> = {
   PROOF_REVIEW:'Proof Review', APPROVED:'Approved',
   PUBLISHED:'Published', REJECTED:'Rejected', WITHDRAWN:'Withdrawn',
   INVITED:'Invited', DECLINED:'Declined', IN_PROGRESS:'In Progress', OVERDUE:'Overdue',
+  // Copy-edit, proof-review, asset and output statuses share StatusBadge too
+  ASSIGNED:'Assigned', OPEN:'Open', REVISION_REQUESTED:'Revision Requested',
+  NEEDS_REVISION:'Needs Revision', PENDING:'Pending', PROCESSING:'Processing',
+  QUEUED:'Queued', COMPLETED:'Completed', FAILED:'Failed',
+}
+
+// Editorial decisions and reviewer recommendations.
+export const DECISION_LABELS: Record<string, string> = {
+  ACCEPT:'Accept', MINOR_REVISION:'Minor revision', MAJOR_REVISION:'Major revision',
+  REJECT:'Reject', DESK_REJECT:'Desk reject',
+}
+
+/** Human label for any status/decision code. Unknown codes are turned into
+ *  words ("SOME_CODE" → "Some code") rather than shown raw. */
+export function labelFor(code: string | null | undefined): string {
+  if (!code) return ''
+  const known = STATUS_LABELS[code] ?? DECISION_LABELS[code]
+  if (known) return known
+  const words = code.toLowerCase().replace(/_/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 // Shared across every page that shows a user's role (Sidebar, profile,
@@ -58,4 +78,8 @@ export const STATUS_COLORS: Record<string, string> = {
   WITHDRAWN:'bg-gray-100 text-gray-400',
   INVITED:'bg-sky-100 text-sky-700', DECLINED:'bg-gray-100 text-gray-500',
   IN_PROGRESS:'bg-blue-100 text-blue-700', OVERDUE:'bg-red-100 text-red-700',
+  ASSIGNED:'bg-sky-100 text-sky-700', OPEN:'bg-gray-100 text-gray-600',
+  REVISION_REQUESTED:'bg-orange-100 text-orange-700', NEEDS_REVISION:'bg-amber-100 text-amber-700',
+  PENDING:'bg-gray-100 text-gray-600', PROCESSING:'bg-blue-100 text-blue-700',
+  QUEUED:'bg-gray-100 text-gray-600', COMPLETED:'bg-green-100 text-green-700', FAILED:'bg-red-100 text-red-700',
 }

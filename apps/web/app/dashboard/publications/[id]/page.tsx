@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import { formatDate } from '@/lib/utils'
 import { trpc } from '@/lib/trpc-client'
 import { toast } from 'sonner'
 import {
@@ -248,7 +249,7 @@ export default function PublicationDetailPage() {
                         </div>
                         <p className="mt-0.5 text-xs text-gray-500">
                           {issue._count.submissions} article{issue._count.submissions !== 1 ? 's' : ''}
-                          {isPublished && ` · Published ${new Date(issue.publishedAt).toLocaleDateString()}`}
+                          {isPublished && ` · Published ${formatDate(issue.publishedAt)}`}
                         </p>
                       </div>
 

@@ -6,10 +6,11 @@ import { trpc } from '@/lib/trpc-client'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { WorkflowTimeline } from '@/components/ui/WorkflowTimeline'
 import { Button } from '@/components/ui/Form'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { toast } from 'sonner'
 import Link from 'next/link'
-import { formatDate } from '@/lib/utils'
+import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 
 function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: ReturnType<typeof useRouter> }) {
@@ -132,9 +133,15 @@ export default function SubmissionDetailPage() {
   const workflowQ = trpc.submission.getWorkflowHistory.useQuery({ id: submissionId }, { enabled: !!submissionId }) as any
 
   const submitMutation = trpc.submission.submit.useMutation()
+  const { confirm, ConfirmDialog } = useConfirm()
   const [showUpload, setShowUpload] = useState(false)
 
   const handleSubmit = async () => {
+    if (!(await confirm({
+      title: 'Submit for review',
+      message: "Send this manuscript to the editorial team? You can't edit it again until revisions are requested.",
+      confirmLabel: 'Submit',
+    }))) return
     try {
       await submitMutation.mutateAsync({ id: submissionId })
       toast.success('Submission sent for editorial review')
@@ -162,6 +169,7 @@ export default function SubmissionDetailPage() {
 
   return (
     <div className="max-w-6xl mx-auto py-8 grid grid-cols-3 gap-6">
+      {ConfirmDialog}
       <div className="col-span-2 space-y-6">
         <div className="bg-white rounded-lg p-6 shadow">
           <div className="flex items-start justify-between">
@@ -179,6 +187,17 @@ export default function SubmissionDetailPage() {
             <div className="mt-4 flex gap-2">
               <Button onClick={() => router.push(`/dashboard/submissions/${sub.id}/edit`)}>Edit manuscript</Button>
               <Button variant="secondary" onClick={handleSubmit} loading={submitMutation.isPending}>Submit</Button>
+            </div>
+          )}
+
+          {/* Same roles proofReview.listForSubmission allows. */}
+          {['TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status)
+            && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
+            <div className="mt-4">
+              <Link href={`/dashboard/submissions/${sub.id}/proof-review`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-700 hover:bg-violet-100">
+                Proof review →
+              </Link>
             </div>
           )}
         </div>
@@ -273,7 +292,7 @@ export default function SubmissionDetailPage() {
             <div className="space-y-3 text-sm">
               {sub.decisions.map((d: any) => (
                 <div key={d.id} className="p-3 border border-gray-100 rounded">
-                  <div className="text-sm font-medium">{d.decision}</div>
+                  <div className="text-sm font-medium">{labelFor(d.decision)}</div>
                   <div className="text-xs text-gray-500">By {d.editor?.firstName} {d.editor?.lastName} on {formatDate(d.createdAt)}</div>
                   {d.notes && <div className="mt-2 text-sm text-gray-700">{d.notes}</div>}
                 </div>

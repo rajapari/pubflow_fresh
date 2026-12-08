@@ -5,6 +5,7 @@ import { Button } from './Form'
 import { toast } from 'sonner'
 import { Upload, X, CheckCircle, AlertCircle, Loader, Image as ImageIcon } from 'lucide-react'
 import { trpc } from '@/lib/trpc-client'
+import { acceptedAssetMimeTypes, ASSET_EXTENSION_MIME } from '@pubflow/types'
 
 interface AssetUploadProps {
   submissionId: string
@@ -12,38 +13,19 @@ interface AssetUploadProps {
   onUploadComplete?: (assetId: string) => void
 }
 
-// MIME types accepted for artwork / asset files
-const ASSET_MIME: Record<string, string> = {
-  'image/jpeg':            'JPEG (.jpg)',
-  'image/png':             'PNG (.png)',
-  'image/tiff':            'TIFF (.tif / .tiff)',
-  'image/gif':             'GIF (.gif)',
-  'image/webp':            'WebP (.webp)',
-  'image/svg+xml':         'SVG (.svg)',
-  'image/x-eps':           'EPS (.eps)',
-  'application/postscript':'EPS / PostScript (.eps, .ps)',
-  'application/pdf':       'PDF (.pdf)',
+// The accepted list depends on the asset type — supplementary material
+// (datasets, code, media, documents) used to be held to the image list.
+function detectAssetMime(file: File, accepted: Record<string, string>): string {
+  if (file.type && accepted[file.type]) return file.type
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
+  return ASSET_EXTENSION_MIME[ext] ?? file.type
 }
 
-const ASSET_ACCEPT = '.jpg,.jpeg,.png,.tif,.tiff,.gif,.webp,.svg,.eps,.ps,.pdf'
-
-function detectAssetMime(file: File): string {
-  if (file.type && ASSET_MIME[file.type]) return file.type
-  const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
-  const byExt: Record<string, string> = {
-    jpg:  'image/jpeg',
-    jpeg: 'image/jpeg',
-    png:  'image/png',
-    tif:  'image/tiff',
-    tiff: 'image/tiff',
-    gif:  'image/gif',
-    webp: 'image/webp',
-    svg:  'image/svg+xml',
-    eps:  'application/postscript',
-    ps:   'application/postscript',
-    pdf:  'application/pdf',
-  }
-  return byExt[ext] ?? file.type
+function acceptAttr(accepted: Record<string, string>): string {
+  return Object.entries(ASSET_EXTENSION_MIME)
+    .filter(([, mime]) => accepted[mime])
+    .map(([ext]) => `.${ext}`)
+    .join(',')
 }
 
 function formatBytes(bytes: number): string {
@@ -66,20 +48,28 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
   const getUrlMutation  = trpc.asset.getUploadUrl.useMutation()
   const confirmMutation = trpc.asset.confirmUpload.useMutation()
 
+  const isSupplementary = assetType === 'SUPPLEMENTARY'
+  const accepted = acceptedAssetMimeTypes(assetType)
+  const acceptedList = [...new Set(Object.values(accepted))].join(', ')
+
   const processFile = useCallback((selected: File) => {
-    const mimeType = detectAssetMime(selected)
-    if (!ASSET_MIME[mimeType]) {
-      toast.error(`"${selected.name}" is not a supported image format. Accepted: JPEG, PNG, TIFF, EPS, SVG, PDF.`)
+    const mimeType = detectAssetMime(selected, accepted)
+    if (!accepted[mimeType]) {
+      toast.error(`"${selected.name}" isn't an accepted ${isSupplementary ? 'supplementary file' : 'artwork'} format. Accepted: ${acceptedList}.`)
+      return
+    }
+    if (selected.size === 0) {
+      toast.error(`"${selected.name}" is empty.`)
       return
     }
     if (selected.size > 200 * 1024 * 1024) {
-      toast.error(`File is too large (${formatBytes(selected.size)}). Maximum for artwork is 200 MB.`)
+      toast.error(`File is too large (${formatBytes(selected.size)}). Maximum is 200 MB.`)
       return
     }
     setFile(selected)
     setValidationStatus('idle')
     setValidationMessage('')
-  }, [])
+  }, [accepted, acceptedList, isSupplementary])
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.currentTarget.files?.[0]
@@ -101,7 +91,7 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
     setValidationStatus('validating')
     setProgress(0)
 
-    const mimeType = detectAssetMime(file)
+    const mimeType = detectAssetMime(file, accepted)
 
     try {
       // Step 1: Get presigned PUT URL
@@ -146,8 +136,8 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
 
       setProgress(100)
       setValidationStatus('success')
-      setValidationMessage('Uploaded — image processing queued.')
-      toast.success('Artwork uploaded successfully!')
+      setValidationMessage(isSupplementary ? 'Uploaded.' : 'Uploaded — quality checks queued.')
+      toast.success(isSupplementary ? 'Supplementary file uploaded.' : 'Artwork uploaded.')
 
       setFile(null)
       setFigureLabel('')
@@ -192,9 +182,9 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
           type="file"
           onChange={handleFileInput}
           disabled={isUploading}
-          accept={ASSET_ACCEPT}
+          accept={acceptAttr(accepted)}
           className="hidden"
-          aria-label="Upload artwork"
+          aria-label={isSupplementary ? 'Upload supplementary file' : 'Upload artwork'}
         />
 
         {isUploading ? (
@@ -228,10 +218,10 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
             <ImageIcon className={`mx-auto h-10 w-10 transition-colors ${dragOver ? 'text-brand-500' : 'text-gray-400'}`} />
             <div>
               <p className="text-sm font-semibold text-gray-700">
-                {dragOver ? 'Drop image to upload' : 'Click to browse or drag & drop'}
+                {dragOver ? 'Drop file to upload' : 'Click to browse or drag & drop'}
               </p>
               <p className="text-xs text-gray-500 mt-1">
-                JPEG · PNG · TIFF · EPS · SVG · PDF &mdash; up to 200 MB
+                {acceptedList} &mdash; up to 200 MB
               </p>
             </div>
           </div>
@@ -280,7 +270,7 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
 
           <div className="flex gap-2">
             <Button onClick={handleUpload} className="flex-1">
-              Upload Artwork
+              {isSupplementary ? 'Upload File' : 'Upload Artwork'}
             </Button>
             <Button
               variant="secondary"

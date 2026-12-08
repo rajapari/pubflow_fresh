@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation'
 import { Plus, Search } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { formatDate } from '@/lib/utils'
+import { formatDate, labelFor } from '@/lib/utils'
 import { SubmissionStatusSchema, type SubmissionStatus } from '@pubflow/types'
 
 const FILTERS = ['All','DRAFT','SUBMITTED','PEER_REVIEW','ACCEPTED','TYPESETTING','PUBLISHED','REJECTED']
@@ -49,7 +49,7 @@ export default function SubmissionsPage() {
                 ? 'bg-brand-500 text-white'
                 : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
             }`}>
-            {f === 'All' ? 'All' : f.replace(/_/g,' ')}
+            {f === 'All' ? 'All' : labelFor(f)}
           </button>
         ))}
       </div>

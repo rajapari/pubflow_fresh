@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { Clock, CheckCircle, XCircle, PenLine, BookOpen } from 'lucide-react'
-import { formatDate } from '@/lib/utils'
+import { formatDate, labelFor } from '@/lib/utils'
 import { useActionLock } from '@/hooks/useActionLock'
 
 type FilterKey = 'ALL' | 'INVITED' | 'ACCEPTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'DECLINED'
@@ -177,7 +177,7 @@ export default function ReviewsPage() {
               {review.status === 'SUBMITTED' && review.recommendation && (
                 <div className="mt-3 pt-3 border-t border-gray-100 flex items-center gap-2 text-xs text-gray-500">
                   <span className="font-medium">Recommendation:</span>
-                  <span className="capitalize">{review.recommendation.replace('_', ' ')}</span>
+                  <span>{labelFor(review.recommendation)}</span>
                 </div>
               )}
             </div>

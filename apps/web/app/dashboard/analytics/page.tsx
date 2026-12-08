@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { trpc } from '@/lib/trpc-client'
+import { labelFor } from '@/lib/utils'
 import {
   FileText, TrendingUp, CheckCircle, BarChart2,
   BookOpen, BookMarked, Clock, Users,
@@ -97,7 +98,7 @@ function PipelineBar({ statusCounts }: { statusCounts: Record<string, number> })
       {entries.map(({ status, count }) => (
         <div key={status} className="flex items-center gap-3">
           <div className="w-32 shrink-0 text-xs text-gray-600 truncate" title={status}>
-            {status.replace(/_/g, ' ')}
+            {labelFor(status)}
           </div>
           <div className="flex-1 h-2 rounded-full bg-gray-100">
             <div
@@ -258,7 +259,7 @@ export default function AnalyticsPage() {
                 return (
                   <tr key={row.status} className="hover:bg-gray-50">
                     <td className="px-5 py-3 font-medium text-gray-800">
-                      {row.status.replace(/_/g, ' ')}
+                      {labelFor(row.status)}
                     </td>
                     <td className={`px-5 py-3 font-semibold tabular-nums ${urgency}`}>
                       {row.avgDays}d

@@ -78,7 +78,9 @@ export default function ProofWorkbenchPage() {
   const { review, pdfUrl, role } = data
   const queries = review.queries ?? []
   const corrections = review.corrections ?? []
-  const readonly = review.status === 'SUBMITTED'
+  // A decided review stores its decision as its status (SUBMITTED only
+  // survives on older rows whose decision couldn't be recovered).
+  const readonly = ['APPROVED', 'REJECTED', 'NEEDS_REVISION', 'SUBMITTED'].includes(review.status)
   // addCorrection's own role check is narrower than workbench's `role.isEditor`
   // (which also counts TYPESETTER as an editor) — TYPESETTER would get a
   // FORBIDDEN from the mutation, so exclude them from the button here.

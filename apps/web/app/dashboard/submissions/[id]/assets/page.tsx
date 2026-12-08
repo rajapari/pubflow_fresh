@@ -6,6 +6,7 @@ import { trpc } from '@/lib/trpc-client'
 import { AssetUpload } from '@/components/ui/AssetUpload'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { AssetReasons } from '@/components/ui/AssetReasons'
 import { Loader, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
@@ -200,14 +201,7 @@ export default function AssetsPage() {
 
                   {asset.status === 'NEEDS_REVISION' && (
                     <div className="space-y-2">
-                      <p className="text-sm text-yellow-700 font-medium">Revision requested</p>
-                      {asset.metadata &&
-                        typeof asset.metadata === 'object' &&
-                        'rejectionReason' in asset.metadata && (
-                          <p className="text-xs text-yellow-600">
-                            {String((asset.metadata as Record<string, unknown>).rejectionReason)}
-                          </p>
-                        )}
+                      <p className="text-sm text-yellow-700 font-medium">Needs revision — see the reasons below</p>
                       {(isAssetEditor || asset.uploadedBy?.id === user?.id) && (
                         <Button onClick={() => handleDelete(asset.id)} variant="outline" size="sm">
                           Remove & Re-upload
@@ -216,6 +210,7 @@ export default function AssetsPage() {
                     </div>
                   )}
                 </div>
+                <AssetReasons metadata={asset.metadata} className="mt-3" />
               </div>
             ))
           ) : (

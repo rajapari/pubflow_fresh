@@ -10,6 +10,7 @@ import { trpc } from '@/lib/trpc-client'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { AssetUpload } from '@/components/ui/AssetUpload'
 import { Button, Select, TextArea } from '@/components/ui/Form'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 
 type AssetType = 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'COVER'
 type ManuscriptMode = 'upload' | 'editor'
@@ -47,6 +48,7 @@ export default function UploadManuscriptPage() {
   const submitM            = trpc.submission.submit.useMutation()
   const createBlankM       = trpc.submission.createBlankManuscript.useMutation()
   const complianceM        = trpc.submission.updateCompliance.useMutation()
+  const { confirm, ConfirmDialog } = useConfirm()
 
   const sub = submissionQ.data
 
@@ -93,6 +95,11 @@ export default function UploadManuscriptPage() {
       toast.error('Choose a license and agree to the copyright terms before submitting')
       return
     }
+    if (!(await confirm({
+      title: 'Submit for review',
+      message: "Send this manuscript to the editorial team? You can't edit it again until revisions are requested.",
+      confirmLabel: 'Submit',
+    }))) return
     try {
       await complianceM.mutateAsync({
         id: submissionId,
@@ -128,6 +135,7 @@ export default function UploadManuscriptPage() {
 
   return (
     <div className="max-w-2xl mx-auto py-8 space-y-6">
+      {ConfirmDialog}
       {/* Header */}
       <div>
         <Link
@@ -199,7 +207,7 @@ export default function UploadManuscriptPage() {
             <div>
               <p className="font-semibold text-gray-900">Manuscript ready</p>
               <p className="text-sm text-gray-500 mt-1">
-                {mode === 'upload' ? 'Queued for normalisation processing.' : 'Open the editor to continue writing.'}
+                {mode === 'upload' ? 'The file passed its upload checks.' : 'Open the editor to continue writing.'}
               </p>
             </div>
             <div className="flex gap-2">

@@ -5,9 +5,11 @@ import Link from 'next/link'
 import { Eye, CheckCircle, XCircle, Clock } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { formatDate } from '@/lib/utils'
+import { formatDate, labelFor } from '@/lib/utils'
 
-const STATUS_FILTERS = ['All', 'OPEN', 'IN_PROGRESS', 'SUBMITTED', 'APPROVED', 'NEEDS_REVISION', 'REJECTED'] as const
+// A decided review's status is its decision now; SUBMITTED only survives
+// on older rows, so it's no longer a useful filter.
+const STATUS_FILTERS = ['All', 'OPEN', 'IN_PROGRESS', 'APPROVED', 'NEEDS_REVISION', 'REJECTED'] as const
 
 const PROOF_STATUS_COLORS: Record<string, string> = {
   OPEN:          'bg-gray-100 text-gray-600',
@@ -55,7 +57,7 @@ export default function ProofingPage() {
                 : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
             }`}
           >
-            {f === 'All' ? 'All' : f.replace(/_/g, ' ')}
+            {f === 'All' ? 'All' : labelFor(f)}
           </button>
         ))}
       </div>
@@ -103,7 +105,7 @@ export default function ProofingPage() {
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${PROOF_STATUS_COLORS[r.status] ?? 'bg-gray-100 text-gray-600'}`}>
                         {PROOF_STATUS_ICONS[r.status]}
-                        {r.status.replace(/_/g, ' ')}
+                        {labelFor(r.status)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-400">

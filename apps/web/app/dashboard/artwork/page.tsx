@@ -2,25 +2,42 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { Image, CheckCircle, AlertCircle, Loader } from 'lucide-react'
+import { Image as ImageIcon, CheckCircle, AlertCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { formatDate, formatBytes } from '@/lib/utils'
+import { Modal } from '@/components/ui/Modal'
+import { AssetReasons } from '@/components/ui/AssetReasons'
+import { formatDate, formatBytes, labelFor } from '@/lib/utils'
 
-const STATUS_FILTERS = ['All', 'PENDING', 'PROCESSING', 'APPROVED', 'NEEDS_REVISION', 'REJECTED'] as const
+type AssetStatus = 'PENDING' | 'PROCESSING' | 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED'
+
+// "Needs attention" first: this page used to open on PENDING only, but every
+// file leaves PENDING as soon as the automated checks finish (approved,
+// needs revision or rejected), so the default view was always empty.
+const FILTERS: Array<{ key: string; label: string; statuses?: AssetStatus[] }> = [
+  { key: 'attention', label: 'Needs attention', statuses: ['PENDING', 'NEEDS_REVISION', 'REJECTED'] },
+  { key: 'all',       label: 'All' },
+  { key: 'PENDING',        label: labelFor('PENDING'),        statuses: ['PENDING'] },
+  { key: 'PROCESSING',     label: labelFor('PROCESSING'),     statuses: ['PROCESSING'] },
+  { key: 'NEEDS_REVISION', label: labelFor('NEEDS_REVISION'), statuses: ['NEEDS_REVISION'] },
+  { key: 'REJECTED',       label: labelFor('REJECTED'),       statuses: ['REJECTED'] },
+  { key: 'APPROVED',       label: labelFor('APPROVED'),       statuses: ['APPROVED'] },
+]
 const TYPE_LABELS: Record<string, string> = {
   FIGURE: 'Figure', TABLE: 'Table', SUPPLEMENTARY: 'Supplementary', COVER: 'Cover',
+  GRAPHICAL_ABSTRACT: 'Graphical abstract',
 }
 
 export default function ArtworkPage() {
-  const [statusFilter, setStatusFilter] = useState<string>('PENDING')
+  const [filter, setFilter] = useState('attention')
   const [page, setPage] = useState(1)
   const [rejectId, setRejectId]     = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 
+  const active = FILTERS.find(f => f.key === filter)!
   const assetsQ  = trpc.asset.listAll.useQuery({
-    status: statusFilter === 'All' ? undefined : statusFilter as any,
+    statuses: active.statuses,
     page,
     limit: 20,
   })
@@ -60,20 +77,18 @@ export default function ArtworkPage() {
         <p className="mt-1 text-sm text-gray-500">Review and approve figures, tables, and supplementary materials</p>
       </div>
 
-      {/* Status filters */}
       <div className="flex gap-1.5 flex-wrap">
-        {STATUS_FILTERS.map(f => (
+        {FILTERS.map(f => (
           <button
-            key={f}
-            onClick={() => { setStatusFilter(f); setPage(1) }}
+            key={f.key}
+            onClick={() => { setFilter(f.key); setPage(1) }}
             className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-              statusFilter === f
+              filter === f.key
                 ? 'bg-brand-500 text-white'
                 : 'border border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
             }`}
           >
-            {f === 'All' ? 'All' : f.replace(/_/g, ' ')}
-            {f !== 'All' && assetsQ.data && statusFilter !== f ? '' : ''}
+            {f.label}
           </button>
         ))}
       </div>
@@ -84,8 +99,10 @@ export default function ArtworkPage() {
         </div>
       ) : !assetsQ.data?.assets.length ? (
         <div className="flex flex-col items-center rounded-xl border border-dashed border-gray-300 py-16">
-          <Image size={40} className="text-gray-300 mb-3" aria-hidden="true" />
-          <p className="text-sm text-gray-500">No assets found for this filter</p>
+          <ImageIcon size={40} className="text-gray-300 mb-3" aria-hidden="true" />
+          <p className="text-sm text-gray-500">
+            {filter === 'attention' ? 'Nothing needs attention — every file is approved.' : 'No assets found for this filter'}
+          </p>
         </div>
       ) : (
         <>
@@ -93,25 +110,23 @@ export default function ArtworkPage() {
             {(assetsQ.data.assets as any[]).map((asset: any) => (
               <div key={asset.id} className="rounded-xl border border-gray-200 bg-white p-4">
                 <div className="flex items-start gap-4">
-                  {/* Icon */}
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-100">
-                    <Image size={20} className="text-gray-400" aria-hidden="true" />
+                    <ImageIcon size={20} className="text-gray-400" aria-hidden="true" />
                   </div>
 
-                  {/* Details */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
                       <span className="text-sm font-medium text-gray-900 truncate">{asset.filename}</span>
                       <StatusBadge status={asset.status} />
                       <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">
-                        {TYPE_LABELS[asset.assetType] ?? asset.assetType}
+                        {TYPE_LABELS[asset.assetType] ?? labelFor(asset.assetType)}
                       </span>
                     </div>
 
                     <div className="flex flex-wrap gap-4 text-xs text-gray-500 mb-2">
                       {asset.dpi && <span>DPI: <strong>{asset.dpi}</strong></span>}
                       {asset.width && asset.height && <span>Size: <strong>{asset.width}×{asset.height}px</strong></span>}
-                      {asset.colorMode && <span>Color: <strong>{asset.colorMode}</strong></span>}
+                      {asset.colorMode && <span>Colour: <strong>{asset.colorMode}</strong></span>}
                       <span>File: <strong>{formatBytes(asset.fileSizeBytes)}</strong></span>
                     </div>
 
@@ -121,15 +136,17 @@ export default function ArtworkPage() {
                     <div className="mt-2 flex items-center gap-3 text-xs text-gray-400">
                       <span>Uploaded {formatDate(asset.uploadedAt)}</span>
                       <span>by {asset.uploadedBy?.firstName} {asset.uploadedBy?.lastName}</span>
-                      <Link href={`/dashboard/submissions/${asset.submission?.id}`}
+                      <Link href={`/dashboard/submissions/${asset.submission?.id}/assets`}
                         className="text-brand-600 hover:underline">
                         {asset.submission?.title ? `${asset.submission.title.slice(0, 40)}…` : 'View submission'}
                       </Link>
                     </div>
                   </div>
 
-                  {/* Actions */}
-                  {asset.status === 'PENDING' && (
+                  {/* Editors can approve (override a QA warning) or request a
+                      revision on anything not yet approved — not only on
+                      PENDING files, which QA-checked files never stay. */}
+                  {asset.status !== 'APPROVED' && asset.status !== 'PROCESSING' && (
                     <div className="flex shrink-0 gap-2">
                       <button
                         onClick={() => handleApprove(asset.id)}
@@ -148,12 +165,7 @@ export default function ArtworkPage() {
                   )}
                 </div>
 
-                {/* Rejection reason */}
-                {asset.status === 'NEEDS_REVISION' && asset.metadata?.rejectionReason && (
-                  <div className="mt-3 ml-14 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
-                    <strong>Revision requested:</strong> {asset.metadata.rejectionReason}
-                  </div>
-                )}
+                <AssetReasons metadata={asset.metadata} className="mt-3 ml-14" />
               </div>
             ))}
           </div>
@@ -172,36 +184,36 @@ export default function ArtworkPage() {
         </>
       )}
 
-      {/* Reject / Request Revision Modal */}
       {rejectId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-gray-900 mb-4">Request Revision</h2>
-            <p className="text-sm text-gray-600 mb-4">Describe what needs to be corrected:</p>
-            <textarea
-              value={rejectReason}
-              onChange={e => setRejectReason(e.target.value)}
-              rows={4}
-              placeholder="e.g. DPI is 72, please resubmit at 300 DPI minimum…"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none mb-4"
-            />
-            <div className="flex gap-3">
-              <button
-                onClick={handleReject}
-                disabled={!rejectReason.trim() || rejectM.isPending}
-                className="flex-1 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
-              >
-                {rejectM.isPending ? 'Sending…' : 'Send Feedback'}
-              </button>
-              <button
-                onClick={() => setRejectId(null)}
-                className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-            </div>
+        <Modal onClose={() => setRejectId(null)}>
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Request Revision</h2>
+          <label htmlFor="artwork-revision-reason" className="block text-sm text-gray-600 mb-2">
+            Describe what needs to be corrected:
+          </label>
+          <textarea
+            id="artwork-revision-reason"
+            value={rejectReason}
+            onChange={e => setRejectReason(e.target.value)}
+            rows={4}
+            placeholder="e.g. DPI is 72, please resubmit at 300 DPI minimum…"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none mb-4"
+          />
+          <div className="flex gap-3">
+            <button
+              onClick={handleReject}
+              disabled={!rejectReason.trim() || rejectM.isPending}
+              className="flex-1 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
+            >
+              {rejectM.isPending ? 'Sending…' : 'Send Feedback'}
+            </button>
+            <button
+              onClick={() => setRejectId(null)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

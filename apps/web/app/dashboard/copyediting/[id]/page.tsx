@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { Upload, CheckCircle, ArrowLeft, Download, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { formatDate } from '@/lib/utils'
 
 export default function CopyEditTaskPage() {
   const { id } = useParams<{ id: string }>()
@@ -125,13 +126,13 @@ export default function CopyEditTaskPage() {
         {ce.submittedAt && (
           <div>
             <p className="text-xs text-gray-400 mb-0.5">Submitted at</p>
-            <p className="font-medium">{new Date(ce.submittedAt).toLocaleDateString()}</p>
+            <p className="font-medium">{formatDate(ce.submittedAt)}</p>
           </div>
         )}
         {ce.approvedAt && (
           <div>
             <p className="text-xs text-gray-400 mb-0.5">Approved at</p>
-            <p className="font-medium">{new Date(ce.approvedAt).toLocaleDateString()}</p>
+            <p className="font-medium">{formatDate(ce.approvedAt)}</p>
           </div>
         )}
       </div>
@@ -156,14 +157,47 @@ export default function CopyEditTaskPage() {
         </div>
       )}
 
-      {/* Editor's notes from revision request */}
-      {ce.status === 'REVISION_REQUESTED' && ce.editorNotes && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
-          <div className="flex items-center gap-2 mb-2 text-orange-700">
-            <RefreshCw size={14} />
-            <span className="text-sm font-semibold">Revision Requested</span>
+      {/* The editor's note — given when assigning, replaced by a revision
+          request's note. It used to show only during REVISION_REQUESTED, so
+          the copy editor never saw the original instructions at all. */}
+      {ce.editorNotes && (
+        ce.status === 'REVISION_REQUESTED' ? (
+          <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
+            <div className="flex items-center gap-2 mb-2 text-orange-700">
+              <RefreshCw size={14} />
+              <span className="text-sm font-semibold">Revision Requested</span>
+            </div>
+            <p className="text-sm text-orange-800 whitespace-pre-wrap">{ce.editorNotes}</p>
           </div>
-          <p className="text-sm text-orange-800">{ce.editorNotes}</p>
+        ) : (
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <p className="text-sm font-semibold text-blue-800 mb-1">Instructions from the editor</p>
+            <p className="text-sm text-blue-900 whitespace-pre-wrap">{ce.editorNotes}</p>
+          </div>
+        )
+      )}
+
+      {/* The copy editor's own submitted file — previously only the editor's
+          review panel listed it, so after submitting it vanished from here. */}
+      {!isEditor && ce.editedKey && (
+        <div className="rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="text-sm font-semibold text-gray-800 mb-3">Your Submitted File</h2>
+          <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+            <div className="text-sm">
+              <p className="font-medium text-gray-800">{ce.editedKey.split('/').pop()}</p>
+              {ce.submittedAt && <p className="text-xs text-gray-500 mt-0.5">Submitted {formatDate(ce.submittedAt)}</p>}
+            </div>
+            <button
+              onClick={() => handleDownload('edited')}
+              disabled={editedDownloadQ.isFetching}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-200 transition-colors disabled:opacity-50"
+            >
+              <Download size={13} /> Download
+            </button>
+          </div>
+          {ce.comments && (
+            <p className="mt-3 text-xs text-gray-600"><span className="font-medium">Your notes:</span> {ce.comments}</p>
+          )}
         </div>
       )}
 
