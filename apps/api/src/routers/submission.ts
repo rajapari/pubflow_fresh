@@ -9,7 +9,15 @@ import { QUEUES } from '@pubflow/types'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
-import { createHmac } from 'crypto'
+import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
+import { isProofApproved, assertPrintPreflightPassed } from '../lib/proof-gates.js'
+import { ARTWORK_QA_ASSET_TYPES } from '@pubflow/types'
+
+const STATUS_WORDS: Record<string, string> = {
+  PENDING: 'not reviewed yet', PROCESSING: 'still being checked',
+  NEEDS_REVISION: 'needs revision', REJECTED: 'rejected',
+}
+import { createHmac, randomUUID } from 'crypto'
 import { Client as MinioClient } from 'minio'
 
 // ── Minimal DOCX generator (no external dependencies) ─────────────────────────
@@ -108,6 +116,35 @@ function signJwt(payload: object, secret: string): string {
 }
 
 type ManuscriptFormat = 'DOCX' | 'LATEX' | 'MARKDOWN' | 'ODT' | 'RTF' | 'PDF' | 'ZIP'
+
+// Declared MIME type → stored format + which content check applies.
+// Legacy .doc is stored as DOCX (it opens in the editor) but checked as OLE.
+const MANUSCRIPT_TYPES: Record<string, { format: ManuscriptFormat; kind: ManuscriptKind }> = {
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { format: 'DOCX', kind: 'docx' },
+  'application/msword':                      { format: 'DOCX', kind: 'doc' },
+  'application/vnd.oasis.opendocument.text': { format: 'ODT', kind: 'odt' },
+  'application/rtf':                         { format: 'RTF', kind: 'rtf' },
+  'text/rtf':                                { format: 'RTF', kind: 'rtf' },
+  'application/x-tex':                       { format: 'LATEX', kind: 'latex' },
+  'application/x-latex':                     { format: 'LATEX', kind: 'latex' },
+  'text/x-tex':                              { format: 'LATEX', kind: 'latex' },
+  'text/markdown':                           { format: 'MARKDOWN', kind: 'markdown' },
+  'text/x-markdown':                         { format: 'MARKDOWN', kind: 'markdown' },
+  'text/plain':                              { format: 'MARKDOWN', kind: 'markdown' },
+  'application/pdf':                         { format: 'PDF', kind: 'pdf' },
+  'application/zip':                         { format: 'ZIP', kind: 'zip' },
+  'application/x-zip-compressed':            { format: 'ZIP', kind: 'zip' },
+  'application/x-zip':                       { format: 'ZIP', kind: 'zip' },
+  'application/x-7z-compressed':             { format: 'ZIP', kind: '7z' },
+}
+const ACCEPTED_MANUSCRIPT_FORMATS =
+  'Accepted: Word (.docx, .doc), OpenDocument (.odt), Rich Text (.rtf), LaTeX (.tex), Markdown (.md), plain text (.txt), PDF, or a ZIP/7Z archive.'
+
+interface PendingManuscriptUpload {
+  submissionId: string; tenantId: string; userId: string
+  key: string; format: ManuscriptFormat; kind: ManuscriptKind
+}
+const pendingUploadKey = (uploadId: string) => `manuscript-upload:${uploadId}`
 
 export const submissionRouter = router({
 
@@ -440,7 +477,7 @@ export const submissionRouter = router({
       size:         z.number(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { user, prisma, minio, queues } = ctx
+      const { user, prisma, minio } = ctx
       const sub = await prisma.submission.findFirst({
         where: { id: input.submissionId, tenantId: user.tenantId },
         include: { publication: { select: { title: true, publisher: { select: { name: true } } } } },
@@ -451,6 +488,12 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload a manuscript for this submission' })
       }
 
+      const type = MANUSCRIPT_TYPES[input.mimeType]
+      if (!type) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `"${input.filename}" isn't an accepted manuscript format. ${ACCEPTED_MANUSCRIPT_FORMATS}` })
+      }
+      if (input.size === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The file is empty.' })
+
       // Folder tree mirrors the editorial hierarchy: tenant/publisher/journal/submission
       const key = MinioStorage.buildKey(user.tenantId, input.submissionId, input.filename, {
         publisher: sub.publication?.publisher?.name,
@@ -458,60 +501,28 @@ export const submissionRouter = router({
       })
       const uploadUrl = await minio.getPresignedUrl(key)
 
-      const fmtMap: Record<string, string> = {
-        // Word / Office
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX',
-        'application/msword':                                'DOCX',
-        // OpenDocument
-        'application/vnd.oasis.opendocument.text':           'ODT',
-        // Rich Text
-        'application/rtf':                                   'RTF',
-        'text/rtf':                                          'RTF',
-        // LaTeX
-        'application/x-tex':                                 'LATEX',
-        'application/x-latex':                               'LATEX',
-        'text/x-tex':                                        'LATEX',
-        // Markdown / plain text
-        'text/markdown':                                     'MARKDOWN',
-        'text/x-markdown':                                   'MARKDOWN',
-        'text/plain':                                        'MARKDOWN',
-        // PDF
-        'application/pdf':                                   'PDF',
-        // Archive / LaTeX bundle
-        'application/zip':                                   'ZIP',
-        'application/x-zip-compressed':                      'ZIP',
-        'application/x-zip':                                 'ZIP',
-        'application/x-7z-compressed':                       'ZIP',
-        'application/x-rar-compressed':                      'ZIP',
-      }
+      // Only *reserve* the upload here. This used to create the Manuscript
+      // row — and demote the current latest version — before a single byte
+      // had arrived, so every attempt, including empty or disguised files
+      // and abandoned uploads, became the new "latest" (all of them "v1",
+      // since no version number was ever set). confirmUpload checks the
+      // actual bytes first and only then records the next version.
+      const uploadId = randomUUID()
+      await ctx.redis.set(pendingUploadKey(uploadId), JSON.stringify({
+        submissionId: input.submissionId, tenantId: user.tenantId, userId: user.id,
+        key, format: type.format, kind: type.kind,
+      } satisfies PendingManuscriptUpload), 'EX', 60 * 60)
 
-      await prisma.manuscript.updateMany({
-        where: { submissionId: input.submissionId, isLatest: true },
-        data:  { isLatest: false },
-      })
-
-      const ms = await prisma.manuscript.create({
-        data: {
-          submissionId:  input.submissionId,
-          format:        (fmtMap[input.mimeType] ?? 'DOCX') as ManuscriptFormat,
-          minioPath:     `s3://pubflow-files/${key}`,
-          minioKey:      key,
-          fileSizeBytes: input.size,
-          isLatest:      true,
-        },
-      })
-
-      return { manuscriptId: ms.id, uploadUrl, key }
+      return { uploadId, uploadUrl, key }
     }),
 
   confirmUpload: protectedProcedure
     .input(z.object({
       submissionId: z.string().uuid(),
-      manuscriptId: z.string().uuid(),
-      minioKey: z.string(),
+      uploadId: z.string().uuid(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { user, prisma, minio, queues } = ctx
+      const { user, prisma, minio, redis } = ctx
       const sub = await prisma.submission.findFirst({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
@@ -521,57 +532,58 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to confirm an upload for this submission' })
       }
 
-      // Verify manuscript exists and belongs to this submission
-      const ms = await prisma.manuscript.findFirst({
-        where: { id: input.manuscriptId, submissionId: input.submissionId },
-      })
-      if (!ms) throw new TRPCError({ code: 'NOT_FOUND', message: 'Manuscript not found' })
+      // The storage key comes from the server-side reservation, never the
+      // client — a caller could otherwise point at any object (including
+      // another tenant's) and have it recorded as this submission's file.
+      const raw = await redis.get(pendingUploadKey(input.uploadId))
+      const pending = raw ? JSON.parse(raw) as PendingManuscriptUpload : null
+      if (!pending || pending.submissionId !== input.submissionId
+          || pending.tenantId !== user.tenantId || pending.userId !== user.id) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This upload has expired. Please upload the file again.' })
+      }
 
-      // Verify the actual uploaded object — never the client-supplied minioKey,
-      // which a caller could point at any object (including another tenant's)
-      // to have it processed and stored as this submission's Output.
+      let size: number
       try {
-        const stat = await minio.client.statObject(minio.bucket, ms.minioKey)
-        if (!stat) throw new Error('File not found in MinIO')
-      } catch (err) {
+        size = (await minio.client.statObject(minio.bucket, pending.key)).size
+      } catch {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File upload verification failed' })
       }
 
-      // Create an Output record to track normalization result
-      const output = await prisma.output.create({
-        data: {
-          submissionId: input.submissionId,
-          format: 'DOCX',
-          engine: 'PANDOC',
-          minioKey: '',
-          status: 'QUEUED',
-        },
-      })
-
-      const PANDOC_INPUT_FORMATS = new Set(['docx', 'latex', 'markdown', 'odt'])
-      const inputFormat = (ms.format as string).toLowerCase()
-      if (!PANDOC_INPUT_FORMATS.has(inputFormat)) {
-        // PDF/RTF/ZIP manuscripts have no Pandoc conversion path — mark this
-        // Output as skipped rather than queuing a job the worker will 400 on.
-        await prisma.output.update({
-          where: { id: output.id },
-          data: { status: 'FAILED', errorMessage: `${ms.format} manuscripts are not normalized via Pandoc` },
-        })
-        return { success: true, manuscriptId: input.manuscriptId, outputId: output.id }
+      const verdict = await checkManuscript(minioReader(minio.client, minio.bucket, pending.key, size), pending.kind)
+      if (!verdict.ok) {
+        await minio.client.removeObject(minio.bucket, pending.key).catch(() => {})
+        await redis.del(pendingUploadKey(input.uploadId))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: verdict.message })
       }
 
-      // Queue Pandoc normalization job (processor expects a valid outputId)
-      await queues[QUEUES.PANDOC].add('normalize-manuscript', {
-        type: 'PANDOC',
-        submissionId: input.submissionId,
-        outputId: output.id,
-        inputMinioKey: ms.minioKey,
-        inputFormat,
-        outputFormat: 'docx', // Normalize to DOCX
-        options: { citationStyle: 'apa' },
+      const ms = await prisma.$transaction(async (tx) => {
+        const { _max } = await tx.manuscript.aggregate({
+          where: { submissionId: input.submissionId }, _max: { version: true },
+        })
+        await tx.manuscript.updateMany({
+          where: { submissionId: input.submissionId, isLatest: true },
+          data:  { isLatest: false },
+        })
+        return tx.manuscript.create({
+          data: {
+            submissionId:  input.submissionId,
+            format:        pending.format,
+            minioPath:     `s3://${minio.bucket}/${pending.key}`,
+            minioKey:      pending.key,
+            fileSizeBytes: size,
+            version:       (_max.version ?? 0) + 1,
+            isLatest:      true,
+          },
+        })
       })
+      await redis.del(pendingUploadKey(input.uploadId))
 
-      return { success: true, manuscriptId: input.manuscriptId, outputId: output.id }
+      // No Pandoc "normalisation" job any more: its DOCX output was never
+      // read by anything, but every upload produced an Output row (cluttering
+      // the Typesetting page, failing outright for PDF/RTF/ZIP) and a
+      // "Typesetting – Pandoc conversion" entry in a draft's history. The
+      // content check above is what actually catches unusable files.
+      return { success: true, manuscriptId: ms.id, version: ms.version }
     }),
 
   createBlankManuscript: protectedProcedure
@@ -603,21 +615,26 @@ export const submissionRouter = router({
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       )
 
-      // Retire any previous "latest" version
-      await prisma.manuscript.updateMany({
-        where: { submissionId: input.submissionId, isLatest: true },
-        data:  { isLatest: false },
-      })
-
-      const ms = await prisma.manuscript.create({
-        data: {
-          submissionId:  input.submissionId,
-          format:        'DOCX',
-          minioPath:     `s3://pubflow-files/${key}`,
-          minioKey:      key,
-          fileSizeBytes: docxBuffer.length,
-          isLatest:      true,
-        },
+      const ms = await prisma.$transaction(async (tx) => {
+        const { _max } = await tx.manuscript.aggregate({
+          where: { submissionId: input.submissionId }, _max: { version: true },
+        })
+        // Retire any previous "latest" version
+        await tx.manuscript.updateMany({
+          where: { submissionId: input.submissionId, isLatest: true },
+          data:  { isLatest: false },
+        })
+        return tx.manuscript.create({
+          data: {
+            submissionId:  input.submissionId,
+            format:        'DOCX',
+            minioPath:     `s3://pubflow-files/${key}`,
+            minioKey:      key,
+            fileSizeBytes: docxBuffer.length,
+            version:       (_max.version ?? 0) + 1,
+            isLatest:      true,
+          },
+        })
       })
 
       return { manuscriptId: ms.id }
@@ -917,6 +934,9 @@ export const submissionRouter = router({
       submissionId: z.string().uuid(),
       toStatus: SubmissionStatusSchema,
       note: z.string().optional(),
+      // The editor has seen the outstanding-artwork warning and chose to
+      // continue to typesetting anyway.
+      acknowledgeArtworkIssues: z.boolean().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma, queues } = ctx
@@ -926,6 +946,38 @@ export const submissionRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (!isValidTransition(sub.status, input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot transition from ${sub.status} to ${input.toStatus}` })
+
+      // Proofreading can't be skipped: APPROVED means a proofreader signed
+      // off. A generic "Approved" button on the editorial queue used to move
+      // a paper here with no proof review at all.
+      if (sub.status === 'PROOF_REVIEW' && input.toStatus === 'APPROVED' && !(await isProofApproved(prisma, input.submissionId))) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: 'A proofreader must approve the proof first. Open the Proof review page to assign one or check progress.',
+        })
+      }
+
+      // Artwork the QA flagged, or nobody has reviewed yet, is a warning
+      // rather than a hard block — a 72 dpi figure may be acceptable — but
+      // the editor must see it before typesetting starts, not discover it
+      // in the proof.
+      if (sub.status === 'ARTWORK_PROCESSING' && input.toStatus === 'TYPESETTING' && !input.acknowledgeArtworkIssues) {
+        const outstanding = await prisma.asset.findMany({
+          where: {
+            submissionId: input.submissionId,
+            assetType: { in: ARTWORK_QA_ASSET_TYPES },
+            status: { not: 'APPROVED' },
+          },
+          select: { filename: true, status: true },
+        })
+        if (outstanding.length) {
+          const list = outstanding.slice(0, 5).map(a => `${a.filename} (${STATUS_WORDS[a.status] ?? a.status})`).join(', ')
+          throw new TRPCError({
+            code: 'PRECONDITION_FAILED',
+            message: `${outstanding.length} artwork file${outstanding.length === 1 ? '' : 's'} not approved: ${list}${outstanding.length > 5 ? ', …' : ''}.`,
+          })
+        }
+      }
 
       // Copy editing has its own dedicated endpoints (copyEdit.assign/approve)
       // that create/complete the actual task alongside the status move — this
@@ -952,21 +1004,7 @@ export const submissionRouter = router({
 
       // Preflight gate: a PDF_PRINT output must have passed (or warned — not
       // failed) preflight before the submission can move into PROOF_REVIEW.
-      // No PDF_PRINT output at all is not itself a block (some publications
-      // only ever produce PDF_WEB/EPUB), but a produced-and-failing one is.
-      if (input.toStatus === 'PROOF_REVIEW') {
-        const printOutput = await prisma.output.findFirst({
-          where: { submissionId: input.submissionId, format: 'PDF_PRINT', status: 'COMPLETED' },
-          orderBy: { createdAt: 'desc' },
-        })
-        if (printOutput) {
-          const report = printOutput.preflightReport as { status?: string } | null
-          if (!report || report.status === 'pending')
-            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Preflight check has not completed yet for the print PDF — try again shortly.' })
-          if (report.status === 'fail' || report.status === 'error')
-            throw new TRPCError({ code: 'BAD_REQUEST', message: 'Preflight check failed for the print PDF — fix the reported issues and re-run typesetting before moving to proof review.' })
-        }
-      }
+      if (input.toStatus === 'PROOF_REVIEW') await assertPrintPreflightPassed(prisma, input.submissionId)
 
       const updated = await prisma.submission.update({
         where: { id: input.submissionId },

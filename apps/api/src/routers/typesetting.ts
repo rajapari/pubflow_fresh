@@ -10,6 +10,12 @@ const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 
 // the role actually named after the stage use its own dedicated queue.
 const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN']
 
+// Typesetting never produces DOCX (see triggerJob's outputFormat enum).
+// DOCX outputs are leftovers from the retired upload "normalisation" job,
+// which created one per manuscript upload — mostly FAILED — and they buried
+// the real typeset outputs on this page.
+const TYPESET_OUTPUTS = { format: { not: 'DOCX' as const } }
+
 // What the LaTeX worker receives for each stored manuscript type. The
 // stored ManuscriptFormat alone isn't enough: 'DOCX' also covers legacy
 // .doc uploads (application/msword) and 'ZIP' also covers .7z and .rar,
@@ -56,10 +62,10 @@ export const typeSettingRouter = router({
           include: {
             author:      { select: { id: true, firstName: true, lastName: true } },
             publication: { select: { id: true, title: true } },
-            outputs:     { orderBy: { createdAt: 'desc' }, take: 3 },
+            outputs:     { where: TYPESET_OUTPUTS, orderBy: { createdAt: 'desc' }, take: 3 },
             // The row's "N outputs" label used outputs.length, which the
             // take: 3 above caps — a submission with 9 outputs said "3".
-            _count:      { select: { outputs: true } },
+            _count:      { select: { outputs: { where: TYPESET_OUTPUTS } } },
             manuscripts: { where: { isLatest: true } },
           },
           orderBy: { updatedAt: 'desc' },
@@ -82,7 +88,7 @@ export const typeSettingRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
 
       return prisma.output.findMany({
-        where:   { submissionId: input.submissionId },
+        where:   { submissionId: input.submissionId, ...TYPESET_OUTPUTS },
         orderBy: { createdAt: 'desc' },
       })
     }),

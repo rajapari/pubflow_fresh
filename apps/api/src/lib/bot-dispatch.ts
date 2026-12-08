@@ -7,7 +7,7 @@
 // block the editorial transition itself.
 import type { Queue } from 'bullmq'
 import type { QueueName, SubmissionStatus } from '@pubflow/types'
-import { QUEUES } from '@pubflow/types'
+import { QUEUES, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES } from '@pubflow/types'
 import type { PrismaClient } from '@pubflow/db'
 
 type Queues = Record<QueueName, Queue>
@@ -116,10 +116,13 @@ export async function dispatchStageBots(
       // thumbnails) over every visual asset so the artwork editor starts from
       // a validation report instead of opening each file blind.
       case 'ARTWORK_PROCESSING': {
+        // Raster images only: the image service can't open vector artwork
+        // or PDFs, which used to come back REJECTED from this pass.
         const images = await prisma.asset.findMany({
           where: {
             submissionId,
-            assetType: { in: ['FIGURE', 'GRAPHICAL_ABSTRACT', 'COVER'] },
+            assetType: { in: ARTWORK_QA_ASSET_TYPES },
+            mimeType: { in: RASTER_MIME_TYPES },
           },
           select: { id: true, minioKey: true },
         })

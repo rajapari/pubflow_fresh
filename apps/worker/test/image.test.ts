@@ -48,7 +48,9 @@ describe('imageProcessor (DB + live image service)', () => {
     expect(reloaded.dpi).toBeNull()
     expect(reloaded.minioKeyProcessed).toBeTruthy()
     expect(reloaded.processedAt).toBeTruthy()
-    expect((reloaded.metadata as { validation?: { issues?: string[] } }).validation?.issues?.length).toBeGreaterThan(0)
+    const issues = (reloaded.metadata as { validation?: { issues?: string[] } }).validation?.issues ?? []
+    // Readable reasons for the Artwork Review page, not raw service output.
+    expect(issues).toContain('Resolution unknown — the file has no DPI information. Print needs at least 300 dpi.')
   })
 
   it('metadata-only tasks (no VALIDATE_*) approve regardless of actual DPI', async () => {
@@ -86,5 +88,6 @@ describe('imageProcessor (DB + live image service)', () => {
 
     const reloaded = await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })
     expect(reloaded.status).toBe('REJECTED')
+    expect(JSON.stringify(reloaded.metadata)).toContain('The image could not be read — the file may be damaged or incomplete.')
   })
 })

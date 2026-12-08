@@ -2,6 +2,20 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { MinioStorage } from '../plugins/minio.js'
+import {
+  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES, type AssetType,
+} from '@pubflow/types'
+import { checkAsset, minioReader } from '../lib/file-inspect.js'
+import type { Prisma } from '@pubflow/db'
+
+function assertAcceptedType(assetType: AssetType, mimeType: string, filename: string) {
+  const accepted = acceptedAssetMimeTypes(assetType)
+  if (!accepted[mimeType]) {
+    const kind = assetType === 'SUPPLEMENTARY' ? 'supplementary file' : 'artwork'
+    const list = [...new Set(Object.values(accepted))].join(', ')
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `"${filename}" isn't an accepted ${kind} format. Accepted: ${list}.` })
+  }
+}
 
 const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF']
 
@@ -77,6 +91,7 @@ export const assetRouter = router({
       if (!UPLOAD_STATUSES.includes(submission.status)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Asset upload not allowed while submission is ${submission.status}` })
       }
+      assertAcceptedType(input.assetType, input.mimeType, input.filename)
 
       // Assets live under the same publisher/journal tree as the manuscript:
       // {tenant}/{publisher}/{journal}/{submission}/assets/{file}
@@ -101,7 +116,7 @@ export const assetRouter = router({
         minioKey: z.string(),
         filename: z.string().min(1),
         mimeType: z.string(),
-        fileSizeBytes: z.number().min(1),
+        fileSizeBytes: z.number().min(0),
         assetType: z.enum(['FIGURE', 'TABLE', 'SUPPLEMENTARY', 'GRAPHICAL_ABSTRACT', 'COVER']),
         figureLabel: z.string().optional(),
         altText: z.string().optional(),
@@ -126,11 +141,38 @@ export const assetRouter = router({
       if (!input.minioKey.startsWith(expectedPrefix)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid storage key for this tenant' })
       }
+      assertAcceptedType(input.assetType, input.mimeType, input.filename)
+      let size: number
       try {
-        const stat = await ctx.minio.client.statObject(ctx.minio.bucket, input.minioKey)
-        if (!stat) throw new Error('not found')
+        size = (await ctx.minio.client.statObject(ctx.minio.bucket, input.minioKey)).size
       } catch {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File upload verification failed' })
+      }
+
+      // Check the bytes, not just the name: an empty JPEG used to fail the
+      // input schema (fileSizeBytes min 1) with an unreadable validation
+      // dump, and a text file renamed .png was stored as a "figure".
+      const verdict = await checkAsset(minioReader(ctx.minio.client, ctx.minio.bucket, input.minioKey, size), input.mimeType)
+      if (!verdict.ok) {
+        await ctx.minio.client.removeObject(ctx.minio.bucket, input.minioKey).catch(() => {})
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `"${input.filename}": ${verdict.message}` })
+      }
+
+      const runQa = ARTWORK_QA_ASSET_TYPES.includes(input.assetType) && RASTER_MIME_TYPES.includes(input.mimeType)
+
+      // assetId comes from the client, so the update branch below must never
+      // reach an asset that belongs to another submission (or tenant).
+      const existing = await ctx.prisma.asset.findUnique({ where: { id: input.assetId }, select: { submissionId: true } })
+      if (existing && existing.submissionId !== input.submissionId) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to replace this asset' })
+      }
+
+      // Files with no automated check (supplementary material, vector
+      // artwork) stay PENDING for the editor, with the reason recorded.
+      const qaNote = runQa ? {} : {
+        qa: ARTWORK_QA_ASSET_TYPES.includes(input.assetType)
+          ? 'Vector artwork — resolution checks don\'t apply. Review it manually.'
+          : 'Supplementary file — no artwork checks apply. Review it manually.',
       }
 
       // Update or create asset
@@ -144,34 +186,40 @@ export const assetRouter = router({
           assetType: input.assetType,
           minioKey: input.minioKey,
           mimeType: input.mimeType,
-          fileSizeBytes: input.fileSizeBytes,
+          fileSizeBytes: size,
           figureLabel: input.figureLabel,
           altText: input.altText,
           caption: input.caption,
           status: 'PENDING',
+          metadata: qaNote,
         },
         update: {
           minioKey: input.minioKey,
           filename: input.filename,
-          fileSizeBytes: input.fileSizeBytes,
+          mimeType: input.mimeType,
+          fileSizeBytes: size,
           figureLabel: input.figureLabel,
           altText: input.altText,
           caption: input.caption,
           uploadedAt: new Date(),
           status: 'PENDING',
+          metadata: qaNote,
         },
       })
 
-      // Queue image processing job
-      await ctx.queues.image.add('image-process', {
-        type: 'IMAGE',
-        assetId: input.assetId,
-        submissionId: input.submissionId,
-        inputMinioKey: input.minioKey,
-        tasks: ['VALIDATE_DPI', 'VALIDATE_COLORMODE', 'EXTRACT_METADATA', 'GENERATE_THUMBNAIL'],
-        targetDpi: 300,
-        targetColorMode: 'CMYK',
-      })
+      // Resolution (DPI) is what's checked, not colour mode — RGB is normal
+      // for figures, and a blanket CMYK requirement flagged nearly every
+      // web-ready figure. Same tasks as the artwork-stage QA in bot-dispatch.
+      if (runQa) {
+        await ctx.queues.image.add('image-process', {
+          type: 'IMAGE',
+          assetId: input.assetId,
+          submissionId: input.submissionId,
+          inputMinioKey: input.minioKey,
+          tasks: ['VALIDATE_DPI', 'EXTRACT_METADATA', 'GENERATE_THUMBNAIL'],
+          targetDpi: 300,
+        })
+      }
 
       return asset
     }),
@@ -257,10 +305,13 @@ export const assetRouter = router({
         where: { id: input.id },
         data: {
           status: 'NEEDS_REVISION',
+          // Merge, don't replace: the QA results stay visible beside the reason.
           metadata: {
+            ...((existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata))
+              ? existing.metadata as Record<string, unknown> : {}),
             rejectionReason: input.reason,
             rejectedAt: new Date().toISOString(),
-          },
+          } as Prisma.InputJsonValue,
         },
       })
     }),
@@ -269,6 +320,7 @@ export const assetRouter = router({
   listAll: protectedProcedure
     .input(z.object({
       status: z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'NEEDS_REVISION']).optional(),
+      statuses: z.array(z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'NEEDS_REVISION'])).optional(),
       assetType: z.enum(['FIGURE', 'TABLE', 'SUPPLEMENTARY', 'GRAPHICAL_ABSTRACT', 'COVER']).optional(),
       page: z.number().min(1).default(1),
       limit: z.number().min(1).max(100).default(20),
@@ -281,6 +333,7 @@ export const assetRouter = router({
         submission: { tenantId: ctx.user.tenantId },
       }
       if (input.status) where['status'] = input.status
+      else if (input.statuses?.length) where['status'] = { in: input.statuses }
       if (input.assetType) where['assetType'] = input.assetType
 
       const [assets, total] = await Promise.all([

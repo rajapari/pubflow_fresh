@@ -90,11 +90,16 @@ export async function pandocProcessor(job: Job) {
         })
       }
 
-      // Log workflow state change
+      // Record the conversion against the stage the paper is actually in —
+      // this used to hard-code TYPESETTING, so a draft's history showed
+      // "Typesetting – Pandoc conversion" before it had even been submitted.
+      const { status } = await prisma.submission.findUniqueOrThrow({
+        where: { id: d.submissionId }, select: { status: true },
+      })
       await prisma.workflowLog.create({
         data: {
           submissionId: d.submissionId,
-          toStatus: hasErrors ? 'ARTWORK_PROCESSING' : 'TYPESETTING',
+          toStatus: status,
           performedBy: 'SYSTEM',
           note: `Pandoc conversion (${d.inputFormat} → ${d.outputFormat})`,
           metadata: {

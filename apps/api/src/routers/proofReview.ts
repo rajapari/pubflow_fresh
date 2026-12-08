@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
+import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed } from '../lib/proof-gates.js'
+import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
 export const proofReviewRouter = router({
   // List all proof reviews for a submission
@@ -82,6 +84,8 @@ export const proofReviewRouter = router({
         submissionId: z.string().uuid(),
         reviewerId: z.string().uuid(),
         round: z.number().min(1).default(1),
+        // Which typeset PDF to proof. Defaults to the latest completed PDF.
+        outputId: z.string().uuid().optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -108,20 +112,39 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'User must be SECTION_EDITOR, EDITOR_IN_CHIEF, or PROOF_READER' })
       }
 
-      // There is nothing to proof without an actual typeset output —
-      // previously nothing ever linked one (outputId stayed null forever),
-      // so the proof reviewer could approve a proof with no PDF behind it
-      // at all. Link the latest completed one here; submit() below also
-      // refuses an APPROVED decision without it, in case this submission's
-      // only completed output is later superseded by a failed re-run.
-      const latestOutput = await ctx.prisma.output.findFirst({
-        where: { submissionId: input.submissionId, status: 'COMPLETED' },
+      // There is nothing to proof without an actual typeset PDF. This used to
+      // link the latest completed output of *any* format — the HTML/EPUB, or
+      // even a leftover upload-normalisation DOCX — with no way to choose.
+      const proofOutput = await ctx.prisma.output.findFirst({
+        where: {
+          submissionId: input.submissionId, status: 'COMPLETED', format: { in: [...PDF_OUTPUT_FORMATS] },
+          ...(input.outputId ? { id: input.outputId } : {}),
+        },
         orderBy: { generatedAt: 'desc' },
       })
-      if (!latestOutput) {
+      if (!proofOutput) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: 'Cannot assign a proof reviewer — no typeset output has completed yet for this submission.',
+          message: input.outputId
+            ? 'That output can\'t be proofed — choose a completed PDF for this submission.'
+            : 'Cannot assign a proof reviewer — no typeset PDF has completed yet for this submission.',
+        })
+      }
+
+      // Assigning a proofreader starts the proof-review stage (as assigning a
+      // copy editor starts copy editing), so the decision below always lands
+      // on a paper that is actually in PROOF_REVIEW.
+      if (submission.status === 'TYPESETTING') {
+        await assertPrintPreflightPassed(ctx.prisma, input.submissionId)
+        await ctx.prisma.submission.update({
+          where: { id: input.submissionId },
+          data: {
+            status: 'PROOF_REVIEW',
+            workflowLogs: { create: {
+              fromStatus: 'TYPESETTING', toStatus: 'PROOF_REVIEW', performedBy: ctx.user.id,
+              note: 'Proof review started',
+            } },
+          },
         })
       }
 
@@ -147,7 +170,7 @@ export const proofReviewRouter = router({
             reviewerId: input.reviewerId,
             round: input.round,
             status: 'OPEN',
-            outputId: latestOutput.id,
+            outputId: proofOutput.id,
           },
           include: {
             reviewer: { select: { id: true, email: true, firstName: true, lastName: true } },
@@ -192,11 +215,11 @@ export const proofReviewRouter = router({
 
       // Only the assigned reviewer can submit
       if (review.reviewerId !== ctx.user.id) {
-        throw new Error('Only the assigned reviewer can submit this proof review')
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the assigned reviewer can submit this proof review' })
       }
 
-      if (review.status === 'SUBMITTED') {
-        throw new Error('This proof review has already been submitted')
+      if ((PROOF_DECIDED_STATUSES as readonly string[]).includes(review.status)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This proof review has already been submitted' })
       }
 
       // Defense in depth alongside assign()'s own check: an APPROVED
@@ -208,58 +231,65 @@ export const proofReviewRouter = router({
         })
       }
 
-      const updatedReview = await ctx.prisma.proofReview.update({
-        where: { id: input.id },
-        data: {
-          status: 'SUBMITTED',
-          comments: input.comments,
-          submittedAt: new Date(),
-        },
-        include: {
-          submission: true,
-          reviewer: { select: { id: true, email: true, firstName: true, lastName: true } },
-        },
-      })
-
-      // Log the submission
-      await ctx.prisma.workflowLog.create({
-        data: {
-          submissionId: review.submissionId,
-          toStatus: updatedReview.submission.status,
-          performedBy: ctx.user.id,
-          note: `Proof review submitted: ${input.status}`,
-          metadata: {
-            reviewId: input.id,
-            decision: input.status,
-            hasComments: !!input.comments,
+      // The review's status *is* the decision. It used to be overwritten with
+      // SUBMITTED, so the round check below could never see a rejection —
+      // and "Needs revision" or "Reject" both moved the paper to APPROVED.
+      // Serializable: two proofreaders submitting at once must not both read
+      // the other as undecided and leave the paper stuck in PROOF_REVIEW.
+      const { updatedReview, transition } = await ctx.prisma.$transaction(async (tx) => {
+        const updatedReview = await tx.proofReview.update({
+          where: { id: input.id },
+          data: { status: input.status, comments: input.comments, submittedAt: new Date() },
+          include: {
+            submission: true,
+            reviewer: { select: { id: true, email: true, firstName: true, lastName: true } },
           },
-        },
-      })
-
-      // If all proof reviews are submitted, transition to next status
-      const allReviews = await ctx.prisma.proofReview.findMany({
-        where: { submissionId: review.submissionId, round: review.round },
-      })
-
-      const allSubmitted = allReviews.every(r => r.status === 'SUBMITTED' || r.id === input.id)
-      if (allSubmitted) {
-        const hasRejections = allReviews.some(
-          r => r.id === input.id ? input.status === 'REJECTED' : r.status === 'REJECTED'
-        )
-        const nextStatus = hasRejections ? 'REVISION_REQUIRED' : 'APPROVED'
-
-        const updatedSub = await ctx.prisma.submission.update({
-          where: { id: review.submissionId },
-          data: { status: nextStatus },
-          include: { author: true },
+        })
+        await tx.workflowLog.create({
+          data: {
+            submissionId: review.submissionId,
+            toStatus: updatedReview.submission.status,
+            performedBy: ctx.user.id,
+            note: `Proof review submitted: ${input.status}`,
+            metadata: { reviewId: input.id, decision: input.status, hasComments: !!input.comments },
+          },
         })
 
-        if (nextStatus === 'REVISION_REQUIRED') {
+        const round = await tx.proofReview.findMany({
+          where: { submissionId: review.submissionId, round: review.round }, select: { status: true },
+        })
+        const decided = round.every(r => (PROOF_DECIDED_STATUSES as readonly string[]).includes(r.status))
+        if (!decided || updatedReview.submission.status !== 'PROOF_REVIEW') {
+          return { updatedReview, transition: null }
+        }
+        // Every reviewer approved → ready to publish. Any other decision →
+        // back to typesetting for corrections (the only other move allowed
+        // out of PROOF_REVIEW).
+        const toStatus = round.every(r => r.status === 'APPROVED') ? 'APPROVED' as const : 'TYPESETTING' as const
+        await tx.submission.update({
+          where: { id: review.submissionId },
+          data: {
+            status: toStatus,
+            workflowLogs: { create: {
+              fromStatus: 'PROOF_REVIEW', toStatus, performedBy: ctx.user.id,
+              note: toStatus === 'APPROVED' ? 'Proof approved' : 'Proof needs corrections — returned to typesetting',
+            } },
+          },
+        })
+        return { updatedReview, transition: toStatus }
+      }, { isolationLevel: 'Serializable' })
+
+      if (transition) {
+        await dispatchStageBots(ctx.prisma, ctx.queues, review.submissionId, transition)
+        if (transition === 'TYPESETTING') {
+          const author = await ctx.prisma.user.findUniqueOrThrow({
+            where: { id: updatedReview.submission.authorId }, select: { email: true },
+          })
           await ctx.queues[QUEUES.NOTIFICATION].add('proof-revision-requested', {
             type: 'NOTIFICATION',
-            to: [updatedSub.author.email],
+            to: [author.email],
             template: 'REVISION_REQUESTED',
-            data: { submissionId: review.submissionId, title: updatedSub.title },
+            data: { submissionId: review.submissionId, title: updatedReview.submission.title },
           })
         }
       }
@@ -457,7 +487,7 @@ export const proofReviewRouter = router({
       const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PROOF_READER'].includes(ctx.user.role)
       if (!isAuthor && !isReviewer && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
       if (review.submission.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
-      if (review.status === 'SUBMITTED')
+      if ((PROOF_DECIDED_STATUSES as readonly string[]).includes(review.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Proof already submitted — corrections are closed' })
       if ((input.kind === 'REPLACE' || input.kind === 'DELETE') && !input.targetText)
         throw new TRPCError({ code: 'BAD_REQUEST', message: `${input.kind} requires targetText` })
@@ -581,8 +611,10 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
 
+      // DOCX outputs are leftovers of the retired upload "normalisation" job
+      // — never a typeset output (see typesetting.ts TYPESET_OUTPUTS).
       return ctx.prisma.output.findMany({
-        where: { submissionId: input.submissionId, status: 'COMPLETED' },
+        where: { submissionId: input.submissionId, status: 'COMPLETED', format: { not: 'DOCX' } },
         orderBy: { generatedAt: 'desc' },
       })
     }),

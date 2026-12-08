@@ -101,7 +101,7 @@ describe('proofReview.assign requires a completed output; submit requires one to
 
   it('assign is rejected with no completed Output for the submission', async () => {
     await expect(editor.proofReview.assign({ submissionId: fx.submissionId, reviewerId: fx.proofReaderId, round: 2 }))
-      .rejects.toThrow(/no typeset output/i)
+      .rejects.toThrow(/no typeset PDF/i)
   })
 
   it('assign links the latest completed Output once one exists', async () => {
