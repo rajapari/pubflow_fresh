@@ -693,6 +693,8 @@ model CopyEdit {
   editorId     String
   status       CopyEditStatus @default(ASSIGNED)
   editedKey    String?
+  // The copy editor's own filename — editedKey is a generated storage name.
+  editedFilename String?
   comments     String?
   editorNotes  String?
   // Style-manual which the automated copyedit bot ran against.

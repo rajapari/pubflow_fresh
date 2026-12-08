@@ -225,7 +225,11 @@ export const copyEditRouter = router({
       const key = input.which === 'edited' ? ce.editedKey : ce.submission.manuscripts[0]?.minioKey
       if (!key) throw new TRPCError({ code: 'NOT_FOUND', message: 'File not available' })
 
-      const url = await minio.client.presignedGetObject(minio.bucket, key, 900)
+      // Download under the name the copy editor uploaded, not the storage name.
+      const name = input.which === 'edited' ? ce.editedFilename : null
+      const url = await minio.client.presignedGetObject(minio.bucket, key, 900, name
+        ? { 'response-content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }
+        : {})
       return { url }
     }),
 
@@ -233,21 +237,29 @@ export const copyEditRouter = router({
     .input(z.object({
       id:       z.string().uuid(),
       minioKey: z.string(),
+      filename: z.string().max(255).optional(),
       comments: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma } = ctx
-      const ce = await prisma.copyEdit.findUnique({ where: { id: input.id } })
+      const ce = await prisma.copyEdit.findUnique({
+        where: { id: input.id }, include: { submission: { select: { tenantId: true } } },
+      })
       if (!ce) throw new TRPCError({ code: 'NOT_FOUND' })
       if (ce.editorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
       if (!['IN_PROGRESS', 'REVISION_REQUESTED'].includes(ce.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot submit from current status' })
+      // The key comes from the client — it must be one getUploadUrl could
+      // have issued for this submission, not any object in the bucket.
+      if (!input.minioKey.startsWith(`${ce.submission.tenantId}/${ce.submissionId}/`))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid upload — please upload the file again.' })
 
       return prisma.copyEdit.update({
         where: { id: input.id },
         data: {
           status:      'SUBMITTED',
           editedKey:   input.minioKey,
+          editedFilename: input.filename?.split(/[\\/]/).pop() || null,
           comments:    input.comments,
           submittedAt: new Date(),
         },

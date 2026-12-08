@@ -39,6 +39,16 @@ export const DECISION_LABELS: Record<string, string> = {
   REJECT:'Reject', DESK_REJECT:'Desk reject',
 }
 
+/** Typesetting engines as their own names are written. */
+export const ENGINE_LABELS: Record<string, string> = {
+  LATEX: 'LaTeX', PANDOC: 'Pandoc', SCRIBUS: 'Scribus',
+}
+
+export function engineLabel(code: string | null | undefined): string {
+  if (!code) return ''
+  return ENGINE_LABELS[code] ?? labelFor(code)
+}
+
 /** Human label for any status/decision code. Unknown codes are turned into
  *  words ("SOME_CODE" → "Some code") rather than shown raw. */
 export function labelFor(code: string | null | undefined): string {

@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
-import { formatDate } from '@/lib/utils'
+import { formatDate, engineLabel } from '@/lib/utils'
 
 const STATUS_TABS = [
   { key: undefined,      label: 'All Production' },
@@ -234,7 +234,7 @@ export default function TypesettingPage() {
                               <span className="text-sm font-medium text-gray-700">
                                 {FORMAT_LABEL[out.format] ?? out.format}
                               </span>
-                              <span className="text-xs text-gray-400">via {out.engine}</span>
+                              <span className="text-xs text-gray-400">via {engineLabel(out.engine)}</span>
                             </div>
                             <div className="flex items-center gap-3">
                               {out.generatedAt && (

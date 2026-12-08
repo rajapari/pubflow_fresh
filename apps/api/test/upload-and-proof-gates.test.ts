@@ -140,7 +140,8 @@ describe('artwork warning before typesetting', () => {
         fileSizeBytes: 100, status: 'NEEDS_REVISION',
       },
     })
-    // Supplementary data isn't artwork and must not trigger the warning.
+    // Supplementary files have no automatic QA; they count until an editor
+    // approves them.
     await prisma.asset.create({
       data: {
         submissionId: fx.submissionId, uploadedById: fx.authorId, filename: 'data.csv',
@@ -151,13 +152,45 @@ describe('artwork warning before typesetting', () => {
   })
   afterAll(async () => { await fx.cleanup() })
 
-  it('lists unapproved artwork and requires acknowledgement', async () => {
-    await expect(editor.submission.advanceStatus({ submissionId: fx.submissionId, toStatus: 'TYPESETTING' }))
-      .rejects.toThrow(/1 artwork file not approved: fig1-72dpi\.jpg/)
+  it('lists unapproved files, supplementary included, and requires acknowledgement', async () => {
+    const err = await editor.submission.advanceStatus({ submissionId: fx.submissionId, toStatus: 'TYPESETTING' })
+      .then(() => null, (e: Error) => e)
+    expect(err?.message).toMatch(/^2 files not approved: /)
+    expect(err?.message).toContain('fig1-72dpi.jpg (needs revision)')
+    expect(err?.message).toContain('data.csv (not reviewed yet)')
     await editor.submission.advanceStatus({
       submissionId: fx.submissionId, toStatus: 'TYPESETTING', acknowledgeArtworkIssues: true,
     })
     const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })
     expect(sub.status).toBe('TYPESETTING')
+  })
+})
+
+describe('copy editor submission', () => {
+  let fx: ApiFixture
+  let copyEditor: ReturnType<typeof makeCaller>
+  let ceId: string
+
+  beforeAll(async () => {
+    fx = await createProofFixture('ce-file')
+    copyEditor = makeCaller({ id: fx.copyEditorId, tenantId: fx.tenantId, role: 'COPY_EDITOR' })
+    ceId = (await prisma.copyEdit.create({
+      data: { submissionId: fx.submissionId, editorId: fx.copyEditorId, status: 'IN_PROGRESS' },
+    })).id
+  })
+  afterAll(async () => { await fx.cleanup() })
+
+  it('refuses a storage key from outside this submission', async () => {
+    await expect(copyEditor.copyEdit.submitEdited({ id: ceId, minioKey: 'other-tenant/other-sub/x.docx', filename: 'x.docx' }))
+      .rejects.toThrow(/upload the file again/)
+  })
+
+  it('keeps the uploaded filename alongside the generated storage key', async () => {
+    const { minioKey } = await copyEditor.copyEdit.getUploadUrl({
+      id: ceId, filename: 'Smith-2026 edited.docx', mimeType: DOCX_MIME, size: 10,
+    })
+    const ce = await copyEditor.copyEdit.submitEdited({ id: ceId, minioKey, filename: 'Smith-2026 edited.docx' })
+    expect(ce.editedKey).toBe(minioKey)
+    expect(ce.editedFilename).toBe('Smith-2026 edited.docx')
   })
 })

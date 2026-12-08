@@ -11,7 +11,6 @@ import { canAccessManuscript } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
 import { isProofApproved, assertPrintPreflightPassed } from '../lib/proof-gates.js'
-import { ARTWORK_QA_ASSET_TYPES } from '@pubflow/types'
 
 const STATUS_WORDS: Record<string, string> = {
   PENDING: 'not reviewed yet', PROCESSING: 'still being checked',
@@ -957,15 +956,16 @@ export const submissionRouter = router({
         })
       }
 
-      // Artwork the QA flagged, or nobody has reviewed yet, is a warning
+      // Files the QA flagged, or nobody has reviewed yet, are a warning
       // rather than a hard block — a 72 dpi figure may be acceptable — but
-      // the editor must see it before typesetting starts, not discover it
-      // in the proof.
+      // the editor must see them before typesetting starts, not discover
+      // them in the proof. Every asset counts, supplementary files included:
+      // QA can't read those, so they wait for an editor's approval on the
+      // Artwork Review page.
       if (sub.status === 'ARTWORK_PROCESSING' && input.toStatus === 'TYPESETTING' && !input.acknowledgeArtworkIssues) {
         const outstanding = await prisma.asset.findMany({
           where: {
             submissionId: input.submissionId,
-            assetType: { in: ARTWORK_QA_ASSET_TYPES },
             status: { not: 'APPROVED' },
           },
           select: { filename: true, status: true },
@@ -974,7 +974,7 @@ export const submissionRouter = router({
           const list = outstanding.slice(0, 5).map(a => `${a.filename} (${STATUS_WORDS[a.status] ?? a.status})`).join(', ')
           throw new TRPCError({
             code: 'PRECONDITION_FAILED',
-            message: `${outstanding.length} artwork file${outstanding.length === 1 ? '' : 's'} not approved: ${list}${outstanding.length > 5 ? ', …' : ''}.`,
+            message: `${outstanding.length} file${outstanding.length === 1 ? '' : 's'} not approved: ${list}${outstanding.length > 5 ? ', …' : ''}.`,
           })
         }
       }

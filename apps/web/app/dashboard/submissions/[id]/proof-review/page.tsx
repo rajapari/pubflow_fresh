@@ -7,7 +7,7 @@ import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
-import { ROLE_LABELS, formatDate, labelFor } from '@/lib/utils'
+import { ROLE_LABELS, formatDate, labelFor, engineLabel } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
 import {
@@ -123,7 +123,7 @@ export default function ProofReviewPage() {
   ]
 
   const outputLabel = (o: any) =>
-    [FORMAT_LABEL[o.format] ?? o.format, o.engine ? `via ${labelFor(o.engine)}` : null, o.generatedAt ? formatDate(o.generatedAt) : null]
+    [FORMAT_LABEL[o.format] ?? o.format, o.engine ? `via ${engineLabel(o.engine)}` : null, o.generatedAt ? formatDate(o.generatedAt) : null]
       .filter(Boolean).join(' · ')
 
   return (

@@ -52,7 +52,7 @@ export default function CopyEditTaskPage() {
       const res = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream' } })
       if (!res.ok) throw new Error('Upload failed')
 
-      await submitM.mutateAsync({ id, minioKey, comments: comments || undefined })
+      await submitM.mutateAsync({ id, minioKey, filename: file.name, comments: comments || undefined })
       toast.success('Edited manuscript submitted')
       refetch()
     } catch (err: any) {
@@ -184,7 +184,7 @@ export default function CopyEditTaskPage() {
           <h2 className="text-sm font-semibold text-gray-800 mb-3">Your Submitted File</h2>
           <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
             <div className="text-sm">
-              <p className="font-medium text-gray-800">{ce.editedKey.split('/').pop()}</p>
+              <p className="font-medium text-gray-800">{ce.editedFilename ?? 'Edited manuscript'}</p>
               {ce.submittedAt && <p className="text-xs text-gray-500 mt-0.5">Submitted {formatDate(ce.submittedAt)}</p>}
             </div>
             <button
@@ -263,7 +263,7 @@ export default function CopyEditTaskPage() {
           {/* Download edited file */}
           {ce.editedKey && (
             <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-              <p className="text-sm font-medium text-gray-800">Edited manuscript</p>
+              <p className="text-sm font-medium text-gray-800">{ce.editedFilename ?? 'Edited manuscript'}</p>
               <button
                 onClick={() => handleDownload('edited')}
                 disabled={editedDownloadQ.isFetching}

@@ -103,7 +103,7 @@ export default function EditorialPage() {
       if (err?.data?.code === 'PRECONDITION_FAILED') {
         const go = await confirm({
           title: `Move to ${labelFor(toStatus)}?`,
-          message: `${err.message}\n\nReview it on the Artwork page first, or continue anyway.`,
+          message: `${err.message}\n\nReview the files on the Artwork Review page first, or continue anyway.`,
           confirmLabel: 'Continue anyway',
         })
         if (!go) return
