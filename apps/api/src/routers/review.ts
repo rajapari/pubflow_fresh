@@ -9,7 +9,7 @@ export const reviewRouter = router({
 
   list: protectedProcedure
     .input(z.object({
-      status: z.enum(['INVITED', 'ACCEPTED', 'DECLINED', 'IN_PROGRESS', 'SUBMITTED', 'OVERDUE']).optional(),
+      status: z.enum(['INVITED', 'ACCEPTED', 'DECLINED', 'IN_PROGRESS', 'SUBMITTED', 'OVERDUE', 'CANCELLED']).optional(),
       page: z.number().min(1).default(1),
       limit: z.number().min(1).max(100).default(20),
     }))

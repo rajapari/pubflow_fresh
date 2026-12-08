@@ -77,6 +77,14 @@ const TEMPLATES: Record<string, (d: Record<string,unknown>) => { subject: string
     subject: `Copy Editing Assignment: ${d['title']}`,
     html: `<h2>You have been assigned to copy edit a manuscript</h2><p><strong>${escapeHtml(d['title'])}</strong></p><p><a href="${APP}/dashboard/copyediting">View assignment →</a></p>`,
   }),
+  ARTWORK_READY: (d) => ({
+    subject: `Artwork ready for review: ${d['title']}`,
+    html: `<h2>A manuscript has entered artwork processing</h2><p><strong>${escapeHtml(d['title'])}</strong></p><p>Automatic image checks are running on its figures. Review the results and approve or flag each file.</p><p><a href="${APP}/dashboard/artwork">Open Artwork Review →</a></p>`,
+  }),
+  SUBMISSION_WITHDRAWN: (d) => ({
+    subject: `Submission withdrawn: ${d['title']}`,
+    html: `<h2>A submission has been withdrawn</h2><p><strong>${escapeHtml(d['title'])}</strong> was withdrawn${d['byAuthor'] === false ? ' by the editorial office' : ' by its author'}.</p>${d['reason'] ? `<p><strong>Reason:</strong> ${escapeHtml(d['reason'])}</p>` : ''}<p>Any outstanding review for it has been cancelled — no further action is needed.</p>`,
+  }),
   COMPLETENESS_REPORT: (d) => {
     const fails = Array.isArray(d['fails']) ? d['fails'] as string[] : []
     const warns = Array.isArray(d['warns']) ? d['warns'] as string[] : []
@@ -166,6 +174,8 @@ async function resolveRecipients(template: string, data: Record<string, unknown>
     }
 
     case 'COPY_EDIT_ASSIGNED':
+    case 'ARTWORK_READY':
+    case 'SUBMISSION_WITHDRAWN':
       // Caller always passes to:[email] explicitly
       return []
 

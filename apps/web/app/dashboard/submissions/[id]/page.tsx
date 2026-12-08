@@ -6,7 +6,7 @@ import { trpc } from '@/lib/trpc-client'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { WorkflowTimeline } from '@/components/ui/WorkflowTimeline'
 import { Button } from '@/components/ui/Form'
-import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -114,6 +114,8 @@ function BotReportSection({ title, report }: { title: string; report: any }) {
   )
 }
 
+const WITHDRAWABLE = ['DRAFT', 'SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISION_REQUIRED', 'REVISED']
+
 const RECOMMENDATION_LABELS: Record<string, { label: string; color: string }> = {
   ACCEPT: { label: 'Accept', color: 'green' },
   MINOR_REVISION: { label: 'Minor revision', color: 'blue' },
@@ -133,7 +135,9 @@ export default function SubmissionDetailPage() {
   const workflowQ = trpc.submission.getWorkflowHistory.useQuery({ id: submissionId }, { enabled: !!submissionId }) as any
 
   const submitMutation = trpc.submission.submit.useMutation()
+  const withdrawMutation = trpc.submission.withdraw.useMutation()
   const { confirm, ConfirmDialog } = useConfirm()
+  const { prompt, PromptDialog } = usePrompt()
   const [showUpload, setShowUpload] = useState(false)
 
   const handleSubmit = async () => {
@@ -153,6 +157,23 @@ export default function SubmissionDetailPage() {
     }
   }
 
+  const handleWithdraw = async () => {
+    const reason = await prompt({
+      title: 'Withdraw this submission?',
+      message: "It leaves the editorial workflow for good and any open peer reviews are cancelled. This can't be undone.",
+      label: 'Reason (optional — shared with the editors and reviewers)',
+      confirmLabel: 'Withdraw submission',
+    })
+    if (reason === null) return
+    try {
+      await withdrawMutation.mutateAsync({ id: submissionId, reason: reason.trim() || undefined })
+      toast.success('Submission withdrawn')
+      await Promise.all([submissionQ.refetch(), reviewsQ.refetch(), workflowQ.refetch()])
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to withdraw')
+    }
+  }
+
   const handleUploadComplete = async () => {
     await Promise.all([submissionQ.refetch(), versionsQ.refetch(), reviewsQ.refetch()])
     setShowUpload(false)
@@ -166,10 +187,14 @@ export default function SubmissionDetailPage() {
   const sub = submissionQ.data
   const isAuthor = !!user && sub.authorId === user.id
   const isDraft = sub.status === 'DRAFT'
+  // Same rule as submission.withdraw: before acceptance, by the author or an editor.
+  const canWithdraw = WITHDRAWABLE.includes(sub.status)
+    && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user?.role ?? ''))
 
   return (
     <div className="max-w-6xl mx-auto py-8 grid grid-cols-3 gap-6">
       {ConfirmDialog}
+      {PromptDialog}
       <div className="col-span-2 space-y-6">
         <div className="bg-white rounded-lg p-6 shadow">
           <div className="flex items-start justify-between">
@@ -187,6 +212,15 @@ export default function SubmissionDetailPage() {
             <div className="mt-4 flex gap-2">
               <Button onClick={() => router.push(`/dashboard/submissions/${sub.id}/edit`)}>Edit manuscript</Button>
               <Button variant="secondary" onClick={handleSubmit} loading={submitMutation.isPending}>Submit</Button>
+            </div>
+          )}
+
+          {canWithdraw && (
+            <div className="mt-4 border-t border-gray-100 pt-4">
+              <button type="button" onClick={handleWithdraw} disabled={withdrawMutation.isPending}
+                className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50">
+                {withdrawMutation.isPending ? 'Withdrawing…' : 'Withdraw submission'}
+              </button>
             </div>
           )}
 

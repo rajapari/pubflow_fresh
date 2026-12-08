@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const ReviewStatusSchema = z.enum([
-  'INVITED', 'ACCEPTED', 'DECLINED', 'IN_PROGRESS', 'SUBMITTED', 'OVERDUE',
+  'INVITED', 'ACCEPTED', 'DECLINED', 'IN_PROGRESS', 'SUBMITTED', 'OVERDUE', 'CANCELLED',
 ])
 export type ReviewStatus = z.infer<typeof ReviewStatusSchema>
 

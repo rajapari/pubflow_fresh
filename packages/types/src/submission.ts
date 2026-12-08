@@ -12,10 +12,13 @@ export const VALID_TRANSITIONS: Record<SubmissionStatus, SubmissionStatus[]> = {
   DRAFT:              ['SUBMITTED','WITHDRAWN'],
   // DRAFT: author may reopen a submission for revision until editorial review begins
   SUBMITTED:          ['DRAFT','DESK_REVIEW','REJECTED','WITHDRAWN'],
-  DESK_REVIEW:        ['PEER_REVIEW','REVISION_REQUIRED','REJECTED'],
-  PEER_REVIEW:        ['REVISION_REQUIRED','ACCEPTED','REJECTED'],
+  // An author may withdraw at any point before acceptance (submission.withdraw).
+  // After acceptance the paper is in production and withdrawal is a
+  // retraction-style editorial matter, not a workflow step.
+  DESK_REVIEW:        ['PEER_REVIEW','REVISION_REQUIRED','REJECTED','WITHDRAWN'],
+  PEER_REVIEW:        ['REVISION_REQUIRED','ACCEPTED','REJECTED','WITHDRAWN'],
   REVISION_REQUIRED:  ['REVISED','WITHDRAWN'],
-  REVISED:            ['PEER_REVIEW','ACCEPTED','REJECTED'],
+  REVISED:            ['PEER_REVIEW','ACCEPTED','REJECTED','WITHDRAWN'],
   ACCEPTED:           ['COPY_EDITING'],
   COPY_EDITING:       ['ARTWORK_PROCESSING'],
   ARTWORK_PROCESSING: ['TYPESETTING'],

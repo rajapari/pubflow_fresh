@@ -6,6 +6,7 @@ import { depositToCrossRef, type CrossRefArticle } from '../lib/crossref.js'
 import { depositToPubMed } from '../lib/pubmed.js'
 import { submitToLulu } from '../lib/printod.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
+import { publishValidationProblems } from '../lib/proof-gates.js'
 
 export const issueRouter = router({
   // ── Issue Assembler (Stage 12) ─────────────────────────
@@ -225,6 +226,17 @@ export const issueRouter = router({
       const publishable = issue.submissions.filter(s => s.status === 'APPROVED')
       if (!publishable.length)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'No APPROVED submissions to publish' })
+
+      // The JATS XML/EPUB validator's report used to be written and never
+      // read, so an article whose XML failed validation could still be
+      // published and deposited.
+      const problems = await publishValidationProblems(prisma, publishable)
+      if (problems.length) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: `Can't publish this issue yet: ${problems.slice(0, 5).join('; ')}${problems.length > 5 ? `; and ${problems.length - 5} more` : ''}.`,
+        })
+      }
 
       const now = new Date()
 

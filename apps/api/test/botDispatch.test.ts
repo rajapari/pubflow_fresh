@@ -196,3 +196,19 @@ describe('dispatchCopyEditStyleBot', () => {
     await prisma.manuscript.deleteMany({ where: { submissionId: fx.submissionId } })
   })
 })
+
+describe('artwork stage alert', () => {
+  it('emails artwork editors with the artwork template, not the copy-edit one', async () => {
+    const artEd = await prisma.user.create({
+      data: { tenantId: fx.tenantId, keycloakId: `kc-art-${randomUUID()}`, email: `art-${randomUUID().slice(0, 8)}@test.local`, role: 'ARTWORK_EDITOR' },
+    })
+    await dispatchStageBots(prisma, queues, fx.submissionId, 'ARTWORK_PROCESSING')
+    const jobs = await queues[QUEUES.NOTIFICATION].getJobs(['waiting', 'delayed', 'prioritized'], 0, 200)
+    const mine = jobs.filter(j => (j.data as { data?: { submissionId?: string } }).data?.submissionId === fx.submissionId)
+    const alert = mine.find(j => (j.data as { to: string[] }).to.includes(artEd.email))
+    expect((alert?.data as { template?: string })?.template).toBe('ARTWORK_READY')
+    for (const j of mine) await j.remove()
+    await drainLatestJob(QUEUES.IMAGE)
+    await drainLatestJob(QUEUES.MARKETING)
+  })
+})

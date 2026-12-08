@@ -2,7 +2,7 @@
 // the editor-side gates (no proofreading bypass, artwork warning).
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { prisma } from '../src/lib/prisma.js'
-import { makeCaller, getMinio, registerTestFileForCleanup } from './caller.js'
+import { makeCaller, getMinio, getQueues, registerTestFileForCleanup } from './caller.js'
 import { createProofFixture, type ApiFixture } from './fixtures.js'
 
 const teardownSharedConnections = registerTestFileForCleanup()
@@ -192,5 +192,96 @@ describe('copy editor submission', () => {
     const ce = await copyEditor.copyEdit.submitEdited({ id: ceId, minioKey, filename: 'Smith-2026 edited.docx' })
     expect(ce.editedKey).toBe(minioKey)
     expect(ce.editedFilename).toBe('Smith-2026 edited.docx')
+  })
+})
+
+describe('withdrawing a submission', () => {
+  let fx: ApiFixture
+  let author: ReturnType<typeof makeCaller>
+  let reviewId: string
+
+  beforeEach(async () => {
+    fx = await createProofFixture('withdraw')
+    author = makeCaller({ id: fx.authorId, tenantId: fx.tenantId, role: 'AUTHOR' })
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'PEER_REVIEW' } })
+    reviewId = (await prisma.review.create({
+      data: { submissionId: fx.submissionId, reviewerId: fx.proofReaderId, status: 'ACCEPTED' },
+    })).id
+  })
+  afterEach(async () => { await fx.cleanup() })
+
+  it('the author can withdraw during peer review; open reviews are cancelled and people told', async () => {
+    await author.submission.withdraw({ id: fx.submissionId, reason: 'Submitted elsewhere' })
+    const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId }, include: { workflowLogs: true } })
+    expect(sub.status).toBe('WITHDRAWN')
+    expect(sub.workflowLogs.some(l => l.toStatus === 'WITHDRAWN' && l.note?.includes('Submitted elsewhere'))).toBe(true)
+    expect((await prisma.review.findUniqueOrThrow({ where: { id: reviewId } })).status).toBe('CANCELLED')
+
+    const jobs = await getQueues().notification.getJobs(['waiting', 'delayed', 'prioritized'], 0, 200)
+    const job = jobs.find(j => j?.name === 'submission-withdrawn' && j.data.data.submissionId === fx.submissionId)
+    expect(job?.data.template).toBe('SUBMISSION_WITHDRAWN')
+    const reviewer = await prisma.user.findUniqueOrThrow({ where: { id: fx.proofReaderId } })
+    expect(job?.data.to).toContain(reviewer.email)
+  })
+
+  it('a cancelled review can no longer be submitted', async () => {
+    await author.submission.withdraw({ id: fx.submissionId })
+    const reviewer = makeCaller({ id: fx.proofReaderId, tenantId: fx.tenantId, role: 'PEER_REVIEWER' })
+    await expect(reviewer.review.submit({ reviewId, recommendation: 'ACCEPT', comments: 'Looks fine to me overall.' }))
+      .rejects.toThrow(/cannot be submitted/i)
+  })
+
+  it('is refused once the paper is accepted, and for anyone but the author or an editor', async () => {
+    const other = makeCaller({ id: fx.copyEditorId, tenantId: fx.tenantId, role: 'COPY_EDITOR' })
+    await expect(other.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/Only the author or an editor/)
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'ACCEPTED' } })
+    await expect(author.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/in production/)
+  })
+
+  it('the generic status change can no longer withdraw or publish', async () => {
+    const editor = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'SECTION_EDITOR' })
+    await expect(editor.submission.advanceStatus({ submissionId: fx.submissionId, toStatus: 'WITHDRAWN' }))
+      .rejects.toThrow(/Withdraw submission action/)
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'APPROVED' } })
+    await expect(editor.submission.advanceStatus({ submissionId: fx.submissionId, toStatus: 'PUBLISHED' }))
+      .rejects.toThrow(/publishing the issue/)
+  })
+})
+
+describe('XML/EPUB validation gates issue publishing', () => {
+  let fx: ApiFixture
+  let chief: ReturnType<typeof makeCaller>
+  let issueId: string
+  let outputId: string
+
+  beforeAll(async () => {
+    fx = await createProofFixture('publish-gate')
+    chief = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'EDITOR_IN_CHIEF' })
+    issueId = (await prisma.issue.create({ data: { publicationId: fx.publicationId, year: 2026, volume: 1, number: 1 } })).id
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'APPROVED', issueId } })
+    outputId = (await prisma.output.create({
+      data: {
+        submissionId: fx.submissionId, format: 'JATS_XML', engine: 'PANDOC', status: 'COMPLETED',
+        minioKey: `outputs/${fx.submissionId}/a.xml`, generatedAt: new Date(),
+        validationReport: { status: 'fail', checks: [] },
+      },
+    })).id
+  })
+  afterAll(async () => { await fx.cleanup() })
+
+  it('refuses while the newest JATS XML failed validation', async () => {
+    await expect(chief.issue.publish({ id: issueId })).rejects.toThrow(/JATS XML failed validation/)
+    expect((await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })).status).toBe('APPROVED')
+  })
+
+  it('refuses while validation is still pending', async () => {
+    await prisma.output.update({ where: { id: outputId }, data: { validationReport: { status: 'pending' } } })
+    await expect(chief.issue.publish({ id: issueId })).rejects.toThrow(/hasn't finished validation/)
+  })
+
+  it('publishes once validation passed', async () => {
+    await prisma.output.update({ where: { id: outputId }, data: { validationReport: { status: 'pass', checks: [] } } })
+    await chief.issue.publish({ id: issueId })
+    expect((await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })).status).toBe('PUBLISHED')
   })
 })

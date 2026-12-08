@@ -291,6 +291,71 @@ export const submissionRouter = router({
       return updated
     }),
 
+  // Withdraw a submission before acceptance — by its author, or by an editor
+  // on the author's behalf. The status existed but nothing could set it.
+  // Open peer reviews are cancelled (so reviewers stop being reminded and
+  // can't submit), and editors/reviewers are told.
+  withdraw: protectedProcedure
+    .input(z.object({ id: z.string().uuid(), reason: z.string().trim().max(2000).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const { user, prisma, queues } = ctx
+      const sub = await prisma.submission.findFirst({
+        where: { id: input.id, tenantId: user.tenantId },
+        include: { author: { select: { email: true } } },
+      })
+      if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      const byAuthor = sub.authorId === user.id
+      if (!byAuthor && !['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user.role))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the author or an editor can withdraw this submission' })
+      if (!isValidTransition(sub.status, 'WITHDRAWN')) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: ['PUBLISHED', 'REJECTED', 'WITHDRAWN'].includes(sub.status)
+            ? `This submission is already ${sub.status.toLowerCase()} and can't be withdrawn.`
+            : 'This paper has been accepted and is in production, so it can no longer be withdrawn here. Contact the editorial office.',
+        })
+      }
+
+      const openReviews = await prisma.review.findMany({
+        where: { submissionId: sub.id, status: { in: ['INVITED', 'ACCEPTED', 'IN_PROGRESS', 'OVERDUE'] } },
+        select: { id: true, reviewer: { select: { email: true } } },
+      })
+      const note = `Withdrawn by ${byAuthor ? 'the author' : 'the editorial office'}${input.reason ? `: ${input.reason}` : ''}`
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.review.updateMany({
+          where: { id: { in: openReviews.map(r => r.id) } },
+          data:  { status: 'CANCELLED' },
+        })
+        return tx.submission.update({
+          where: { id: sub.id },
+          data: {
+            status: 'WITHDRAWN',
+            workflowLogs: { create: { fromStatus: sub.status, toStatus: 'WITHDRAWN', performedBy: user.id, note } },
+          },
+        })
+      })
+
+      await dispatchStageBots(prisma, queues, sub.id, 'WITHDRAWN')
+
+      // A draft was never seen by anyone else, so nobody needs telling.
+      if (sub.status !== 'DRAFT') {
+        const editors = await prisma.user.findMany({
+          where: { tenantId: sub.tenantId, role: { in: ['EDITOR_IN_CHIEF', 'SECTION_EDITOR'] }, status: 'ACTIVE' },
+          select: { email: true },
+        })
+        const to = new Set([...editors.map(e => e.email), ...openReviews.map(r => r.reviewer.email)])
+        if (!byAuthor) to.add(sub.author.email)
+        to.delete(user.email)
+        if (to.size) {
+          await queues[QUEUES.NOTIFICATION].add('submission-withdrawn', {
+            type: 'NOTIFICATION', to: [...to], template: 'SUBMISSION_WITHDRAWN',
+            data: { submissionId: sub.id, title: sub.title, reason: input.reason || null, byAuthor },
+          })
+        }
+      }
+      return updated
+    }),
+
   // Author reopens a SUBMITTED manuscript to rewrite it before editorial review
   // begins. The submitted file is preserved as a version; edits go to a fresh
   // copy, and the author resubmits via the normal submit flow when done.
@@ -945,6 +1010,14 @@ export const submissionRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (!isValidTransition(sub.status, input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot transition from ${sub.status} to ${input.toStatus}` })
+
+      // Both have dedicated paths with their own checks and side effects:
+      // publishing goes through an issue (DOIs, deposits, XML validation
+      // gate), withdrawing cancels open reviews and tells everyone involved.
+      if (input.toStatus === 'PUBLISHED')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Publish articles by adding them to an issue and publishing the issue.' })
+      if (input.toStatus === 'WITHDRAWN')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Use the Withdraw submission action instead.' })
 
       // Proofreading can't be skipped: APPROVED means a proofreader signed
       // off. A generic "Approved" button on the editorial queue used to move

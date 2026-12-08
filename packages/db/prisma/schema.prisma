@@ -111,6 +111,7 @@ enum ReviewStatus {
   IN_PROGRESS
   SUBMITTED
   OVERDUE
+  CANCELLED
 }
 
 enum ReviewRecommendation {

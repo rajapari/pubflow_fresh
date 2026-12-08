@@ -18,7 +18,7 @@ async function notifyRole(
   queues: Queues,
   submissionId: string,
   roles: string[],
-  template: 'COPY_EDIT_ASSIGNED' | 'PROOF_READY',
+  template: 'COPY_EDIT_ASSIGNED' | 'PROOF_READY' | 'ARTWORK_READY',
 ): Promise<void> {
   const sub = await prisma.submission.findUnique({
     where: { id: submissionId },
@@ -136,7 +136,9 @@ export async function dispatchStageBots(
             targetDpi: 300,
           })
         }
-        await notifyRole(prisma, queues, submissionId, ['ARTWORK_EDITOR'], 'COPY_EDIT_ASSIGNED')
+        // Its own template — this used to reuse the copy-edit one, telling
+        // artwork editors they'd been assigned to copy edit.
+        await notifyRole(prisma, queues, submissionId, ['ARTWORK_EDITOR'], 'ARTWORK_READY')
 
         // Phase D: draft accessibility alt-text for assets the author left
         // blank (vision AI; skips cleanly without a key).
