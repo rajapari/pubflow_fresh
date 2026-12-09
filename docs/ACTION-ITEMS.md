@@ -19,9 +19,9 @@ Status key: ✅ done · 🟡 partly done · ⏳ open · ⏸ on hold by decision 
 | 4.4 | Stripe live | Keys needed | ⏳ `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are still placeholders, so APC invoicing has never reached the real Stripe API. |
 | 4.5 | Production SMTP | Replace Mailpit | ⏳ `SMTP_HOST` is still localhost, so no real email is delivered. |
 | 5 | Go-live deployment | Not started | 🟡 Pre-go-live audit done (2026-11-07): Docker boot, Keycloak self-heal, migrations hook, health checks. Still open: `infra/helm/values.yaml` has `CHANGEME` hosts, no cluster exists, and the Helm first-install hook fix hasn't been tested on a real cluster. |
-| 6.1 | Style profiles per journal | Not started | ⏳ The dev DB has **0** style profiles, so the copyedit bot only uses its built-in defaults. |
-| 6.2 | IDML templates | Not started | 🟡 4 layout templates exist. Per-journal porting and a default template for each journal are still to do. |
-| 6.3 | Reviewer affiliations | Not started | ⏳ 3 reviewer accounts, **none** with an affiliation, so the conflict-of-interest filter in reviewer matching has nothing to compare. |
+| 6.1 | Style profiles per journal | Screens built | 🟡 **Screens built 2026-12-09:** journal page › Production Setup lets editors create profiles (style manual, reference style, house rules), per journal or for all journals, and pick the default. **You** still need to set one up for each journal; until then the copyedit bot uses built-in in-house style. |
+| 6.2 | IDML templates | Screens built | 🟡 **Upload screen built 2026-12-09** (same tab): upload IDML or a LaTeX `.cls`, watch the conversion, choose the default per engine. The 4 templates in the dev DB are test leftovers, not real layouts. **You** still need the publishers' IDML/`.cls` files for each journal. Fixed along the way: making a Scribus template the default no longer clears the LaTeX default, and a `.tex` document uploaded as a template now fails with advice instead of breaking typesetting. |
+| 6.3 | Reviewer affiliations | Screens built | 🟡 **Built 2026-12-09:** affiliation on the invite form and editable in Settings › Team Members. The Assign Reviewer dialog now shows ranked suggestions, and assignment enforces conflicts: author, co-author or a duplicate open invitation is refused; a shared institution with the author **or a co-author** is a warning the editor confirms. **You** still need to fill in the 3 reviewers' affiliations. |
 | 6.4 | Review AI drafts before use | Working practice | Unchanged. This is a standing rule, not a task. |
 | 7.1 | APC model | Done | ✅ Built. Still needs a live Stripe test (4.4). |
 | 7.2 | Compliance bots | Done | ✅ |
@@ -111,7 +111,7 @@ Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `
 
 1. ~~**Workflow fixes:** XML/EPUB publish gate, withdraw flow, artwork-editor email template~~ — done 2026-12-08.
 2. ~~**Anonymizer**~~ — done 2026-12-09.
-3. **Editorial setup in the app:** style profiles, reviewer affiliations, default templates (items 6.1–6.3).
+3. ~~**Editorial setup in the app:** style profiles, reviewer affiliations, default templates (items 6.1–6.3)~~ — screens done 2026-12-09; entering each journal's real data is yours.
 4. **Staging environment** (item 8), which also lets you verify Copyleaks (item 2) and Stripe test mode (4.4).
 5. **Go-live credentials and deployment** (items 4 and 5).
 6. Remaining scope bots, in the order your first journals need them. Post-publication (errata/retractions) and accessibility are usually needed soonest after launch.
