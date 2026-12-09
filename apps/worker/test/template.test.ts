@@ -163,6 +163,16 @@ describe('templateProcessor (DB + live IDML service)', () => {
     await expect(run(tpl.id, key, 'latex', 'SCRIBUS')).rejects.toThrow(/LATEX engine/)
   })
 
+  it('a LaTeX document that is not a class file fails with advice (it would break typesetting)', async () => {
+    const tex = '\\documentclass{article}\n\\begin{document}Hi\\end{document}'
+    const key = await uploadFixture(`test-fixtures/${randomUUID()}/paper.tex`, tex, 'application/x-tex')
+    const tpl = await makeTemplate('LATEX', 'LATEX', key)
+    await expect(run(tpl.id, key, 'latex', 'LATEX')).rejects.toThrow(/not a document class.*\.cls/)
+    const reloaded = await prisma.layoutTemplate.findUniqueOrThrow({ where: { id: tpl.id } })
+    expect(reloaded.status).toBe('FAILED')
+    expect(reloaded.generatedMinioKey).toBeNull()
+  })
+
   it('LaTeX source is stored as-is with sniffed spec (READY)', async () => {
     const tex = '\\ProvidesClass{acmjournal}\n\\RequirePackage[paperwidth=8.5in, paperheight=11in, top=1in, bottom=1in, left=1in, right=1in]{geometry}'
     const key = await uploadFixture(`test-fixtures/${randomUUID()}/acm.cls`, tex, 'application/x-tex')

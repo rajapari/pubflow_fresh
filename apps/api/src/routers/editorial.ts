@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, editorProcedure } from '../trpc/procedures.js'
 import { aiEnabled, aiText } from '../lib/ai.js'
+import { checkConflicts } from '../lib/reviewer-coi.js'
 
 interface Candidate {
   id: string
@@ -32,12 +33,6 @@ export const editorialRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      const coEmails = new Set(
-        (Array.isArray(sub.coAuthors) ? sub.coAuthors as Array<{ email?: string }> : [])
-          .map((c) => c.email?.toLowerCase())
-          .filter((e): e is string => !!e),
-      )
-      const authorAffiliation = sub.author.affiliation?.trim().toLowerCase() || null
 
       const reviewers = await prisma.user.findMany({
         where: { tenantId: user.tenantId, role: 'PEER_REVIEWER', status: 'ACTIVE' },
@@ -54,21 +49,15 @@ export const editorialRouter = router({
 
       const kw = new Set(sub.keywords.map((k) => k.toLowerCase()))
       const candidates: Candidate[] = []
-      const excluded: Array<{ email: string; reason: string }> = []
+      const excluded: Array<{ id: string; email: string; reason: string; hard: boolean }> = []
 
       for (const r of reviewers) {
-        // Hard conflict-of-interest exclusions — never AI-overridable.
-        if (r.id === sub.author.id || r.email.toLowerCase() === sub.author.email.toLowerCase()) {
-          excluded.push({ email: r.email, reason: 'is the submitting author' }); continue
-        }
-        if (coEmails.has(r.email.toLowerCase())) {
-          excluded.push({ email: r.email, reason: 'is a co-author' }); continue
-        }
-        if (authorAffiliation && r.affiliation?.trim().toLowerCase() === authorAffiliation) {
-          excluded.push({ email: r.email, reason: `same affiliation as author (${r.affiliation})` }); continue
-        }
-        if (r.assignedReviews.some((rev) => rev.submission.id === sub.id)) {
-          excluded.push({ email: r.email, reason: 'already assigned to this submission' }); continue
+        // Conflict-of-interest exclusions (lib/reviewer-coi) — never
+        // AI-overridable. Shared-institution ones are only a warning at
+        // assignment time, but they're never *recommended*.
+        const coi = checkConflicts(sub, r)
+        if (coi.hard || coi.affiliation) {
+          excluded.push({ id: r.id, email: r.email, reason: (coi.hard ?? coi.affiliation)!, hard: !!coi.hard }); continue
         }
 
         // Deterministic topical score: keyword overlap with previously

@@ -78,6 +78,15 @@ export default function EditorialPage() {
   const submissions = submissionsQ.data?.submissions ?? []
 
   const reviewersQ = trpc.user.list.useQuery({ role: 'PEER_REVIEWER' }, { enabled: !!assignModal })
+  // Ranked suggestions + conflict-of-interest exclusions for the open
+  // submission. Advisory: the full list stays available below.
+  const suggestQ = trpc.editorial.suggestReviewers.useQuery(
+    { submissionId: assignModal?.submissionId ?? '', limit: 5 },
+    { enabled: !!assignModal, staleTime: 60_000 },
+  )
+  const conflictById = new Map(
+    (suggestQ.data?.excluded ?? []).map(e => [e.id, e] as const),
+  )
   const copyEditorsQ = trpc.user.list.useQuery({ role: 'COPY_EDITOR' }, { enabled: !!copyEditModal })
 
   const advanceMutation       = trpc.submission.advanceStatus.useMutation()
@@ -122,18 +131,37 @@ export default function EditorialPage() {
 
   async function handleAssign() {
     if (!assignModal || !reviewerId) return
-    try {
-      await assignMutation.mutateAsync({
-        submissionId: assignModal.submissionId,
-        reviewerId,
-        dueAt: dueDate ? new Date(dueDate) : undefined,
-      })
+    const send = (acknowledgeConflict?: boolean) => assignMutation.mutateAsync({
+      submissionId: assignModal.submissionId,
+      reviewerId,
+      dueAt: dueDate ? new Date(dueDate) : undefined,
+      acknowledgeConflict,
+    })
+    const done = () => {
       toast.success('Reviewer assigned successfully')
       setAssignModal(null)
       setReviewerId('')
       setDueDate('')
       submissionsQ.refetch()
+      suggestQ.refetch()
+    }
+    try {
+      await send()
+      done()
     } catch (err: any) {
+      // Shared institution is a warning, not a block: let the editor decide.
+      if (err?.data?.code === 'PRECONDITION_FAILED') {
+        const go = await confirm({
+          title: 'Possible conflict of interest',
+          message: `${err.message}
+
+Assign this reviewer anyway?`,
+          confirmLabel: 'Assign anyway',
+        })
+        if (!go) return
+        try { await send(true); done() } catch (e: any) { toast.error(e.message ?? 'Failed to assign reviewer') }
+        return
+      }
       toast.error(err.message ?? 'Failed to assign reviewer')
     }
   }
@@ -188,7 +216,6 @@ export default function EditorialPage() {
 
   return (
     <div className="space-y-5">
-      {ConfirmDialog}
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Editorial Dashboard</h1>
         <p className="mt-1 text-sm text-gray-500">Manage the full submission workflow</p>
@@ -377,8 +404,50 @@ export default function EditorialPage() {
           <p className="text-sm text-gray-600 mb-4 truncate">{assignModal.submissionTitle}</p>
 
           <div className="space-y-4">
+            {/* Suggested reviewers (topical fit, workload, conflicts removed) */}
             <div>
-              <label htmlFor="assign-reviewer-select" className="block text-sm font-medium text-gray-700 mb-1">Reviewer</label>
+              <p className="block text-sm font-medium text-gray-700 mb-1">Suggested</p>
+              {suggestQ.isLoading ? (
+                <p className="text-sm text-gray-400">Finding suitable reviewers…</p>
+              ) : suggestQ.isError ? (
+                <p className="text-sm text-gray-400">Suggestions unavailable. Choose from the full list below.</p>
+              ) : !suggestQ.data?.candidates.length ? (
+                <p className="text-sm text-gray-400">No conflict-free reviewers to suggest. Choose from the full list below.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {suggestQ.data.candidates.map(c => (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        onClick={() => setReviewerId(c.id)}
+                        className={[
+                          'w-full rounded-lg border px-3 py-2 text-left text-sm transition-colors',
+                          reviewerId === c.id ? 'border-brand-500 bg-brand-50' : 'border-gray-200 hover:bg-gray-50',
+                        ].join(' ')}
+                      >
+                        <span className="font-medium text-gray-900">{c.name}</span>
+                        <span className="text-gray-500"> · {c.affiliation ?? 'affiliation not recorded'}</span>
+                        <span className="block text-xs text-gray-500">
+                          {c.keywordHits > 0 ? `${c.keywordHits} keyword match${c.keywordHits === 1 ? '' : 'es'} · ` : ''}
+                          {c.activeLoad} open review{c.activeLoad === 1 ? '' : 's'} · {c.reviewsDone} completed
+                        </span>
+                        {suggestQ.data?.aiRationale?.[c.id] && (
+                          <span className="block text-xs text-brand-700">{suggestQ.data.aiRationale[c.id]}</span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {suggestQ.data && suggestQ.data.candidates.some(c => !c.affiliation) && (
+                <p className="mt-1.5 text-xs text-amber-700">
+                  Reviewers without a recorded affiliation can&apos;t be checked for a shared institution. Add it under
+                  Settings › Team Members.
+                </p>
+              )}
+            </div>
+            <div>
+              <label htmlFor="assign-reviewer-select" className="block text-sm font-medium text-gray-700 mb-1">All reviewers</label>
               {reviewersQ.isLoading ? (
                 <p className="text-sm text-gray-400">Loading reviewers...</p>
               ) : (
@@ -389,11 +458,14 @@ export default function EditorialPage() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
                   <option value="">Select a reviewer…</option>
-                  {(reviewersQ.data ?? []).map((r: any) => (
-                    <option key={r.id} value={r.id}>
-                      {r.firstName} {r.lastName} ({r.email})
-                    </option>
-                  ))}
+                  {(reviewersQ.data ?? []).map((r: any) => {
+                    const conflict = conflictById.get(r.id)
+                    return (
+                      <option key={r.id} value={r.id} disabled={conflict?.hard}>
+                        {r.firstName} {r.lastName} ({r.email}){conflict ? ` — ${conflict.hard ? '' : '⚠ '}${conflict.reason}` : ''}
+                      </option>
+                    )
+                  })}
                 </select>
               )}
             </div>
@@ -545,6 +617,8 @@ export default function EditorialPage() {
           </div>
         </Modal>
       )}
+      {/* Last, so it stacks above the modals it can be opened from. */}
+      {ConfirmDialog}
     </div>
   )
 }

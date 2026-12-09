@@ -18,6 +18,8 @@ export const AssignReviewerSchema = z.object({
   // every one with "Expected date, received string". coerce.date() accepts
   // both, so this also still takes a real Date if a caller ever sends one.
   dueAt: z.coerce.date().optional(),
+  // Set after the editor confirms a shared-institution warning.
+  acknowledgeConflict: z.boolean().optional(),
 })
 export type AssignReviewer = z.infer<typeof AssignReviewerSchema>
 

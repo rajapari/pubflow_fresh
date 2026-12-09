@@ -43,10 +43,11 @@ export default function UsersPage() {
   const updateRoleM = trpc.tenant.updateUserRole.useMutation()
   const removeM     = trpc.tenant.removeUser.useMutation()
   const resendM     = trpc.tenant.resendInvite.useMutation()
+  const affiliationM = trpc.tenant.updateUserAffiliation.useMutation()
 
   const { confirm, ConfirmDialog } = useConfirm()
   const [showInvite, setShowInvite] = useState(false)
-  const [inviteForm, setInviteForm] = useState({ email: '', role: 'AUTHOR' as InvitableRole, firstName: '', lastName: '' })
+  const [inviteForm, setInviteForm] = useState({ email: '', role: 'AUTHOR' as InvitableRole, firstName: '', lastName: '', affiliation: '' })
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault()
@@ -56,9 +57,10 @@ export default function UsersPage() {
         role:      inviteForm.role,
         firstName: inviteForm.firstName || undefined,
         lastName:  inviteForm.lastName  || undefined,
+        affiliation: inviteForm.affiliation.trim() || undefined,
       })
       toast.success(`Invitation sent to ${inviteForm.email}`)
-      setInviteForm({ email: '', role: 'AUTHOR', firstName: '', lastName: '' })
+      setInviteForm({ email: '', role: 'AUTHOR', firstName: '', lastName: '', affiliation: '' })
       setShowInvite(false)
       usersQ.refetch()
     } catch (err: any) {
@@ -89,6 +91,16 @@ export default function UsersPage() {
       usersQ.refetch()
     } catch (err: any) {
       toast.error(err.message ?? 'Failed to remove user')
+    }
+  }
+
+  async function handleAffiliation(userId: string, affiliation: string) {
+    try {
+      await affiliationM.mutateAsync({ userId, affiliation })
+      toast.success('Affiliation saved')
+      usersQ.refetch()
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to save affiliation')
     }
   }
 
@@ -139,6 +151,15 @@ export default function UsersPage() {
               placeholder="jane@university.edu" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
           </div>
           <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Affiliation</label>
+            <input value={inviteForm.affiliation} onChange={e => setInviteForm(f => ({ ...f, affiliation: e.target.value }))}
+              placeholder="Department of Biology, University of Example" maxLength={200}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+            <p className="mt-1 text-xs text-gray-500">
+              Recommended for peer reviewers: reviewer suggestions use it to flag a shared institution with the authors.
+            </p>
+          </div>
+          <div>
             <label className="block text-xs font-medium text-gray-700 mb-1">Role <span className="text-red-500">*</span></label>
             <select value={inviteForm.role} onChange={e => setInviteForm(f => ({ ...f, role: e.target.value as InvitableRole }))}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
@@ -171,6 +192,7 @@ export default function UsersPage() {
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-left">
                 <th className="px-4 py-3 text-xs font-medium text-gray-500">Name / Email</th>
+                <th className="px-4 py-3 text-xs font-medium text-gray-500">Affiliation</th>
                 <th className="px-4 py-3 text-xs font-medium text-gray-500">Status</th>
                 <th className="px-4 py-3 text-xs font-medium text-gray-500">Role</th>
                 <th className="px-4 py-3 text-xs font-medium text-gray-500"></th>
@@ -191,6 +213,13 @@ export default function UsersPage() {
                         <p className="text-xs text-gray-400">{u.email}</p>
                       </div>
                     </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <AffiliationCell
+                      value={u.affiliation ?? ''}
+                      warn={u.role === 'PEER_REVIEWER'}
+                      onSave={v => handleAffiliation(u.id, v)}
+                    />
                   </td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_COLOR[u.status] ?? 'bg-gray-100 text-gray-500'}`}>
@@ -234,5 +263,32 @@ export default function UsersPage() {
         )}
       </div>
     </div>
+  )
+}
+
+// Saves on blur or Enter, only when the value actually changed; Escape reverts.
+function AffiliationCell({ value, warn, onSave }: { value: string; warn: boolean; onSave: (v: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  const [prev, setPrev] = useState(value)
+  if (value !== prev) { setPrev(value); setDraft(value) }
+  const commit = () => { if (draft.trim() !== value) onSave(draft.trim()) }
+  return (
+    <input
+      value={draft}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={e => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        if (e.key === 'Escape') setDraft(value)
+      }}
+      maxLength={200}
+      aria-label="Affiliation"
+      placeholder={warn ? 'Missing: needed for conflict checks' : 'Not recorded'}
+      title={draft}
+      className={[
+        'w-48 rounded border px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-500',
+        warn && !draft ? 'border-amber-300 placeholder:text-amber-600' : 'border-gray-200',
+      ].join(' ')}
+    />
   )
 }

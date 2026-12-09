@@ -223,7 +223,7 @@ export const tenantRouter = router({
           tenantId: ctx.user.tenantId,
           status:   input.status ?? { not: 'SUSPENDED' },
         },
-        select: { id:true, email:true, firstName:true, lastName:true, role:true, status:true, createdAt:true },
+        select: { id:true, email:true, firstName:true, lastName:true, affiliation:true, role:true, status:true, createdAt:true },
         orderBy: [{ status:'asc' }, { firstName:'asc' }],
       })
     }),
@@ -234,6 +234,9 @@ export const tenantRouter = router({
       role:      z.enum(INVITABLE_ROLES),
       firstName: z.string().max(100).optional(),
       lastName:  z.string().max(100).optional(),
+      // Needed for reviewers: the reviewer matcher's conflict-of-interest
+      // check compares it with the authors' affiliations.
+      affiliation: z.string().trim().max(200).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const { queues } = ctx
@@ -258,6 +261,7 @@ export const tenantRouter = router({
           email:      input.email,
           firstName:  input.firstName ?? null,
           lastName:   input.lastName  ?? null,
+          affiliation: input.affiliation || null,
           role:       input.role,
           status:     'INVITED',
         },
@@ -290,6 +294,25 @@ export const tenantRouter = router({
         where: { id: input.userId },
         data:  { role: input.role },
         select: { id:true, email:true, firstName:true, lastName:true, role:true, status:true },
+      })
+    }),
+
+  // Editors record a member's institution (users can also set their own on
+  // the profile page). Empty string clears it.
+  updateUserAffiliation: chiefEditorProcedure
+    .input(z.object({
+      userId:      z.string().uuid(),
+      affiliation: z.string().trim().max(200),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const user = await ctx.prisma.user.findFirst({
+        where: { id: input.userId, tenantId: ctx.user.tenantId },
+      })
+      if (!user) throw new TRPCError({ code:'NOT_FOUND' })
+      return ctx.prisma.user.update({
+        where:  { id: input.userId },
+        data:   { affiliation: input.affiliation || null },
+        select: { id:true, affiliation:true },
       })
     }),
 

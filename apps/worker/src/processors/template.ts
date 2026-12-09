@@ -110,8 +110,13 @@ export async function templateProcessor(job: Job) {
       if (d.targetEngine !== 'LATEX') {
         throw new Error('LaTeX sources can only target the LATEX engine (Scribus cannot consume .cls/.tex).')
       }
+      // Typesetting loads this file as the document class (<name>.cls), so a
+      // full .tex document or bare preamble would break every compile.
+      if (!/\\ProvidesClass\s*\{/.test(tex)) {
+        throw new Error("This LaTeX file is not a document class (no \\ProvidesClass). Upload the publisher's .cls class file.")
+      }
       generated = tex
-      ext = /\\ProvidesClass/.test(tex) ? 'cls' : 'tex'
+      ext = 'cls'
     }
 
     const generatedKey = `templates/${template.tenantId}/${d.templateId}/template.${ext}`

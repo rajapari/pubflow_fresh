@@ -7,8 +7,10 @@ import { trpc } from '@/lib/trpc-client'
 import { toast } from 'sonner'
 import {
   ArrowLeft, Plus, BookMarked, ChevronDown, ChevronUp,
-  Send, UserCheck, XCircle, Globe, AlertCircle, FileText, Settings,
+  Send, UserCheck, XCircle, Globe, AlertCircle, FileText, Settings, Layers,
 } from 'lucide-react'
+import { StyleProfilesPanel } from '@/components/ui/StyleProfilesPanel'
+import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
@@ -27,7 +29,7 @@ function IssueLabel(issue: { volume?: number | null; number?: number | null; yea
   return issue.title ? `${base} — ${issue.title}` : base
 }
 
-type Tab = 'issues' | 'guidelines'
+type Tab = 'issues' | 'guidelines' | 'production'
 
 export default function PublicationDetailPage() {
   const { id: publicationId } = useParams<{ id: string }>()
@@ -37,6 +39,8 @@ export default function PublicationDetailPage() {
   // EDITOR_IN_CHIEF); issue.create/assign/remove are editorProcedure and
   // stay open to SECTION_EDITOR — hide only what the backend would 403 on.
   const canManage = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
+  // styleProfile.* and layoutTemplate.* mutations are editorProcedure.
+  const canEditProduction = !!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR')
   const { confirm, ConfirmDialog } = useConfirm()
   const { locked, guard } = useActionLock()
 
@@ -195,6 +199,7 @@ export default function PublicationDetailPage() {
         {([
           { key: 'issues',     label: 'Issues & Volumes', icon: BookMarked },
           { key: 'guidelines', label: 'Author Guidelines', icon: FileText },
+          { key: 'production', label: 'Production Setup', icon: Layers },
         ] as const).map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -506,6 +511,14 @@ export default function PublicationDetailPage() {
               </Button>
             </div>
           )}
+        </div>
+      )}
+
+      {/* ── Production setup tab ── */}
+      {activeTab === 'production' && (
+        <div className="rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+          <StyleProfilesPanel publicationId={publicationId} canEdit={canEditProduction} />
+          <LayoutTemplatesPanel publicationId={publicationId} canEdit={canEditProduction} />
         </div>
       )}
 

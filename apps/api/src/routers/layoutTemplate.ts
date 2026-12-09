@@ -1,11 +1,27 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { QUEUES } from '@pubflow/types'
+import type { Prisma, LayoutEngine } from '@pubflow/db'
 import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
 
 // Publisher layout templates: upload an InDesign IDML or LaTeX template, then
 // port it into a reusable Scribus (.sla) / LaTeX (.cls) asset that the
 // typesetting stage consumes via `templateId`.
+const sourcePrefix = (tenantId: string) => `templates/${tenantId}/sources/`
+
+// One default per scope (journal or organisation-wide) *per engine*:
+// typesetting looks up the default for the engine it runs, so a Scribus
+// default must not unset the LaTeX one.
+async function clearDefaults(
+  tx: Prisma.TransactionClient,
+  tenantId: string, publicationId: string | null, targetEngine: LayoutEngine, exceptId?: string,
+) {
+  await tx.layoutTemplate.updateMany({
+    where: { tenantId, publicationId, targetEngine, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    data:  { isDefault: false },
+  })
+}
+
 export const layoutTemplateRouter = router({
   list: protectedProcedure
     .input(z.object({ publicationId: z.string().uuid().optional() }).default({}))
@@ -37,7 +53,10 @@ export const layoutTemplateRouter = router({
       mimeType: z.string(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const minioKey = `templates/${ctx.user.tenantId}/sources/${Date.now()}_${input.filename}`
+      // Filename goes into the object key, so keep it to safe characters
+      // (no path separators or "..").
+      const safe = input.filename.replace(/[^\w.-]+/g, '_').replace(/\.{2,}/g, '.').slice(-120)
+      const minioKey = `${sourcePrefix(ctx.user.tenantId)}${Date.now()}_${safe}`
       const url = await ctx.minio.getPresignedUrl(minioKey)
       return { url, minioKey }
     }),
@@ -62,14 +81,19 @@ export const layoutTemplateRouter = router({
       }
       if (input.sourceFormat === 'LATEX' && input.targetEngine !== 'LATEX')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'LaTeX sources can only target the LATEX engine' })
+      // The porting bot reads this key, so it must be a file this tenant
+      // uploaded through getUploadUrl, not another tenant's object.
+      if (!input.sourceMinioKey.startsWith(sourcePrefix(user.tenantId)) || input.sourceMinioKey.includes('..'))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid template file' })
+      try {
+        await ctx.minio.client.statObject(ctx.minio.bucket, input.sourceMinioKey)
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The template file was not uploaded' })
+      }
 
       const template = await prisma.$transaction(async (tx) => {
-        if (input.isDefault) {
-          await tx.layoutTemplate.updateMany({
-            where: { tenantId: user.tenantId, publicationId: input.publicationId ?? null },
-            data:  { isDefault: false },
-          })
-        }
+        if (input.isDefault)
+          await clearDefaults(tx, user.tenantId, input.publicationId ?? null, input.targetEngine)
         return tx.layoutTemplate.create({
           data: {
             tenantId:       user.tenantId,
@@ -93,6 +117,31 @@ export const layoutTemplateRouter = router({
       })
 
       return template
+    }),
+
+  // Rename, or make/unmake the default for its journal and engine.
+  update: editorProcedure
+    .input(z.object({
+      id:        z.string().uuid(),
+      name:      z.string().min(2).max(150).optional(),
+      isDefault: z.boolean().optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const tpl = await ctx.prisma.layoutTemplate.findFirst({
+        where: { id: input.id, tenantId: ctx.user.tenantId },
+      })
+      if (!tpl) throw new TRPCError({ code: 'NOT_FOUND' })
+      return ctx.prisma.$transaction(async (tx) => {
+        if (input.isDefault)
+          await clearDefaults(tx, tpl.tenantId, tpl.publicationId, tpl.targetEngine, tpl.id)
+        return tx.layoutTemplate.update({
+          where: { id: tpl.id },
+          data: {
+            ...(input.name      !== undefined ? { name: input.name } : {}),
+            ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
+          },
+        })
+      })
     }),
 
   // Re-run the porting bot (e.g. after replacing the source file).

@@ -2,6 +2,18 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
 
+// @@unique([tenantId, name]) — turn Prisma's P2002 into a readable error
+// instead of a 500 when an editor reuses a profile name.
+async function uniqueName<T>(fn: () => Promise<T>, name: string): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if ((err as { code?: string }).code === 'P2002')
+      throw new TRPCError({ code: 'CONFLICT', message: `A style profile called "${name}" already exists` })
+    throw err
+  }
+}
+
 const StyleManualEnum = z.enum([
   'INHOUSE','APA7','CHICAGO17','AMA11','MLA9','VANCOUVER','IEEE','CSE','HARVARD',
 ])
@@ -42,7 +54,7 @@ export const styleProfileRouter = router({
         if (!pub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Publication not found' })
       }
 
-      return prisma.$transaction(async (tx) => {
+      return uniqueName(() => prisma.$transaction(async (tx) => {
         // Only one default per scope (publication or tenant-wide).
         if (input.isDefault) {
           await tx.styleProfile.updateMany({
@@ -61,7 +73,7 @@ export const styleProfileRouter = router({
             isDefault:     input.isDefault,
           },
         })
-      })
+      }), input.name)
     }),
 
   update: editorProcedure
@@ -80,7 +92,7 @@ export const styleProfileRouter = router({
       })
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      return prisma.$transaction(async (tx) => {
+      return uniqueName(() => prisma.$transaction(async (tx) => {
         if (input.isDefault) {
           await tx.styleProfile.updateMany({
             where: { tenantId: user.tenantId, publicationId: existing.publicationId, id: { not: input.id } },
@@ -97,7 +109,7 @@ export const styleProfileRouter = router({
             ...(input.isDefault  !== undefined ? { isDefault: input.isDefault } : {}),
           },
         })
-      })
+      }), input.name ?? existing.name)
     }),
 
   delete: editorProcedure

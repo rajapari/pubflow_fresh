@@ -68,7 +68,7 @@ describe('suggestReviewers', () => {
     expect(ids).not.toContain(sameAffil.id)
     expect(res.excluded.map((e: { reason: string }) => e.reason)).toEqual(
       expect.arrayContaining([
-        expect.stringMatching(/same affiliation/),
+        expect.stringMatching(/same institution/),
         expect.stringMatching(/co-author/),
       ]),
     )

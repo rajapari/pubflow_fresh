@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
+import { checkConflicts } from '../lib/reviewer-coi.js'
 import { AssignReviewerSchema, SubmitReviewSchema, AcceptReviewSchema, DeclineReviewSchema } from '@pubflow/types'
 import { QUEUES } from '@pubflow/types'
 
@@ -127,8 +128,16 @@ export const reviewRouter = router({
 
       const reviewer = await prisma.user.findFirst({
         where: { id: input.reviewerId, tenantId: user.tenantId, role: 'PEER_REVIEWER' },
+        include: { assignedReviews: { select: { status: true, submission: { select: { id: true } } } } },
       })
       if (!reviewer) throw new TRPCError({ code: 'NOT_FOUND', message: 'Reviewer not found' })
+
+      const coi = checkConflicts(sub, reviewer)
+      const who = [reviewer.firstName, reviewer.lastName].filter(Boolean).join(' ') || reviewer.email
+      if (coi.hard)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `${who} can't review this submission: ${coi.hard}.` })
+      if (coi.affiliation && !input.acknowledgeConflict)
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: `Possible conflict of interest: ${who} has the ${coi.affiliation}.` })
 
       const DEFAULT_REVIEW_DAYS = 21
       const dueAt = input.dueAt ?? new Date(Date.now() + DEFAULT_REVIEW_DAYS * 86_400_000)
