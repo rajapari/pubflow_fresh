@@ -105,6 +105,22 @@ ${warns.length ? `<p>Also worth reviewing:</p><ul>${warns.map(w => `<li>${escape
 <p><a href="${APP}/dashboard/coauthor">${APP}/dashboard/coauthor</a></p>
 <p>If you don't have an account yet, reply to the editorial office and they'll invite you with this email address.</p>`,
   }),
+  OUTPUT_VALIDATION_ISSUES: (d) => {
+    const issues = Array.isArray(d['issues']) ? d['issues'] as { level: string; message: string }[] : []
+    const failed = d['status'] === 'fail'
+    const errors = issues.filter(i => i.level === 'error')
+    const warnings = issues.filter(i => i.level !== 'error')
+    const list = (items: { message: string }[]) => `<ul>${items.map(i => `<li>${escapeHtml(i.message)}</li>`).join('')}</ul>`
+    return {
+      subject: `${failed ? 'Validation failed' : 'Validation warnings'}: ${d['format']} for "${d['title']}"`,
+      html: `<h2>${failed ? 'The file failed validation' : 'The file passed with warnings'}</h2>
+<p>The ${escapeHtml(d['format'])} generated for <strong>${escapeHtml(d['title'])}</strong> (${escapeHtml(d['journal'])}) was checked against the journal's XML &amp; EPUB rules.</p>
+${errors.length ? `<p><strong>Errors</strong> (must be fixed before publishing):</p>${list(errors)}` : ''}
+${warnings.length ? `<p><strong>Warnings</strong>${d['warningsBlock'] ? ' (this journal does not publish with warnings)' : ''}:</p>${list(warnings)}` : ''}
+<p>Fix the source or the layout template and generate the file again.</p>
+<p><a href="${APP}/dashboard/typesetting">Open Typesetting →</a></p>`,
+    }
+  },
   USER_INVITED: (d) => ({
     subject: 'You have been invited to PubFlow',
     html: `<h2>Welcome to PubFlow${d['firstName'] ? `, ${escapeHtml(d['firstName'])}` : ''}!</h2>

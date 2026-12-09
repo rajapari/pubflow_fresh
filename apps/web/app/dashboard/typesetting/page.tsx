@@ -81,6 +81,36 @@ type Engine = 'LATEX' | 'PANDOC' | 'SCRIBUS'
 const ENGINES: Engine[] = ['PANDOC', 'LATEX', 'SCRIBUS']
 type OutputFmt = 'PDF_PRINT' | 'PDF_WEB' | 'EPUB' | 'HTML' | 'JATS_XML'
 
+// JATS/EPUB validation result (XML & EPUB rules of the journal). Warnings
+// and errors are also emailed to whoever generated the file.
+function ValidationNote({ report }: { report: any }) {
+  if (!report?.status) return null
+  const issues = (Array.isArray(report.checks) ? report.checks : [])
+    .filter((c: any) => c.level === 'warning' || c.level === 'error')
+  const style: Record<string, string> = {
+    pass: 'text-green-700', warn: 'text-amber-700', fail: 'text-red-700', error: 'text-red-700', pending: 'text-gray-500',
+  }
+  const label: Record<string, string> = {
+    pass: 'Validation passed', warn: 'Validation passed with warnings', fail: 'Validation failed',
+    error: 'Validation could not run', pending: 'Validating…',
+  }
+  return (
+    <div className="mt-1.5 border-t border-gray-100 pt-1.5 text-xs">
+      <p className={`font-medium ${style[report.status] ?? 'text-gray-600'}`}>{label[report.status] ?? report.status}</p>
+      {issues.length > 0 && (
+        <ul className="mt-0.5 space-y-0.5">
+          {issues.map((c: any, i: number) => (
+            <li key={i} className={c.level === 'error' ? 'text-red-600' : 'text-amber-700'}>
+              {c.level === 'error' ? 'Error' : 'Warning'}: {c.message ?? c.code}
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.status === 'error' && report.error && <p className="text-red-600">{String(report.error).slice(0, 200)}</p>}
+    </div>
+  )
+}
+
 export default function TypesettingPage() {
   const [statusTab, setStatusTab] = useState<string | undefined>(undefined)
   const [page, setPage]           = useState(1)
@@ -226,7 +256,8 @@ export default function TypesettingPage() {
                     ) : (
                       <div className="space-y-2">
                         {(outputsQ.data as any[]).map((out: any) => (
-                          <div key={out.id} className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-3 py-2">
+                          <div key={out.id} className="rounded-lg border border-gray-200 bg-white px-3 py-2">
+                          <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
                               <span className={`rounded px-2 py-0.5 text-xs font-medium ${JOB_STATUS_COLOR[out.status] ?? ''}`}>
                                 {out.status}
@@ -254,6 +285,8 @@ export default function TypesettingPage() {
                                 </span>
                               )}
                             </div>
+                          </div>
+                          <ValidationNote report={out.validationReport} />
                           </div>
                         ))}
                       </div>

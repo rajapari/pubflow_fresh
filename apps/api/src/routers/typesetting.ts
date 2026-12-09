@@ -188,6 +188,8 @@ export const typeSettingRouter = router({
           engine:       input.engine,
           minioKey:     '',
           status:       'QUEUED',
+          // Validation warnings/errors on this file are emailed to them.
+          requestedById: user.id,
         },
       })
 

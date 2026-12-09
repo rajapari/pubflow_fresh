@@ -86,7 +86,8 @@ function NoticeForm({ onDone }: { onDone: () => void }) {
 export default function IntegrityPage() {
   const [flaggedOnly, setFlaggedOnly] = useState(false)
   const overviewQ = trpc.integrity.overview.useQuery({ flaggedOnly })
-  const rows = overviewQ.data ?? []
+  // Loosely typed: the Json report columns make the inferred row type too deep for tsc.
+  const rows = (overviewQ.data ?? []) as any[]
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -137,7 +138,7 @@ export default function IntegrityPage() {
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-wrap gap-1">
-                        {r.notices.map(n => (
+                        {r.notices.map((n: { id: string; type: string; title: string }) => (
                           <span key={n.id} title={n.title} className={`rounded-full px-2 py-0.5 text-xs font-medium ${NOTICE_STYLE[n.type]}`}>
                             {labelFor(n.type)}
                           </span>

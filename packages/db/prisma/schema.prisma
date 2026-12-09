@@ -383,6 +383,7 @@ model User {
   authorshipResponses AuthorshipConfirmation[]
   articleNotices      ArticleNotice[]
   apcWaivers          Submission[]             @relation("ApcWaiver")
+  outputRequests      Output[]                 @relation("OutputRequests")
   submissions         Submission[]             @relation("SubmissionAuthor")
   assignedReviews     Review[]                 @relation("ReviewerAssignment")
   editorialDecisions  EditorialDecision[]
@@ -956,7 +957,13 @@ model Output {
   // checks: [...], error?: string, ranAt: ISO string }.
   validationReport Json?
 
-  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  // Who started the job (typesetting.triggerJob). Validation warnings and
+  // errors are emailed to them; NULL (system-started) falls back to the
+  // journal's production staff.
+  requestedById String?
+
+  submission  Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  requestedBy User?      @relation("OutputRequests", fields: [requestedById], references: [id], onDelete: SetNull)
 
   proofReviews ProofReview[]
 

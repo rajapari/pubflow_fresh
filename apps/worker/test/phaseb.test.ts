@@ -6,7 +6,10 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { execSync } from 'node:child_process'
 import type { Job } from 'bullmq'
-import { xmlvalidateProcessor } from '../src/processors/xmlvalidate.js'
+import { Queue } from 'bullmq'
+import { QUEUES } from '@pubflow/types'
+import { xmlvalidateProcessor, validationRecipients } from '../src/processors/xmlvalidate.js'
+import { getConnection } from '../src/lib/redis-connection.js'
 import {
   issueProcessor, buildTocLatex, compareIssueOrder, texEscape,
 } from '../src/processors/issue.js'
@@ -14,7 +17,10 @@ import { prisma } from '../src/lib/prisma.js'
 import { downloadFromMinio } from '../src/lib/storage.js'
 import { createFixture, uploadFixture, type Fixture } from './helpers.js'
 
-const GOOD_JATS = `<?xml version="1.0"?>
+// The journal default is the Archiving and Interchange tag set, so a valid
+// file must declare it (pandoc --standalone writes this DOCTYPE).
+const JATS_DOCTYPE = '<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.3 20210610//EN" "JATS-archivearticle1-3.dtd">'
+const NO_DOCTYPE_JATS = `<?xml version="1.0"?>
 <article xmlns:xlink="http://www.w3.org/1999/xlink" dtd-version="1.3">
   <front>
     <journal-meta><journal-id>j</journal-id></journal-meta>
@@ -26,6 +32,8 @@ const GOOD_JATS = `<?xml version="1.0"?>
   </front>
   <body><p>Text.</p></body>
 </article>`
+const GOOD_JATS = NO_DOCTYPE_JATS.replace('<?xml version="1.0"?>', `<?xml version="1.0"?>
+${JATS_DOCTYPE}`)
 
 // A real minimal PDF, built with pikepdf so /merge accepts it.
 function makePdf(pages: number): Buffer {
@@ -104,6 +112,45 @@ describe('xmlvalidateProcessor (live service, JATS)', () => {
       where: { submissionId: fx.submissionId, note: { contains: 'JATS validation' } },
     })
     expect(log).toBeTruthy()
+  })
+
+  // A missing DOCTYPE stays a warning, and the warnings reach the person
+  // who generated the file (2026-12-09).
+  it('missing DOCTYPE → warn, emailed to whoever generated the file', async () => {
+    const { key, output } = await makeOutput(NO_DOCTYPE_JATS)
+    await prisma.output.update({ where: { id: output.id }, data: { requestedById: fx.copyEditorId } })
+    await prisma.user.update({ where: { id: fx.copyEditorId }, data: { status: 'ACTIVE' } })
+    const report = await xmlvalidateProcessor({
+      data: { type: 'XMLVALIDATE', submissionId: fx.submissionId, outputId: output.id, kind: 'jats', inputMinioKey: key },
+    } as Job)
+    expect(report.status).toBe('warn')
+    expect((report.checks as { code: string }[]).map(c => c.code)).toContain('no-doctype')
+
+    const queue = new Queue(QUEUES.NOTIFICATION, { connection: getConnection() })
+    try {
+      const jobs = await queue.getJobs(['waiting', 'delayed', 'active', 'completed', 'failed'])
+      const notice = jobs.find(j => j?.name === 'output-validation-issues' && j.data?.data?.outputId === output.id)
+      expect(notice?.data.template).toBe('OUTPUT_VALIDATION_ISSUES')
+      const copyEditor = await prisma.user.findUniqueOrThrow({ where: { id: fx.copyEditorId } })
+      expect(notice?.data.to).toEqual([copyEditor.email])
+      expect(notice?.data.data.issues).toEqual([expect.objectContaining({ level: 'warning', message: expect.stringMatching(/DOCTYPE/) })])
+      await notice?.remove()
+    } finally {
+      await queue.close()
+    }
+  })
+
+  it("a system-started file falls back to the journal's production staff", async () => {
+    const { output } = await makeOutput(NO_DOCTYPE_JATS)
+    const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId }, select: { tenantId: true } })
+    const chief = await prisma.user.create({
+      data: { tenantId: sub.tenantId, keycloakId: `kc-${randomUUID()}`, email: `chief-${randomUUID().slice(0, 8)}@test.local`, role: 'EDITOR_IN_CHIEF', status: 'ACTIVE' },
+    })
+    expect(await validationRecipients(output.id)).toEqual([chief.email])
+    const pe = await prisma.user.create({
+      data: { tenantId: sub.tenantId, keycloakId: `kc-${randomUUID()}`, email: `pe-${randomUUID().slice(0, 8)}@test.local`, role: 'PRODUCTION_EDITOR', status: 'ACTIVE' },
+    })
+    expect(await validationRecipients(output.id)).toEqual([pe.email])
   })
 
   it('broken JATS → fail report persisted, processor resolves (not a job failure)', async () => {
