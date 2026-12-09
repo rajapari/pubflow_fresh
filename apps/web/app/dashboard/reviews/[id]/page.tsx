@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -19,29 +19,34 @@ const SubmitReviewSchema = z.object({
 
 type FormData = z.infer<typeof SubmitReviewSchema>
 
-// Lazy-fetches a signed download URL only when clicked — the reviewer
-// couldn't actually read the paper before, since this form never linked to
-// the manuscript at all.
-function ManuscriptDownloadButton({ submissionId }: { submissionId: string }) {
-  const [enabled, setEnabled] = useState(false)
-  const urlQ = trpc.submission.getManuscriptDownloadUrl.useQuery({ submissionId }, { enabled })
+// Fetches a signed download URL only when clicked. Errors are shown — for a
+// double-blind journal the anonymized copy may still be being prepared, and
+// the reviewer used to get a button that silently did nothing.
+function ManuscriptDownloadButton({ submissionId, blind }: { submissionId: string; blind: boolean }) {
+  const utils = trpc.useUtils()
+  const [loading, setLoading] = useState(false)
 
-  useEffect(() => {
-    if (urlQ.data?.url) {
-      window.open(urlQ.data.url, '_blank')
-      setEnabled(false)
+  const download = async () => {
+    setLoading(true)
+    try {
+      const { url } = await utils.submission.getManuscriptDownloadUrl.fetch({ submissionId }, { staleTime: 0 })
+      window.open(url, '_blank')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not get the manuscript')
+    } finally {
+      setLoading(false)
     }
-  }, [urlQ.data?.url])
+  }
 
   return (
     <button
       type="button"
-      onClick={() => setEnabled(true)}
-      disabled={urlQ.isLoading}
+      onClick={download}
+      disabled={loading}
       className="flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-brand-700 hover:border-brand-300 hover:bg-brand-50 disabled:opacity-50"
     >
-      {urlQ.isLoading ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
-      Download Manuscript
+      {loading ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
+      {blind ? 'Download anonymized manuscript' : 'Download Manuscript'}
     </button>
   )
 }
@@ -110,9 +115,17 @@ export default function SubmitReviewPage() {
           <div className="flex items-start justify-between gap-4 mb-4">
             <h2 className="text-xl font-semibold text-gray-900">Submission Details</h2>
             {review.data.submission?.id && (
-              <ManuscriptDownloadButton submissionId={review.data.submission.id} />
+              <ManuscriptDownloadButton submissionId={review.data.submission.id}
+                blind={Boolean(review.data.submission.publication?.doubleBlindReview)} />
             )}
           </div>
+          {review.data.submission?.publication?.doubleBlindReview && (
+            <p className="mb-4 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+              This journal uses double-blind review. The file you download has the authors&apos; names, contact
+              details and affiliations removed. Please don&apos;t try to identify the authors, and keep your own
+              identity out of your report.
+            </p>
+          )}
           <div className="space-y-3 text-sm">
             <div className="flex justify-between">
               <span className="text-gray-600">Title:</span>

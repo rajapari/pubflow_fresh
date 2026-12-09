@@ -8,6 +8,7 @@
 import type { Queue } from 'bullmq'
 import type { QueueName, SubmissionStatus } from '@pubflow/types'
 import { QUEUES, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES } from '@pubflow/types'
+import { prepareBlindCopyForLatest } from './blind-review.js'
 import type { PrismaClient } from '@pubflow/db'
 
 type Queues = Record<QueueName, Queue>
@@ -50,6 +51,10 @@ export async function dispatchStageBots(
       // the uploaded bundle — separate supplementary material and the
       // graphical abstract so they follow the deliverable.
       case 'SUBMITTED': {
+        // Double-blind publications: make the reviewers' anonymized copy now,
+        // so editors can check it before inviting anyone.
+        await prepareBlindCopyForLatest(prisma, queues, submissionId)
+
         // Completeness first: it has no asset dependency, so it must run even
         // for create-in-editor submissions that uploaded nothing.
         await queues[QUEUES.INTAKE].add('completeness-check', {
@@ -94,7 +99,18 @@ export async function dispatchStageBots(
 
       // Author resubmitted a revision: diff the reviewed version against the
       // revised version so editors/reviewers see what changed this round.
+      // Reviewers can be invited from here on. Normally the copy already
+      // exists (made on SUBMITTED); this covers a journal switched to
+      // double-blind after the paper came in.
+      case 'DESK_REVIEW':
+      case 'PEER_REVIEW': {
+        await prepareBlindCopyForLatest(prisma, queues, submissionId)
+        break
+      }
+
       case 'REVISED': {
+        // The revised version needs its own blind copy for the next round.
+        await prepareBlindCopyForLatest(prisma, queues, submissionId)
         await queues[QUEUES.REVISION].add('revision-diff', {
           type: 'REVISION_DIFF',
           submissionId,

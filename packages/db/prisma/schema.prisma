@@ -504,6 +504,12 @@ model Manuscript {
   version       Int              @default(1)
   isLatest      Boolean          @default(true)
   pandocJson    Json?
+  // Double-blind review: the copy reviewers get instead of this file (author
+  // names, emails, ORCIDs, affiliations and file metadata removed), and the
+  // Anonymizer's report: {status: pending|done|unsupported|error, source:
+  // bot|editor, replaced, residual, metadataCleared, notes, reason, ranAt}.
+  anonymizedKey String?
+  anonymization Json?
   uploadedAt    DateTime         @default(now())
 
   submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)

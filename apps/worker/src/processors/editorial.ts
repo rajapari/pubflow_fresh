@@ -6,6 +6,7 @@
 //                list what remains unaddressed.
 //   SIMILARITY — plagiarism-check adapter; runs only when a provider is
 //                configured (COPYLEAKS_API_KEY), otherwise records 'skipped'.
+//   ANONYMIZE  — blind-review copy of a manuscript version (./anonymize.ts).
 // Every report is advisory, stored on the Submission in preflightReport shape
 // ({ status, ..., ranAt }); AI paths degrade to 'skipped' without a key.
 import type { Job } from 'bullmq'
@@ -16,6 +17,7 @@ import { prisma } from '../lib/prisma.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
 import { downloadFromMinio } from '../lib/storage.js'
 import { copyleaksEnabled, submitScan } from '../lib/copyleaks.js'
+import { runAnonymize } from './anonymize.js'
 
 type Report = Record<string, unknown>
 
@@ -237,5 +239,7 @@ export async function editorialProcessor(job: Job) {
     case 'SIMILARITY':
       return saveReport(d.submissionId, 'similarityReport',
         await runSimilarity(d.submissionId), 'Similarity check')
+    case 'ANONYMIZE':
+      return runAnonymize(d.submissionId, d.manuscriptId, d.force)
   }
 }

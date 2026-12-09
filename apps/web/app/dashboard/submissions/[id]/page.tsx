@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { StatusBadge } from '@/components/ui/StatusBadge'
@@ -8,6 +8,7 @@ import { WorkflowTimeline } from '@/components/ui/WorkflowTimeline'
 import { Button } from '@/components/ui/Form'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 import { FileUpload } from '@/components/ui/FileUpload'
+import { BlindCopyPanel } from '@/components/ui/BlindCopyPanel'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
@@ -157,6 +158,15 @@ export default function SubmissionDetailPage() {
     }
   }
 
+  // While the reviewers' anonymized copy is being made, refresh until it lands.
+  const latestVersion = (versionsQ.data as any[] | undefined)?.find((v: any) => v.isLatest)
+  const blindPending = (latestVersion?.anonymization as { status?: string } | null)?.status === 'pending'
+  useEffect(() => {
+    if (!blindPending) return
+    const t = setTimeout(() => { void versionsQ.refetch() }, 3000)
+    return () => clearTimeout(t)
+  }, [blindPending, versionsQ.dataUpdatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleWithdraw = async () => {
     const reason = await prompt({
       title: 'Withdraw this submission?',
@@ -253,6 +263,11 @@ export default function SubmissionDetailPage() {
             </div>
           )}
         </div>
+
+        {sub.publication?.doubleBlindReview && latestVersion
+          && ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user?.role ?? '') && (
+          <BlindCopyPanel manuscript={latestVersion} onChange={() => { void versionsQ.refetch() }} />
+        )}
 
         <div className="bg-white rounded-lg p-6 shadow">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Peer Reviews</h2>

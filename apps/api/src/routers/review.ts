@@ -246,14 +246,9 @@ export const reviewRouter = router({
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
       if (submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
 
-      // Authors can only see reviews after decision is made (not during PEER_REVIEW)
       const isAuthor = submission.authorId === user.id
-      const canViewReviews = !isAuthor || submission.status !== 'PEER_REVIEW'
-      if (!canViewReviews && isAuthor) {
-        return []
-      }
+      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user.role)
 
-      // Editors and reviewers can see all. Authors see only SUBMITTED reviews (hidden comments until release)
       const reviews = await prisma.review.findMany({
         where: { submissionId: input.submissionId },
         include: {
@@ -262,18 +257,22 @@ export const reviewRouter = router({
         orderBy: { createdAt: 'asc' },
       })
 
-      // For authors: mask confidential comments, only show public comments.
-      // Field is `confidentialNotes` (per schema.prisma) — a prior version of
-      // this code wrote `confidentialComments`, a field that doesn't exist on
-      // Review, so the spread's real confidentialNotes value passed straight
-      // through to authors untouched instead of being masked.
+      if (isEditor) return reviews
+
+      // Authors: only finished reviews, only once the decision is out, and
+      // never who wrote them or the confidential notes to the editor. This
+      // used to return every review with the reviewer's name to the author.
       if (isAuthor) {
-        return reviews.map((r) => ({
-          ...r,
-          confidentialNotes: null, // Authors don't see editor-only notes
-        }))
+        if (submission.status === 'PEER_REVIEW') return []
+        return reviews
+          .filter(r => r.status === 'SUBMITTED')
+          .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null }))
       }
 
-      return reviews
+      // A reviewer sees their own review only. Anyone else in the tenant
+      // (other authors, production staff) used to see every review here,
+      // confidential notes included.
+      if (user.role === 'PEER_REVIEWER') return reviews.filter(r => r.reviewerId === user.id)
+      return []
     }),
 })

@@ -257,6 +257,15 @@ export default function UploadManuscriptPage() {
               </button>
             </div>
 
+            {(sub as any).publication?.doubleBlindReview && (
+              <p className="mx-6 mt-5 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">
+                This journal uses double-blind review. Reviewers get a copy with your names, emails, ORCID iDs and
+                affiliations removed automatically, but please also keep identifying details out of the text — for
+                example, cite your own earlier work in the third person (&ldquo;Doe (2020) showed&rdquo;, not
+                &ldquo;in our earlier work&rdquo;).
+              </p>
+            )}
+
             {/* Upload mode */}
             {mode === 'upload' && (
               <div className="px-6 pb-6 pt-5">

@@ -220,8 +220,16 @@ export const SimilarityJobSchema = z.object({
   type: z.literal('SIMILARITY'),
   submissionId: z.string().uuid(),
 })
+// Double-blind review: blind copy of one manuscript version.
+export const AnonymizeJobSchema = z.object({
+  type: z.literal('ANONYMIZE'),
+  submissionId: z.string().uuid(),
+  manuscriptId: z.string().uuid(),
+  // Re-run even over an editor-provided copy.
+  force: z.boolean().optional(),
+})
 export const EditorialJobSchema = z.discriminatedUnion('type', [
-  ScreeningJobSchema, RebuttalJobSchema, SimilarityJobSchema,
+  ScreeningJobSchema, RebuttalJobSchema, SimilarityJobSchema, AnonymizeJobSchema,
 ])
 export type EditorialJob = z.infer<typeof EditorialJobSchema>
 

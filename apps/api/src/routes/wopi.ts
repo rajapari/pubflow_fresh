@@ -5,6 +5,7 @@ import type { AuthUser } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { requireEnv } from '../lib/env.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
+import { isBlindReviewer } from '../lib/blind-review.js'
 
 function verifyJwt(token: string, secret: string): boolean {
   const parts = token.split('.')
@@ -67,6 +68,10 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
         if (!(await canAccessManuscript(prisma, authUser, manuscript.submission))) {
           return reply.code(404).send({ error: 'Not found' })
         }
+        // Double-blind reviewers get the anonymized copy, never this file.
+        if (await isBlindReviewer(prisma, authUser, manuscript.submission)) {
+          return reply.code(404).send({ error: 'Not found' })
+        }
 
         return {
           BaseFileName:     filename,
@@ -115,6 +120,10 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
           return reply.code(404).send({ error: 'Not found' })
         }
         if (!(await canAccessManuscript(prisma, authUser, manuscript.submission))) {
+          return reply.code(404).send({ error: 'Not found' })
+        }
+        // Double-blind reviewers get the anonymized copy, never this file.
+        if (await isBlindReviewer(prisma, authUser, manuscript.submission)) {
           return reply.code(404).send({ error: 'Not found' })
         }
 

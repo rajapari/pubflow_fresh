@@ -5,12 +5,16 @@ import { router, protectedProcedure, editorProcedure, chiefEditorProcedure } fro
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus, isValidTransition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
+import type { PrismaClient } from '@pubflow/db'
 import { QUEUES } from '@pubflow/types'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
 import { isProofApproved, assertPrintPreflightPassed } from '../lib/proof-gates.js'
+import {
+  isBlindReviewer, blindCopyKeyOrThrow, redactForBlindReviewer, safeManuscript, requestBlindCopy,
+} from '../lib/blind-review.js'
 
 const STATUS_WORDS: Record<string, string> = {
   PENDING: 'not reviewed yet', PROCESSING: 'still being checked',
@@ -145,6 +149,18 @@ interface PendingManuscriptUpload {
 }
 const pendingUploadKey = (uploadId: string) => `manuscript-upload:${uploadId}`
 
+/** A manuscript version in this tenant whose publication runs double-blind review. */
+async function blindCopyManuscript(prisma: PrismaClient, tenantId: string, manuscriptId: string) {
+  const ms = await prisma.manuscript.findFirst({
+    where: { id: manuscriptId, submission: { tenantId } },
+    include: { submission: { select: { status: true, publication: { select: { doubleBlindReview: true } } } } },
+  })
+  if (!ms) throw new TRPCError({ code: 'NOT_FOUND' })
+  if (!ms.submission.publication.doubleBlindReview)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: "This journal doesn't use double-blind review." })
+  return ms
+}
+
 export const submissionRouter = router({
 
   list: protectedProcedure
@@ -179,7 +195,7 @@ export const submissionRouter = router({
           where,
           include: {
             author:      { select: { id:true, firstName:true, lastName:true, email:true } },
-            publication: { select: { id:true, title:true } },
+            publication: { select: { id:true, title:true, doubleBlindReview:true } },
             _count:      { select: { reviews:true } },
           },
           orderBy: { createdAt: 'desc' },
@@ -188,7 +204,11 @@ export const submissionRouter = router({
         }),
         prisma.submission.count({ where }),
       ])
-      return { submissions, total, page: input.page, limit: input.limit }
+      // Double-blind: reviewers don't learn who wrote the paper.
+      const visible = user.role === 'PEER_REVIEWER'
+        ? submissions.map(sub => sub.publication.doubleBlindReview ? { ...sub, author: null, authorId: null, coAuthors: [] } : sub)
+        : submissions
+      return { submissions: visible, total, page: input.page, limit: input.limit }
     }),
 
   byId: protectedProcedure
@@ -220,7 +240,11 @@ export const submissionRouter = router({
       // Editorial decisions (accept/reject/revision + the chief editor's own
       // notes) are editor↔author context, not something a reviewer — even
       // one assigned to this paper — should see.
-      if (user.role === 'PEER_REVIEWER') return { ...sub, decisions: [] }
+      if (user.role === 'PEER_REVIEWER') {
+        return sub.publication.doubleBlindReview
+          ? redactForBlindReviewer(sub, user.id)
+          : { ...sub, decisions: [] }
+      }
       return sub
     }),
 
@@ -758,6 +782,13 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (user.role === 'AUTHOR' && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
+      // Same boundary as byId: reviewers only see papers assigned to them,
+      // and under double-blind not the history (it names the author).
+      if (user.role === 'PEER_REVIEWER') {
+        const assigned = await prisma.review.findFirst({ where: { submissionId: sub.id, reviewerId: user.id }, select: { id: true } })
+        if (!assigned) throw new TRPCError({ code: 'FORBIDDEN' })
+        if (await isBlindReviewer(prisma, user, sub)) return []
+      }
 
       const logs = await prisma.workflowLog.findMany({
         where: { submissionId: input.id },
@@ -799,6 +830,10 @@ export const submissionRouter = router({
 
       if (!(await canAccessManuscript(prisma, user, sub))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Cannot access this submission' })
+      }
+      // The in-browser editor opens the original file.
+      if (await isBlindReviewer(prisma, user, sub)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'This journal uses double-blind review — download the anonymized copy instead.' })
       }
 
       // Determine whether the user can edit the document at this workflow stage.
@@ -949,6 +984,16 @@ export const submissionRouter = router({
           })
       if (!manuscript) throw new TRPCError({ code: 'NOT_FOUND', message: 'No manuscript uploaded yet' })
 
+      // Double-blind: the reviewer gets the anonymized copy, never the original.
+      if (await isBlindReviewer(prisma, user, sub)) {
+        const key = await blindCopyKeyOrThrow(prisma, ctx.queues, manuscript)
+        const ext = key.includes('.') ? key.slice(key.lastIndexOf('.')) : ''
+        const filename = `manuscript-v${manuscript.version}-anonymized${ext}`
+        const url = await minio.client.presignedGetObject(minio.bucket, key, 3600,
+          { 'response-content-disposition': `attachment; filename="${filename}"` })
+        return { url, format: manuscript.format, filename }
+      }
+
       // Browser-accessible URL — use the public MinIO endpoint (localhost:9000)
       const url = await minio.client.presignedGetObject(minio.bucket, manuscript.minioKey, 3600)
       return { url, format: manuscript.format, filename: manuscript.minioKey.split('/').pop() ?? 'manuscript' }
@@ -967,10 +1012,88 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
 
-      return prisma.manuscript.findMany({
+      const versions = await prisma.manuscript.findMany({
         where: { submissionId: input.submissionId },
         orderBy: { version: 'desc' },
       })
+      return (await isBlindReviewer(prisma, user, sub)) ? versions.map(safeManuscript) : versions
+    }),
+
+  // ── Double-blind review: the reviewers' anonymized copy (editors) ──
+  // The Anonymizer bot makes it automatically; editors check its report,
+  // download the copy, re-run it, or upload their own replacement.
+
+  getBlindCopyUrl: editorProcedure
+    .input(z.object({ manuscriptId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const ms = await blindCopyManuscript(ctx.prisma, ctx.user.tenantId, input.manuscriptId)
+      if (!ms.anonymizedKey) throw new TRPCError({ code: 'NOT_FOUND', message: 'There is no anonymized copy of this version yet.' })
+      const ext = ms.anonymizedKey.includes('.') ? ms.anonymizedKey.slice(ms.anonymizedKey.lastIndexOf('.')) : ''
+      const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, ms.anonymizedKey, 900,
+        { 'response-content-disposition': `attachment; filename="manuscript-v${ms.version}-anonymized${ext}"` })
+      return { url }
+    }),
+
+  regenerateBlindCopy: editorProcedure
+    .input(z.object({ manuscriptId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const ms = await blindCopyManuscript(ctx.prisma, ctx.user.tenantId, input.manuscriptId)
+      await requestBlindCopy(ctx.prisma, ctx.queues, ms, { force: true })
+      return { success: true }
+    }),
+
+  getBlindCopyUploadUrl: editorProcedure
+    .input(z.object({
+      manuscriptId: z.string().uuid(), filename: z.string(), mimeType: z.string(), size: z.number(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const ms = await blindCopyManuscript(ctx.prisma, ctx.user.tenantId, input.manuscriptId)
+      const type = MANUSCRIPT_TYPES[input.mimeType]
+      if (!type) throw new TRPCError({ code: 'BAD_REQUEST', message: `"${input.filename}" isn't an accepted manuscript format. ${ACCEPTED_MANUSCRIPT_FORMATS}` })
+      if (input.size === 0) throw new TRPCError({ code: 'BAD_REQUEST', message: 'The file is empty.' })
+      const ext = input.filename.includes('.') ? input.filename.slice(input.filename.lastIndexOf('.')).toLowerCase() : ''
+      const key = `${ms.minioKey.replace(/\.[^./]+$/, '')}.blind-editor-${Date.now()}${ext}`
+      const uploadUrl = await ctx.minio.getPresignedUrl(key)
+      const uploadId = randomUUID()
+      await ctx.redis.set(`blind-copy-upload:${uploadId}`, JSON.stringify({
+        manuscriptId: ms.id, tenantId: ctx.user.tenantId, userId: ctx.user.id, key, kind: type.kind,
+      }), 'EX', 60 * 60)
+      return { uploadId, uploadUrl }
+    }),
+
+  confirmBlindCopy: editorProcedure
+    .input(z.object({ manuscriptId: z.string().uuid(), uploadId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const { prisma, minio, redis, user } = ctx
+      const ms = await blindCopyManuscript(prisma, user.tenantId, input.manuscriptId)
+      const raw = await redis.get(`blind-copy-upload:${input.uploadId}`)
+      const pending = raw ? JSON.parse(raw) as { manuscriptId: string; tenantId: string; userId: string; key: string; kind: ManuscriptKind } : null
+      if (!pending || pending.manuscriptId !== ms.id || pending.tenantId !== user.tenantId || pending.userId !== user.id)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This upload has expired. Please upload the file again.' })
+      let size: number
+      try {
+        size = (await minio.client.statObject(minio.bucket, pending.key)).size
+      } catch {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'File upload verification failed' })
+      }
+      const verdict = await checkManuscript(minioReader(minio.client, minio.bucket, pending.key, size), pending.kind)
+      await redis.del(`blind-copy-upload:${input.uploadId}`)
+      if (!verdict.ok) {
+        await minio.client.removeObject(minio.bucket, pending.key).catch(() => {})
+        throw new TRPCError({ code: 'BAD_REQUEST', message: verdict.message })
+      }
+      await prisma.manuscript.update({
+        where: { id: ms.id },
+        data: {
+          anonymizedKey: pending.key,
+          anonymization: { status: 'done', source: 'editor', uploadedBy: user.id, ranAt: new Date().toISOString() },
+          submission: { update: { workflowLogs: { create: {
+            toStatus: ms.submission.status, performedBy: user.id,
+            note: `Blind-review copy of v${ms.version} replaced by an editor`,
+          } } } },
+        },
+      })
+      return { success: true }
     }),
 
   stats: protectedProcedure.query(async ({ ctx }) => {

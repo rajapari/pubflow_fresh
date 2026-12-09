@@ -26,6 +26,8 @@ import io
 import pikepdf
 from flask import Flask, request, jsonify
 
+from anonymize import anonymize
+
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB — print-ready PDFs
 
@@ -221,3 +223,31 @@ def merge():
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=4200)
+
+
+@app.route('/anonymize', methods=['POST'])
+def anonymize_route():
+    """Blind-review copy of a manuscript (see anonymize.py).
+
+    Body: {"file": <base64>, "kind": "docx"|"odt"|"pdf"|"latex"|"markdown"|"rtf"|"zip",
+           "people": [{"given", "family", "name", "email", "orcid", "affiliation"}, ...]}
+    → {"status": "done", "file": <base64>, "report": {...}}
+    | {"status": "unsupported"|"error", "report": {"reason": ...}}
+    A file that can't be processed is a 200 with a status, not an HTTP error:
+    it's an outcome the editor needs to see, not a failure to retry.
+    """
+    data = request.get_json(silent=True) or {}
+    if not data.get('file') or not data.get('kind'):
+        return jsonify({'error': 'Missing "file" (base64) or "kind" in request body'}), 400
+    try:
+        raw = base64.b64decode(data['file'])
+    except Exception:
+        return jsonify({'error': 'Invalid base64 in "file" field'}), 400
+    try:
+        status, out, report = anonymize(raw, data['kind'], data.get('people') or [])
+    except Exception as e:  # noqa: BLE001 — damaged file etc.
+        return jsonify({'status': 'error', 'report': {'reason': f'The file could not be processed: {e}'}})
+    body = {'status': status, 'report': report}
+    if out is not None:
+        body['file'] = base64.b64encode(out).decode('ascii')
+    return jsonify(body)

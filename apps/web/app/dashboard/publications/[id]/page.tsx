@@ -455,7 +455,9 @@ export default function PublicationDetailPage() {
                 <span>
                   <span className="block text-sm font-medium text-gray-900">Double-blind review</span>
                   <span className="block text-xs text-gray-500">
-                    Peer reviewers never see the author&apos;s name or email for this journal&apos;s submissions.
+                    Peer reviewers never see who wrote the paper. They get an anonymized copy of the manuscript
+                    (names, emails, ORCIDs, affiliations and file metadata removed), which editors can check and
+                    replace on each submission&apos;s page.
                   </span>
                 </span>
               </label>

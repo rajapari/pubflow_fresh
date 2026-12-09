@@ -40,7 +40,7 @@ const ACCEPTED_MIME: Record<string, string> = {
   'application/x-7z-compressed':                     '7-Zip archive (.7z)',
 }
 
-const ACCEPT_EXTENSIONS = '.docx,.doc,.odt,.rtf,.tex,.latex,.ltx,.md,.markdown,.txt,.pdf,.zip,.7z'
+export const ACCEPT_EXTENSIONS = '.docx,.doc,.odt,.rtf,.tex,.latex,.ltx,.md,.markdown,.txt,.pdf,.zip,.7z'
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -48,7 +48,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-function detectMime(file: File): string {
+export function detectMime(file: File): string {
   // Browser may not set MIME for .tex, .rtf, .md — fall back by extension
   if (file.type && ACCEPTED_MIME[file.type]) return file.type
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
