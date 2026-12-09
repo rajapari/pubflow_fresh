@@ -143,6 +143,31 @@ Added by migrations `20260705000000_add_stage_bots` and `20260705000001_copyedit
 
 Asset linkage rule ✅: intake writes `metadata.linkedToDeliverable = true` on SUPPLEMENTARY and GRAPHICAL_ABSTRACT assets. Publish-time consumers (portal, issue assembler, social bot) select assets by this flag + `assetType`.
 
+### 3.1 Publisher production setup ✅ (migration `20261210090000_publisher_setup`, built 2026-12-09)
+
+Publishers and journals carry the production rules the bots apply. Managed at **Publishers** (sidebar) and on a journal's **Production Setup** tab by `PRODUCTION_EDITOR`, `EDITOR_IN_CHIEF` or `SUPER_ADMIN` (`setupProcedure`).
+
+| Addition | Purpose |
+|---|---|
+| `UserRole.PRODUCTION_EDITOR` | Rank 55, below `SECTION_EDITOR`, so it never passes `editorProcedure`. It manages setup (`setupProcedure`) and runs production (`productionProcedure`: copyedit assign/approve, issues, artwork, typesetting, proofs, `advanceStatus` within `PRODUCTION_STATUSES` only). It has no peer review or decisions. |
+| `ProductionProfile` | `settings` JSON, one per publisher **or** per journal (CHECK: exactly one). Sections in `packages/types/src/production.ts`: `colour`, `artwork`, `page`, `preflight`, `validation`, `licence`, `typography`. |
+| `SetupFile` (`LOGO`, `COVER`, `AUTHOR_KIT`, `FONT`, `ICC_PROFILE`) | Uploaded to a publisher, journal or issue (CHECK: exactly one). The real bytes are checked on confirm. Fonts and ICC profiles are staff-only downloads. Logos and covers are public via `portal.imageUrl`. |
+| `StyleProfile.publisherId`, `LayoutTemplate.publisherId` | Defaults can now be set per publisher. |
+
+**Resolution.** Effective settings are merged section by section: journal, then publisher, then `DEFAULT_PRODUCTION_SETTINGS`. The defaults reproduce the pre-setup behaviour, so nothing changes until someone opts in. Default style profile and layout template are chosen the same way: journal, then publisher, then organisation (`apps/api/src/lib/production-scope.ts`).
+
+**Who reads what, at run time** (`apps/worker/src/lib/production-settings.ts` → `settingsForSubmission`):
+
+| Bot | Settings used |
+|---|---|
+| Image QA | `artwork` (photo vs 1-bit line-art minimum dpi, accepted formats); `colour.printColour` (CMYK required → RGB figures fail, greyscale allowed) |
+| Preflight | `preflight` (PDF/X version, OutputIntent required, trim-size and bleed checks, placed-image dpi), `page`, `colour` (expected ICC profile; RGB images fail for PDF/X-1a, otherwise warn) |
+| Pandoc (JATS/EPUB) | `validation.jatsFlavour` (writer `jats_archiving` / `jats_publishing` / `jats_articleauthoring`); `licence` → `<permissions>` copyright and licence; EPUB cover (issue cover, else journal cover); EPUB accessibility metadata |
+| XML/EPUB validator | `validation` (tag set via DOCTYPE, licence required, EPUB accessibility metadata required, warnings block publishing) |
+| LaTeX | `typography` body fonts (fontspec); all of the journal's fonts are shipped as resources when a template is used |
+| Scribus | Fonts written to the job's `~/.fonts` (⚠ not tested end to end) |
+| Submission | `licence.allowed` is enforced on `updateCompliance` and `submit`; the default licence is pre-selected; author kit files are listed on the submission form |
+
 ---
 
 ## 4. Stage-by-Stage Bot Catalog
