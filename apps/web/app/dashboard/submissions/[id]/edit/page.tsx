@@ -5,7 +5,8 @@ import { useParams, useRouter } from 'next/navigation'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { OptionalOrcidSchema, LICENSE_OPTIONS } from '@pubflow/types'
+import { OptionalOrcidSchema } from '@pubflow/types'
+import { AuthorKitList, licenceOptions, useAuthorInfo } from '@/components/ui/AuthorJournalInfo'
 import { trpc } from '@/lib/trpc-client'
 import { FormField, TextArea, Select, Button } from '@/components/ui/Form'
 import { OnlyOfficeEditor } from '@/components/ui/OnlyOfficeEditor'
@@ -70,6 +71,13 @@ export default function EditSubmissionPage() {
   }, [submissionData])
 
   const complianceValid = !!compliance.licenseType && compliance.agreeToCopyright
+
+  // The journal's licence choices and default (Licence & copyright setup).
+  const authorInfoQ = useAuthorInfo(submissionData?.publicationId)
+  const defaultLicence = authorInfoQ.data?.defaultLicence
+  React.useEffect(() => {
+    if (defaultLicence) setCompliance(c => (c.licenseType ? c : { ...c, licenseType: defaultLicence }))
+  }, [defaultLicence])
 
   const {
     register,
@@ -335,7 +343,7 @@ export default function EditSubmissionPage() {
                 label="License"
                 value={compliance.licenseType}
                 onChange={(e) => setCompliance(c => ({ ...c, licenseType: e.target.value }))}
-                options={LICENSE_OPTIONS}
+                options={licenceOptions(authorInfoQ.data)}
                 error={complianceTouched && !compliance.licenseType ? 'Choose a license for the published article' : undefined}
                 required
               />
@@ -348,7 +356,7 @@ export default function EditSubmissionPage() {
                     checked={compliance.agreeToCopyright}
                     onChange={(e) => setCompliance(c => ({ ...c, agreeToCopyright: e.target.checked }))}
                   />
-                  I confirm I have the right to publish this work and agree to the selected license and the journal&apos;s copyright/author terms.
+                  I confirm I have the right to publish this work and agree to the selected license and the journal&apos;s copyright/author terms{authorInfoQ.data ? <> (copyright: {authorInfoQ.data.copyrightHolder})</> : null}.
                   <span className="text-red-500">*</span>
                 </label>
                 {complianceTouched && !compliance.agreeToCopyright && (

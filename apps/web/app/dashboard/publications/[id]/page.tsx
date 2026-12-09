@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { formatDate } from '@/lib/utils'
 import { trpc } from '@/lib/trpc-client'
 import { toast } from 'sonner'
@@ -11,12 +11,14 @@ import {
 } from 'lucide-react'
 import { StyleProfilesPanel } from '@/components/ui/StyleProfilesPanel'
 import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
+import { ProductionSettingsPanel } from '@/components/ui/ProductionSettingsPanel'
+import { SetupFilesPanel } from '@/components/ui/SetupFilesPanel'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { useActionLock } from '@/hooks/useActionLock'
 import { useAuth } from '@/hooks/useAuth'
-import { hasMinRole, type UserRole } from '@pubflow/types'
+import { hasMinRole, isSetupManager, type UserRole } from '@pubflow/types'
 
 const CURRENT_YEAR = new Date().getFullYear()
 
@@ -39,8 +41,10 @@ export default function PublicationDetailPage() {
   // EDITOR_IN_CHIEF); issue.create/assign/remove are editorProcedure and
   // stay open to SECTION_EDITOR — hide only what the backend would 403 on.
   const canManage = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
-  // styleProfile.* and layoutTemplate.* mutations are editorProcedure.
-  const canEditProduction = !!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR')
+  // Production setup (settings, templates, style, files, author guidelines)
+  // belongs to production editors, chief editors and admins (setupProcedure).
+  const canEditProduction = !!user && isSetupManager(user.role)
+  const searchParams = useSearchParams()
   const { confirm, ConfirmDialog } = useConfirm()
   const { locked, guard } = useActionLock()
 
@@ -52,8 +56,10 @@ export default function PublicationDetailPage() {
   const assignM   = trpc.issue.assignSubmission.useMutation()
   const removeM   = trpc.issue.removeSubmission.useMutation()
   const updateM   = trpc.publication.update.useMutation()
+  const guidelinesM = trpc.publication.updateGuidelines.useMutation()
 
-  const [activeTab, setActiveTab]           = React.useState<Tab>('issues')
+  const [activeTab, setActiveTab]           = React.useState<Tab>(
+    (['issues', 'guidelines', 'production'] as const).find(t => t === searchParams.get('tab')) ?? 'issues')
   const [showCreate, setShowCreate]         = React.useState(false)
   const [expandedIssue, setExpandedIssue]  = React.useState<string | null>(null)
   const [assignTarget, setAssignTarget]    = React.useState<string | null>(null)
@@ -133,6 +139,16 @@ export default function PublicationDetailPage() {
   }
 
   const handleSaveGuidelines = async () => {
+    // Production editors may change the author guidelines only; reviewer
+    // instructions, APC and review mode stay with the editor-in-chief.
+    if (!canManage) {
+      try {
+        await guidelinesM.mutateAsync({ id: publicationId, submissionGuidelines: guidelines })
+        toast.success('Guidelines saved')
+        pubQ.refetch()
+      } catch (err: any) { toast.error(err.message ?? 'Failed to save') }
+      return
+    }
     try {
       await updateM.mutateAsync({
         id: publicationId,
@@ -163,6 +179,10 @@ export default function PublicationDetailPage() {
     )
   }
   if (!pub) return <p className="text-gray-500 py-8">Publication not found.</p>
+  const productionScope = {
+    kind: 'journal' as const, publicationId,
+    publisherId: pub.publisher?.id ?? null, publisherName: pub.publisher?.name ?? null,
+  }
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -186,8 +206,8 @@ export default function PublicationDetailPage() {
               <Plus size={14} /> New Issue
             </Button>
           )}
-          {activeTab === 'guidelines' && canManage && (
-            <Button onClick={handleSaveGuidelines} loading={updateM.isPending}>
+          {activeTab === 'guidelines' && (canManage || canEditProduction) && (
+            <Button onClick={handleSaveGuidelines} loading={updateM.isPending || guidelinesM.isPending}>
               Save Guidelines
             </Button>
           )}
@@ -380,6 +400,12 @@ export default function PublicationDetailPage() {
                       </div>
                     )}
 
+                    {isExpanded && (
+                      <div className="border-t border-gray-100 px-5 py-4">
+                        <SetupFilesPanel scope={{ issueId: issue.id }} kind="COVER" canEdit={canEditProduction} compact />
+                      </div>
+                    )}
+
                     {isExpanded && issue.submissions?.length === 0 && (
                       <div className="border-t border-gray-100 px-5 py-4 text-center text-sm text-gray-400">
                         No articles assigned yet
@@ -439,6 +465,7 @@ export default function PublicationDetailPage() {
               </div>
               <textarea
                 value={reviewerInstr}
+                readOnly={!canManage}
                 onChange={e => setReviewerInstr(e.target.value)}
                 rows={10}
                 placeholder={`Example:
@@ -454,6 +481,7 @@ export default function PublicationDetailPage() {
                 <input
                   type="checkbox"
                   checked={doubleBlindReview}
+                  disabled={!canManage}
                   onChange={e => setDoubleBlindReview(e.target.checked)}
                   className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
                 />
@@ -483,6 +511,7 @@ export default function PublicationDetailPage() {
                   <label className="block text-xs font-medium text-gray-600 mb-1">Amount</label>
                   <input
                     type="number" min="0" step="0.01" value={apcAmount}
+                    readOnly={!canManage}
                     onChange={e => setApcAmount(e.target.value)}
                     placeholder="e.g. 1500.00"
                     className="w-40 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
@@ -492,6 +521,7 @@ export default function PublicationDetailPage() {
                   <label className="block text-xs font-medium text-gray-600 mb-1">Currency</label>
                   <select
                     value={apcCurrency}
+                    disabled={!canManage}
                     onChange={e => setApcCurrency(e.target.value)}
                     className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                   >
@@ -504,9 +534,9 @@ export default function PublicationDetailPage() {
             </div>
           </div>
 
-          {canManage && (
+          {(canManage || canEditProduction) && (
             <div className="flex justify-end">
-              <Button onClick={handleSaveGuidelines} loading={updateM.isPending}>
+              <Button onClick={handleSaveGuidelines} loading={updateM.isPending || guidelinesM.isPending}>
                 Save Guidelines
               </Button>
             </div>
@@ -516,9 +546,37 @@ export default function PublicationDetailPage() {
 
       {/* ── Production setup tab ── */}
       {activeTab === 'production' && (
-        <div className="rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
-          <StyleProfilesPanel publicationId={publicationId} canEdit={canEditProduction} />
-          <LayoutTemplatesPanel publicationId={publicationId} canEdit={canEditProduction} />
+        <div className="space-y-6">
+          <p className="text-sm text-gray-500">
+            {pub.publisher
+              ? <>Everything here starts from the setup of <strong>{pub.publisher.name}</strong>. Customise a section to change it for this journal only.</>
+              : <>This journal isn&apos;t attached to a publisher; it uses the built-in defaults unless you customise them here.</>}
+          </p>
+          <section className="space-y-2">
+            <h2 className="text-base font-semibold text-gray-900">Production settings</h2>
+            <div className="rounded-xl border border-gray-200 bg-white">
+              <ProductionSettingsPanel scope={{ publicationId }} canEdit={canEditProduction} />
+            </div>
+          </section>
+          <section className="space-y-2">
+            <h2 className="text-base font-semibold text-gray-900">Templates &amp; style</h2>
+            <div className="rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+              <LayoutTemplatesPanel scope={productionScope} canEdit={canEditProduction} />
+              <StyleProfilesPanel scope={productionScope} canEdit={canEditProduction} />
+            </div>
+          </section>
+          <section className="space-y-2">
+            <h2 className="text-base font-semibold text-gray-900">Files &amp; branding</h2>
+            <div className="rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+              <SetupFilesPanel scope={{ publicationId }} kind="COVER" canEdit={canEditProduction} />
+              <SetupFilesPanel scope={{ publicationId }} kind="LOGO" canEdit={canEditProduction} inherited />
+              <SetupFilesPanel scope={{ publicationId }} kind="AUTHOR_KIT" canEdit={canEditProduction} inherited />
+              {canEditProduction && <>
+                <SetupFilesPanel scope={{ publicationId }} kind="FONT" canEdit={canEditProduction} inherited />
+                <SetupFilesPanel scope={{ publicationId }} kind="ICC_PROFILE" canEdit={canEditProduction} inherited />
+              </>}
+            </div>
+          </section>
         </div>
       )}
 

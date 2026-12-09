@@ -1,14 +1,16 @@
 'use client'
 
-// Copyediting style profiles for one journal: which style manual the
-// copyedit bot checks against, the reference (CSL) style, and in-house
-// rules passed to the AI copyeditor. A journal uses its own default
-// profile, else the organisation-wide default, else plain in-house style.
+// Copyediting style profiles for a journal or a publisher: which style
+// manual the copyedit bot checks against, the reference (CSL) style, and
+// in-house rules passed to the AI copyeditor. A journal uses its own default
+// profile, else its publisher's, else the organisation-wide default, else
+// plain in-house style.
 import React, { useState } from 'react'
 import { toast } from 'sonner'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { type Level, type PanelScope, levelOf, levelPhrase, levelText, levelsFor, listInput, mostSpecific, scopeInput } from '@/components/ui/production-scope'
 
 // Mirrors apps/worker/src/lib/style-manuals.ts (label + default CSL style).
 export const STYLE_MANUALS = [
@@ -42,18 +44,18 @@ const cslLabel = (c: string) => CSL_STYLES.find(s => s.value === c)?.label ?? c
 
 type Profile = {
   id: string; name: string; manual: string; cslStyle: string; houseRules: string[]
-  isDefault: boolean; publicationId: string | null
+  isDefault: boolean; publicationId: string | null; publisherId: string | null
 }
 
 type Form = {
   id?: string; name: string; manual: Manual; cslStyle: string; rules: string
-  allJournals: boolean; isDefault: boolean
+  level: Level; isDefault: boolean
 }
 
-const EMPTY: Form = { name: '', manual: 'APA7', cslStyle: 'apa', rules: '', allJournals: false, isDefault: true }
+const EMPTY: Omit<Form, 'level'> = { name: '', manual: 'APA7', cslStyle: 'apa', rules: '', isDefault: true }
 
-export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: string; canEdit: boolean }) {
-  const listQ   = trpc.styleProfile.list.useQuery({ publicationId })
+export function StyleProfilesPanel({ scope, canEdit }: { scope: PanelScope; canEdit: boolean }) {
+  const listQ   = trpc.styleProfile.list.useQuery(listInput(scope))
   const createM = trpc.styleProfile.create.useMutation()
   const updateM = trpc.styleProfile.update.useMutation()
   const deleteM = trpc.styleProfile.delete.useMutation()
@@ -61,9 +63,10 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
   const [form, setForm] = useState<Form | null>(null)
 
   const profiles = (listQ.data ?? []) as Profile[]
-  // Same resolution as the copyedit bot: journal default, then org default.
-  const inUse = profiles.find(p => p.isDefault && p.publicationId === publicationId)
-    ?? profiles.find(p => p.isDefault && p.publicationId === null)
+  // Same resolution as the copyedit bot: journal, publisher, organisation.
+  const inUse = mostSpecific(profiles.filter(p => p.isDefault))
+  const levels = levelsFor(scope)
+  const where = scope.kind === 'journal' ? 'this journal' : 'this publisher’s journals'
 
   const rulesOf = (text: string) => text.split('\n').map(r => r.trim()).filter(Boolean)
 
@@ -84,7 +87,7 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
       } else {
         await createM.mutateAsync({
           name: form.name.trim(), manual: form.manual, cslStyle: form.cslStyle, houseRules,
-          isDefault: form.isDefault, publicationId: form.allJournals ? undefined : publicationId,
+          isDefault: form.isDefault, ...scopeInput(scope, form.level),
         })
       }
       toast.success('Style profile saved')
@@ -108,9 +111,9 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
   const remove = async (p: Profile) => {
     if (!(await confirm({
       title: 'Delete style profile?',
-      message: p.publicationId
+      message: levelOf(p) === 'journal'
         ? `"${p.name}" will be deleted.`
-        : `"${p.name}" is shared by all journals. Deleting it affects every journal that relies on it.`,
+        : `"${p.name}" applies to ${levelText(p, scope)}. Deleting it affects every journal that relies on it.`,
       confirmLabel: 'Delete',
       danger: true,
     }))) return
@@ -135,14 +138,14 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
           </p>
         </div>
         {canEdit && !form && (
-          <Button variant="secondary" onClick={() => setForm({ ...EMPTY, isDefault: !inUse })}>New profile</Button>
+          <Button variant="secondary" onClick={() => setForm({ ...EMPTY, level: levels[0]!.level, isDefault: !inUse })}>New profile</Button>
         )}
       </div>
 
       <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
-        In use for this journal:{' '}
+        In use for {where}:{' '}
         {inUse
-          ? <><strong>{inUse.name}</strong> ({manualLabel(inUse.manual)}{inUse.publicationId ? '' : ', shared by all journals'})</>
+          ? <><strong>{inUse.name}</strong> ({manualLabel(inUse.manual)}, set for {levelText(inUse, scope)})</>
           : <><strong>In-house style</strong> (built-in default — no profile set up yet)</>}
       </p>
 
@@ -156,10 +159,10 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
                 <p className="font-medium text-gray-900">
                   {p.name}
                   {p.id === inUse?.id && <span className="ml-2 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">In use</span>}
-                  {p.isDefault && p.id !== inUse?.id && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">Default for all journals</span>}
+                  {p.isDefault && p.id !== inUse?.id && <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">Default for {levelText(p, scope)}</span>}
                 </p>
                 <p className="text-xs text-gray-500">
-                  {manualLabel(p.manual)} · references: {cslLabel(p.cslStyle)} · {p.publicationId ? 'this journal' : 'all journals'}
+                  {manualLabel(p.manual)} · references: {cslLabel(p.cslStyle)} · {levelText(p, scope)}
                   {p.houseRules.length > 0 && ` · ${p.houseRules.length} house rule${p.houseRules.length === 1 ? '' : 's'}`}
                 </p>
               </div>
@@ -171,7 +174,7 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
                   <button
                     onClick={() => setForm({
                       id: p.id, name: p.name, manual: p.manual as Manual, cslStyle: p.cslStyle,
-                      rules: p.houseRules.join('\n'), allJournals: p.publicationId === null, isDefault: p.isDefault,
+                      rules: p.houseRules.join('\n'), level: levelOf(p), isDefault: p.isDefault,
                     })}
                     className="text-gray-600 hover:underline"
                   >Edit</button>
@@ -223,15 +226,13 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
             {!form.id && (
               <fieldset className="text-xs font-medium text-gray-700">
                 Applies to
-                <div className="mt-2 flex gap-4 font-normal text-sm">
-                  <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={!form.allJournals} onChange={() => setForm({ ...form, allJournals: false })} />
-                    This journal
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={form.allJournals} onChange={() => setForm({ ...form, allJournals: true })} />
-                    All journals
-                  </label>
+                <div className="mt-2 flex flex-col gap-1.5 font-normal text-sm">
+                  {levels.map(l => (
+                    <label key={l.level} className="flex items-center gap-1.5">
+                      <input type="radio" checked={form.level === l.level} onChange={() => setForm({ ...form, level: l.level })} />
+                      {l.label}
+                    </label>
+                  ))}
                 </div>
               </fieldset>
             )}
@@ -251,7 +252,7 @@ export function StyleProfilesPanel({ publicationId, canEdit }: { publicationId: 
               onChange={e => setForm({ ...form, isDefault: e.target.checked })}
               className="h-4 w-4 rounded border-gray-300 text-brand-600 focus:ring-brand-500"
             />
-            Default {form.allJournals ? 'for all journals' : 'for this journal'}
+            Default for {levelPhrase(form.level, scope)}
           </label>
           <div className="flex gap-2">
             <Button onClick={save} loading={createM.isPending || updateM.isPending}>Save profile</Button>

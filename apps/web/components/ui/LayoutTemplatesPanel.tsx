@@ -1,20 +1,22 @@
 'use client'
 
-// Layout templates for one journal: upload the publisher's InDesign (IDML)
-// or LaTeX template, the porting bot turns it into a Scribus or LaTeX
-// template, and the default one per engine is what typesetting uses when
-// nobody picks a template explicitly (journal default, else organisation).
+// Layout templates for a journal or a publisher: upload the publisher's
+// InDesign (IDML) or LaTeX template, the porting bot turns it into a Scribus
+// or LaTeX template, and the default one per engine is what typesetting uses
+// when nobody picks a template explicitly (journal default, else publisher,
+// else organisation).
 import React, { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { formatDate } from '@/lib/utils'
+import { type Level, type PanelScope, levelOf, levelText, levelsFor, listInput, mostSpecific, scopeInput } from '@/components/ui/production-scope'
 
 type Template = {
   id: string; name: string; sourceFormat: string; targetEngine: string
   status: 'DRAFT' | 'PROCESSING' | 'READY' | 'FAILED'; errorMessage: string | null
-  isDefault: boolean; publicationId: string | null; updatedAt: string | Date
+  isDefault: boolean; publicationId: string | null; publisherId: string | null; updatedAt: string | Date
 }
 
 const ENGINES = [
@@ -45,11 +47,11 @@ function sourceFormatOf(filename: string): 'IDML' | 'LATEX' | { error: string } 
 // Bot errors are stored as String(err) ("Error: ...").
 const cleanError = (m: string | null) => (m ?? '').replace(/^Error:\s*/, '')
 
-export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId: string; canEdit: boolean }) {
+export function LayoutTemplatesPanel({ scope, canEdit }: { scope: PanelScope; canEdit: boolean }) {
   const utils = trpc.useUtils()
   // Poll while the porting bot is working on something.
   const [converting, setConverting] = useState(false)
-  const listQ = trpc.layoutTemplate.list.useQuery({ publicationId }, { refetchInterval: converting ? 3000 : false })
+  const listQ = trpc.layoutTemplate.list.useQuery(listInput(scope), { refetchInterval: converting ? 3000 : false })
   React.useEffect(() => {
     setConverting(((listQ.data ?? []) as Template[]).some(t => t.status === 'DRAFT' || t.status === 'PROCESSING'))
   }, [listQ.data])
@@ -65,19 +67,19 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
   const [name, setName] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [engine, setEngine] = useState<'LATEX' | 'SCRIBUS'>('LATEX')
-  const [allJournals, setAllJournals] = useState(false)
+  const levels = levelsFor(scope)
+  const [level, setLevel] = useState<Level>(levels[0]!.level)
   const [makeDefault, setMakeDefault] = useState(true)
   const [uploading, setUploading] = useState(false)
 
   const templates = (listQ.data ?? []) as Template[]
   const inUse = (e: string) =>
-    templates.find(t => t.targetEngine === e && t.status === 'READY' && t.isDefault && t.publicationId === publicationId)
-    ?? templates.find(t => t.targetEngine === e && t.status === 'READY' && t.isDefault && t.publicationId === null)
+    mostSpecific(templates.filter(t => t.targetEngine === e && t.status === 'READY' && t.isDefault))
 
   const fmt = file ? sourceFormatOf(file.name) : null
 
   const reset = () => {
-    setAdding(false); setName(''); setFile(null); setEngine('LATEX'); setAllJournals(false); setMakeDefault(true)
+    setAdding(false); setName(''); setFile(null); setEngine('LATEX'); setLevel(levels[0]!.level); setMakeDefault(true)
     if (fileRef.current) fileRef.current.value = ''
   }
 
@@ -96,7 +98,7 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
       await createM.mutateAsync({
         name: name.trim(), sourceMinioKey: minioKey, sourceFormat: fmt,
         targetEngine: fmt === 'LATEX' ? 'LATEX' : engine,
-        publicationId: allJournals ? undefined : publicationId,
+        ...scopeInput(scope, level),
         isDefault: makeDefault,
       })
       toast.success('Template uploaded — converting now')
@@ -126,9 +128,9 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
   const remove = async (t: Template) => {
     if (!(await confirm({
       title: 'Delete layout template?',
-      message: t.publicationId
+      message: levelOf(t) === 'journal'
         ? `"${t.name}" will be deleted.`
-        : `"${t.name}" is shared by all journals. Deleting it affects every journal that relies on it.`,
+        : `"${t.name}" applies to ${levelText(t, scope)}. Deleting it affects every journal that relies on it.`,
       confirmLabel: 'Delete',
       danger: true,
     }))) return
@@ -143,7 +145,7 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
           <h2 className="text-sm font-semibold text-gray-900">Layout templates</h2>
           <p className="mt-0.5 text-xs text-gray-500">
             Upload the publisher&apos;s InDesign (IDML) or LaTeX class (.cls) template. It&apos;s converted into a Scribus or LaTeX
-            template, and the default one is used whenever this journal&apos;s articles are typeset with that engine.
+            template, and the default one is used whenever {scope.kind === 'journal' ? 'this journal’s' : 'this publisher’s'} articles are typeset with that engine.
             IDML conversion keeps page size, margins, columns, fonts and paragraph styles — have a designer check
             the result.
           </p>
@@ -157,7 +159,7 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
           return (
             <li key={e.value} className="rounded-lg bg-gray-50 px-3 py-2 text-gray-700">
               {e.label}:{' '}
-              {t ? <><strong>{t.name}</strong>{t.publicationId ? '' : ' (all journals)'}</>
+              {t ? <><strong>{t.name}</strong> ({levelText(t, scope)})</>
                 : e.value === 'LATEX' ? <span className="text-gray-500">built-in article layout</span>
                 : <span className="text-amber-700">none — Scribus typesetting needs a template</span>}
             </li>
@@ -182,13 +184,13 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
                       {used && <span className="ml-1.5 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">In use</span>}
                       {t.isDefault && !used && (
                         <span className="ml-1.5 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
-                          {t.status === 'READY' ? 'Default for all journals' : 'Default once ready'}
+                          {t.status === 'READY' ? `Default for ${levelText(t, scope)}` : 'Default once ready'}
                         </span>
                       )}
                     </p>
                     <p className="text-xs text-gray-500">
                       {t.sourceFormat === 'IDML' ? 'InDesign' : 'LaTeX'} → {engineName(t.targetEngine)} ·{' '}
-                      {t.publicationId ? 'this journal' : 'all journals'} · updated {formatDate(t.updatedAt as string)}
+                      {levelText(t, scope)} · updated {formatDate(t.updatedAt as string)}
                     </p>
                   </div>
                   <div className="flex shrink-0 gap-3 text-xs">
@@ -247,13 +249,12 @@ export function LayoutTemplatesPanel({ publicationId, canEdit }: { publicationId
             )}
             <fieldset className="text-xs font-medium text-gray-700">
               Applies to
-              <div className="mt-2 flex gap-4 font-normal text-sm">
-                <label className="flex items-center gap-1.5">
-                  <input type="radio" checked={!allJournals} onChange={() => setAllJournals(false)} /> This journal
-                </label>
-                <label className="flex items-center gap-1.5">
-                  <input type="radio" checked={allJournals} onChange={() => setAllJournals(true)} /> All journals
-                </label>
+              <div className="mt-2 flex flex-col gap-1.5 font-normal text-sm">
+                {levels.map(l => (
+                  <label key={l.level} className="flex items-center gap-1.5">
+                    <input type="radio" checked={level === l.level} onChange={() => setLevel(l.level)} /> {l.label}
+                  </label>
+                ))}
               </div>
             </fieldset>
           </div>

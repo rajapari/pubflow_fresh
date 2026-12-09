@@ -14,7 +14,7 @@ import {
   CheckCircle, XCircle, RefreshCw, Download, UserPlus, Eye,
 } from 'lucide-react'
 
-const EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN']
+const EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'SUPER_ADMIN']
 const PDF_FORMATS = ['PDF_PRINT', 'PDF_WEB']
 const FORMAT_LABEL: Record<string, string> = {
   PDF_PRINT: 'PDF (Print)', PDF_WEB: 'PDF (Web)', HTML: 'HTML', EPUB: 'EPUB', JATS_XML: 'JATS XML',
@@ -49,6 +49,10 @@ export default function ProofReviewPage() {
   const outputsQ  = trpc.proofReview.listOutputs.useQuery({ submissionId })
   const editorsQ  = trpc.user.list.useQuery(
     { role: 'SECTION_EDITOR' },
+    { enabled: isEditor }
+  )
+  const productionEditorsQ = trpc.user.list.useQuery(
+    { role: 'PRODUCTION_EDITOR' },
     { enabled: isEditor }
   )
   const proofReadersQ = trpc.user.list.useQuery(
@@ -119,6 +123,7 @@ export default function ProofReviewPage() {
 
   const allAssignees = [
     ...(editorsQ.data ?? []),
+    ...(productionEditorsQ.data ?? []),
     ...(proofReadersQ.data ?? []),
   ]
 

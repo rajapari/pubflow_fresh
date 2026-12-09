@@ -68,6 +68,7 @@ export const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN:     'Super Admin',
   EDITOR_IN_CHIEF: 'Editor in Chief',
   SECTION_EDITOR:  'Section Editor',
+  PRODUCTION_EDITOR: 'Production Editor',
   COPY_EDITOR:     'Copy Editor',
   ARTWORK_EDITOR:  'Artwork Editor',
   TYPESETTER:      'Typesetter',

@@ -1,11 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { ArrowLeft, CheckCircle, ChevronDown, ChevronUp, Upload, PenLine } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
-import { LICENSE_OPTIONS } from '@pubflow/types'
+import { AuthorKitList, licenceOptions, useAuthorInfo } from '@/components/ui/AuthorJournalInfo'
 import { trpc } from '@/lib/trpc-client'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { AssetUpload } from '@/components/ui/AssetUpload'
@@ -66,6 +66,13 @@ export default function UploadManuscriptPage() {
   }, [sub])
 
   const complianceValid = !!compliance.licenseType && compliance.agreeToCopyright
+
+  // The journal's licence choices and default (Licence & copyright setup).
+  const authorInfoQ = useAuthorInfo((sub as any)?.publicationId)
+  const defaultLicence = authorInfoQ.data?.defaultLicence
+  React.useEffect(() => {
+    if (defaultLicence) setCompliance(c => (c.licenseType ? c : { ...c, licenseType: defaultLicence }))
+  }, [defaultLicence])
 
   const handleManuscriptComplete = async () => {
     setManuscriptReady(true)
@@ -189,6 +196,8 @@ export default function UploadManuscriptPage() {
           <p className="text-sm text-gray-700">{(sub as any).publication?.title ?? '—'}</p>
         </div>
       </div>
+
+      <AuthorKitList publicationId={(sub as any).publicationId} />
 
       {/* ── Section 1: Manuscript ── */}
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -387,7 +396,7 @@ export default function UploadManuscriptPage() {
             label="License"
             value={compliance.licenseType}
             onChange={(e) => setCompliance(c => ({ ...c, licenseType: e.target.value }))}
-            options={LICENSE_OPTIONS}
+            options={licenceOptions(authorInfoQ.data)}
             error={complianceTouched && !compliance.licenseType ? 'Choose a license for the published article' : undefined}
             required
           />
@@ -400,7 +409,7 @@ export default function UploadManuscriptPage() {
                 checked={compliance.agreeToCopyright}
                 onChange={(e) => setCompliance(c => ({ ...c, agreeToCopyright: e.target.checked }))}
               />
-              I confirm I have the right to publish this work and agree to the selected license and the journal&apos;s copyright/author terms.
+              I confirm I have the right to publish this work and agree to the selected license and the journal&apos;s copyright/author terms{authorInfoQ.data ? <> (copyright: {authorInfoQ.data.copyrightHolder})</> : null}.
               <span className="text-red-500">*</span>
             </label>
             {complianceTouched && !compliance.agreeToCopyright && (

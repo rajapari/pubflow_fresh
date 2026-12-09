@@ -10,6 +10,7 @@ import { FormField, TextArea, Select, Button } from '@/components/ui/Form'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { AlertCircle } from 'lucide-react'
+import { AuthorKitList } from '@/components/ui/AuthorJournalInfo'
 
 const CreateSubmissionSchema = z.object({
   publicationId: z.string().min(1, 'Please select a publication').uuid('Please select a publication'),
@@ -223,6 +224,8 @@ export default function NewSubmissionPage() {
                 </p>
               </div>
             )}
+
+            {selectedPub && <AuthorKitList publicationId={selectedPub.id} />}
 
             <FormField
               label="Title"

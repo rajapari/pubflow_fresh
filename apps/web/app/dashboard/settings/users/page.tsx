@@ -8,6 +8,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 
 const ROLE_OPTIONS = [
   { value: 'SECTION_EDITOR',  label: 'Section Editor' },
+  { value: 'PRODUCTION_EDITOR', label: 'Production Editor' },
   { value: 'COPY_EDITOR',     label: 'Copy Editor' },
   { value: 'ARTWORK_EDITOR',  label: 'Artwork Editor' },
   { value: 'TYPESETTER',      label: 'Typesetter' },
@@ -20,6 +21,7 @@ const ALL_ROLES = [
   { value: 'SUPER_ADMIN',     label: 'Super Admin' },
   { value: 'EDITOR_IN_CHIEF', label: 'Editor in Chief' },
   { value: 'SECTION_EDITOR',  label: 'Section Editor' },
+  { value: 'PRODUCTION_EDITOR', label: 'Production Editor' },
   { value: 'COPY_EDITOR',     label: 'Copy Editor' },
   { value: 'ARTWORK_EDITOR',  label: 'Artwork Editor' },
   { value: 'TYPESETTER',      label: 'Typesetter' },

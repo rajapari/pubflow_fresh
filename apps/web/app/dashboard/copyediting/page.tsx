@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { PenLine, CheckCircle, Clock, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { isProductionManager, type UserRole } from '@pubflow/types'
 import { useActionLock } from '@/hooks/useActionLock'
 
 type FilterKey = 'ALL' | 'ASSIGNED' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REVISION_REQUESTED'
@@ -25,7 +26,7 @@ export default function CopyEditingPage() {
   const router = useRouter()
   const { user } = useAuth()
   const [filter, setFilter] = React.useState<FilterKey>('ALL')
-  const isEditor = user?.role === 'EDITOR_IN_CHIEF' || user?.role === 'SECTION_EDITOR'
+  const isEditor = !!user && isProductionManager(user.role as UserRole)
   const { locked, guard } = useActionLock()
 
   const { data, isLoading, refetch } = trpc.copyEdit.list.useQuery({ page: 1, limit: 50 })

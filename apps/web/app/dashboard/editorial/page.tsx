@@ -51,7 +51,12 @@ export default function EditorialPage() {
   // (rank >= SECTION_EDITOR) on the backend — guarding the buttons here too
   // instead of relying only on the Sidebar nav not linking here.
   const canAssign = !!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR')
-  const [activeTab, setActiveTab]       = useState<TabKey>('incoming')
+  // A production editor runs production only: no peer review or decisions,
+  // so they get the Production tab alone (the backend enforces the same).
+  const productionOnly = user?.role === 'PRODUCTION_EDITOR'
+  const canAssignCopyEditor = canAssign || productionOnly
+  const visibleTabs = productionOnly ? TABS.filter(t => t.key === 'production') : TABS
+  const [activeTab, setActiveTab]       = useState<TabKey>(productionOnly ? 'production' : 'incoming')
   const [page, setPage]                 = useState(1)
   const [assignModal, setAssignModal]   = useState<AssignModal | null>(null)
   const [decisionModal, setDecisionModal] = useState<DecisionModal | null>(null)
@@ -59,7 +64,7 @@ export default function EditorialPage() {
   const { locked, guard } = useActionLock()
   const { confirm, ConfirmDialog } = useConfirm()
 
-  const tab = TABS.find(t => t.key === activeTab)!
+  const tab = visibleTabs.find(t => t.key === activeTab) ?? visibleTabs[0]!
   // TABS use `as const` so statuses are narrow tuples; cast for runtime comparisons
   const statuses = tab.statuses as unknown as string[]
 
@@ -223,12 +228,12 @@ Assign this reviewer anyway?`,
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-gray-200">
-        {TABS.map((t) => (
+        {visibleTabs.map((t) => (
           <button
             key={t.key}
             onClick={() => { setActiveTab(t.key); setPage(1) }}
             className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-              activeTab === t.key
+              tab.key === t.key
                 ? 'border-brand-500 text-brand-600'
                 : 'border-transparent text-gray-500 hover:text-gray-700'
             }`}
@@ -300,7 +305,7 @@ Assign this reviewer anyway?`,
                           {/* Assign copy editor — the only way ACCEPTED should
                               move to COPY_EDITING; creates the actual CopyEdit
                               task instead of silently skipping it. */}
-                          {canAssign && sub.status === 'ACCEPTED' && (
+                          {canAssignCopyEditor && sub.status === 'ACCEPTED' && (
                             <button
                               onClick={() => setCopyEditModal({ submissionId: sub.id, submissionTitle: sub.title })}
                               className="flex items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition-colors"

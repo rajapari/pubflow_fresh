@@ -8,13 +8,14 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { Upload, CheckCircle, ArrowLeft, Download, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
+import { isProductionManager, type UserRole } from '@pubflow/types'
 import { formatDate } from '@/lib/utils'
 
 export default function CopyEditTaskPage() {
   const { id } = useParams<{ id: string }>()
   const router  = useRouter()
   const { user } = useAuth()
-  const isEditor = user?.role === 'EDITOR_IN_CHIEF' || user?.role === 'SECTION_EDITOR'
+  const isEditor = !!user && isProductionManager(user.role as UserRole)
 
   const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id })
 

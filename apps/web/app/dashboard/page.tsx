@@ -26,10 +26,10 @@ export default function DashboardPage() {
   // Mirrors Sidebar.tsx's per-item role lists — an author has no business in
   // any of these editorial-production areas and would only find 403s there.
   const quickLinksAll = [
-    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PEER_REVIEWER'] },
-    { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets',      roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','ARTWORK_EDITOR'] },
-    { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs', roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','TYPESETTER'] },
-    { label: 'Proofing',    href: '/dashboard/proofing',    icon: Eye,      desc: 'Proof review sign-off workflow',           roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PROOF_READER'] },
+    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','PEER_REVIEWER'] },
+    { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets',      roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','ARTWORK_EDITOR'] },
+    { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs', roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','TYPESETTER'] },
+    { label: 'Proofing',    href: '/dashboard/proofing',    icon: Eye,      desc: 'Proof review sign-off workflow',           roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','PROOF_READER'] },
   ]
   const quickLinks = quickLinksAll.filter(ql => !!user && ql.roles.includes(user.role))
 

@@ -61,6 +61,11 @@ export default function JournalHomePage({ params }: { params: { tenantSlug: stri
             href={`/${tenantSlug}/articles?publicationId=${pub.id}`}
             className="group rounded-xl border border-gray-200 bg-white p-6 shadow-sm transition hover:border-brand-300 hover:shadow-md"
           >
+            {(pub.coverId || pub.logoId) && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/${tenantSlug}/image/${pub.coverId ?? pub.logoId}`} alt=""
+                className="mb-4 h-32 w-full rounded-lg bg-gray-50 object-contain" />
+            )}
             <div className="mb-3 flex items-center justify-between">
               <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700">
                 {pub.type?.replace('_', ' ')}
@@ -70,6 +75,7 @@ export default function JournalHomePage({ params }: { params: { tenantSlug: stri
               )}
             </div>
             <h2 className="font-semibold text-gray-900 group-hover:text-brand-600">{pub.title}</h2>
+            {pub.publisherName && <p className="text-xs text-gray-500">{pub.publisherName}</p>}
             {pub.description && (
               <p className="mt-2 text-sm text-gray-500 line-clamp-2">{pub.description}</p>
             )}

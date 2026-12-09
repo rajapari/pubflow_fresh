@@ -22,9 +22,10 @@ export default function PublicationsPage() {
   const canManage = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
   const { confirm, ConfirmDialog } = useConfirm()
   const [showCreate, setShowCreate] = useState(false)
-  const [form, setForm] = useState({ title: '', type: 'JOURNAL' as const, issn: '', isbn: '', description: '' })
+  const [form, setForm] = useState({ title: '', type: 'JOURNAL' as const, issn: '', isbn: '', description: '', publisherId: '' })
 
   const pubsQ   = trpc.publication.list.useQuery()
+  const publishersQ = trpc.publisher.list.useQuery(undefined, { enabled: canManage && showCreate })
   const createM = trpc.publication.create.useMutation()
   const archiveM = trpc.publication.archive.useMutation()
 
@@ -37,10 +38,11 @@ export default function PublicationsPage() {
         issn: form.issn || undefined,
         isbn: form.isbn || undefined,
         description: form.description || undefined,
+        publisherId: form.publisherId || undefined,
       })
       toast.success('Publication created')
       setShowCreate(false)
-      setForm({ title: '', type: 'JOURNAL', issn: '', isbn: '', description: '' })
+      setForm({ title: '', type: 'JOURNAL', issn: '', isbn: '', description: '', publisherId: '' })
       pubsQ.refetch()
     } catch (err: any) {
       toast.error(err.message ?? 'Failed to create publication')
@@ -109,6 +111,7 @@ export default function PublicationsPage() {
               </div>
 
               <h2 className="text-base font-semibold text-gray-900 mb-1">{pub.title}</h2>
+              {pub.publisher?.name && <p className="text-xs text-gray-500">{pub.publisher.name}</p>}
 
               {pub.issn && <p className="text-xs text-gray-500">ISSN: {pub.issn}</p>}
               {pub.isbn && <p className="text-xs text-gray-500">ISBN: {pub.isbn}</p>}
@@ -159,6 +162,19 @@ export default function PublicationsPage() {
                   placeholder="e.g. Journal of Computational Science"
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Publisher</label>
+                <select
+                  value={form.publisherId}
+                  onChange={e => setForm(f => ({ ...f, publisherId: e.target.value }))}
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  <option value="">None — use the built-in production defaults</option>
+                  {(publishersQ.data ?? []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <p className="mt-1 text-xs text-gray-500">The journal follows this publisher&apos;s production setup.</p>
               </div>
 
               <div>

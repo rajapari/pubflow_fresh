@@ -15,7 +15,7 @@ import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 // the backend, but this page is reachable by the submission's own author
 // (to upload/manage their figures), who would otherwise see buttons that
 // always 403.
-const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF']
+const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF']
 
 export default function AssetsPage() {
   const params = useParams()

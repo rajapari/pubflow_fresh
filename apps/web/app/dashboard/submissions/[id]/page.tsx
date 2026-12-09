@@ -236,7 +236,7 @@ export default function SubmissionDetailPage() {
 
           {/* Same roles proofReview.listForSubmission allows. */}
           {['TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status)
-            && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
+            && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
             <div className="mt-4">
               <Link href={`/dashboard/submissions/${sub.id}/proof-review`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-700 hover:bg-violet-100">

@@ -74,6 +74,11 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
         {/* Publication + issue badge */}
         {art.publication && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
+            {(art.issue?.coverId ?? art.publication.coverId) && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/${tenantSlug}/image/${art.issue?.coverId ?? art.publication.coverId}`} alt=""
+                className="mr-1 h-16 w-auto rounded border border-gray-200 object-contain" />
+            )}
             <Link href={`/${tenantSlug}/articles?publicationId=${art.publication.id}`}
               className="text-sm font-medium text-brand-600 hover:underline">
               {art.publication.title}
@@ -166,6 +171,23 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
                 />
               ))}
             </div>
+          </section>
+        )}
+
+        {/* Licence & copyright */}
+        {(art.licence || art.copyright) && (
+          <section className="mt-8 border-t border-gray-100 pt-5 text-xs text-gray-500">
+            {art.copyright && <p>{art.copyright}.</p>}
+            {art.licence && (
+              <p className="mt-1">
+                {art.licence.url
+                  ? <>Published under the{' '}
+                      <a href={art.licence.url} target="_blank" rel="license noopener noreferrer" className="text-brand-600 hover:underline">
+                        {art.licence.label}
+                      </a>{' '}licence.</>
+                  : <>{art.licence.label}.</>}
+              </p>
+            )}
           </section>
         )}
       </article>
