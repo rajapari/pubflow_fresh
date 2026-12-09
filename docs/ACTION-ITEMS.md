@@ -39,7 +39,8 @@ Found by reading the code against the workflow; none of these is fixed yet.
 |---|---|---|---|
 | ✅ Fixed 2026-12-08 | ~~**XML/EPUB validation doesn't gate publishing.**~~ Issue publishing now refuses while an article's newest JATS XML or EPUB failed validation or hasn't finished it. The generic status change can't publish either. | | |
 | ✅ Fixed 2026-12-08 | ~~**No way to withdraw a submission.**~~ There's now a Withdraw button on the submission page for the author or an editor, any time before acceptance. Open reviews are cancelled, and editors and reviewers are emailed. | | |
-| **High** | **Double-blind review only hides names in the app.** `doubleBlindReview` hides the author in the UI, but the manuscript file reviewers download still has the authors' names, affiliations and metadata. The Anonymizer bot isn't built. | Double-blind journals aren't actually blind. | `review.ts`; see Anonymizer in §4 |
+| ✅ Fixed 2026-12-09 | ~~**Double-blind review only hides names in the app.**~~ Reviewers on double-blind journals now get an anonymized copy made by the Anonymizer, and never the original. The author is also hidden in the submission data, list, history and statements. Found and fixed at the same time, for every journal: authors could see their reviewers' names, and anyone in the tenant could read any paper's reviews, including confidential notes. | | |
+| Medium | Old binary Word (.doc) and 7-Zip manuscripts can't be anonymized automatically. On double-blind journals an editor has to upload the anonymized copy. Supplementary files aren't anonymized, but reviewers can't download them either. | An extra manual step for those formats. | `services/preflight/anonymize.py` |
 | ✅ Fixed 2026-12-08 | ~~Artwork editors are emailed using the **copy-edit assignment** template.~~ They now get their own "Artwork ready for review" email. | | |
 | Medium | SVG and EPS figures get **no quality check at all**, because the image service (Pillow) can't read them. They wait for manual approval, but nothing checks size, fonts or conversion. | Vector figures reach typesetting unchecked. | Vector Converter in §4 |
 | Medium | Login tokens (access and refresh) are kept in `localStorage`. | If any script injection (XSS) bug ever appears, sessions could be stolen. An existing design decision; review it before go-live. | `apps/web/lib/auth.ts` |
@@ -89,7 +90,7 @@ Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `
 |---|---|---|---|
 | Intake | Metadata Extraction (GROBID) | Auto-fill title/authors/refs | ⏳ |
 | Intake | Reference Validator (Crossref lookups) | Catch broken/fake references | ⏳ |
-| Peer review | **Anonymizer** | Required for real double-blind (see §2) | ⏳ **Recommended first** |
+| Peer review | Anonymizer | Real double-blind review | ✅ Built 2026-12-09 |
 | Peer review | Review Quality | Flag thin reviews | ⏳ |
 | Copyedit | Reference Styler (CSL) | Re-format references to journal style | ⏳ |
 | Copyedit | Author Query bot | Structured queries at copyedit (proof stage already has them) | ⏳ |
@@ -109,7 +110,7 @@ Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `
 ## 5. Suggested order
 
 1. ~~**Workflow fixes:** XML/EPUB publish gate, withdraw flow, artwork-editor email template~~ — done 2026-12-08.
-2. **Anonymizer**, if any journal will run double-blind review.
+2. ~~**Anonymizer**~~ — done 2026-12-09.
 3. **Editorial setup in the app:** style profiles, reviewer affiliations, default templates (items 6.1–6.3).
 4. **Staging environment** (item 8), which also lets you verify Copyleaks (item 2) and Stripe test mode (4.4).
 5. **Go-live credentials and deployment** (items 4 and 5).
