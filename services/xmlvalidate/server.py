@@ -13,11 +13,13 @@ EPUB: delegated to epubcheck (Java). When Java/epubcheck are unavailable
 failing — CI/production images always bundle it.
 """
 import base64
+import io
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
 from flask import Flask, request, jsonify
 from lxml import etree
@@ -141,6 +143,82 @@ def validate_epub(raw: bytes):
     return status, checks
 
 
+# ── Publisher rules (Publisher Setup › XML & EPUB validation) ───────────────
+
+JATS_DOCTYPE = {
+    'archiving': 'Journal Archiving and Interchange DTD',
+    'publishing': 'Journal Publishing DTD',
+    'articleauthoring': 'Article Authoring DTD',
+}
+JATS_FLAVOUR_LABEL = {
+    'archiving': 'Archiving and Interchange', 'publishing': 'Journal Publishing', 'articleauthoring': 'Article Authoring',
+}
+A11Y_PROPS = ['schema:accessMode', 'schema:accessModeSufficient', 'schema:accessibilityFeature',
+              'schema:accessibilityHazard', 'schema:accessibilitySummary']
+
+
+def jats_rule_checks(raw: bytes, rules):
+    checks, failed = [], False
+    try:
+        root = etree.fromstring(raw, parser=_XML_PARSER)
+    except etree.XMLSyntaxError:
+        return checks, False  # already reported as not-well-formed
+    flavour = rules.get('jatsFlavour')
+    if flavour in JATS_DOCTYPE:
+        public_id = root.getroottree().docinfo.public_id or ''
+        label = JATS_FLAVOUR_LABEL[flavour]
+        if not public_id:
+            checks.append(check('warning', 'no-doctype', f'No DOCTYPE — can\'t confirm the {label} tag set'))
+        elif JATS_DOCTYPE[flavour].lower() not in public_id.lower():
+            checks.append(check('error', 'wrong-tag-set', f'Uses "{public_id}"; the journal requires the JATS {label} tag set'))
+            failed = True
+        else:
+            checks.append(check('info', 'tag-set', f'JATS {label} tag set'))
+    if rules.get('requireLicense'):
+        lic = root.xpath(".//*[local-name()='permissions']/*[local-name()='license']")
+        if lic:
+            checks.append(check('info', 'has-license', 'Licence present in <permissions>'))
+        else:
+            checks.append(check('error', 'missing-license', 'No <license> in <permissions> — the journal requires the article licence in the XML'))
+            failed = True
+    return checks, failed
+
+
+def epub_rule_checks(raw: bytes, rules):
+    checks, failed = [], False
+    if not rules.get('requireAccessibility'):
+        return checks, failed
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        opf_name = next((n for n in z.namelist() if n.endswith('.opf')), None)
+        opf = z.read(opf_name).decode('utf-8', 'replace') if opf_name else ''
+    except zipfile.BadZipFile:
+        return [check('error', 'not-epub', 'Not a valid EPUB (ZIP) file')], True
+    missing = [p for p in A11Y_PROPS if f'property="{p}"' not in opf]
+    if missing:
+        checks.append(check('error', 'missing-accessibility-metadata',
+                            'Missing accessibility metadata: ' + ', '.join(m.split(':')[1] for m in missing)))
+        failed = True
+    else:
+        checks.append(check('info', 'accessibility-metadata', 'Accessibility metadata present'))
+    return checks, failed
+
+
+def apply_rules(kind, raw, status, checks, rules):
+    if not rules:
+        return status, checks
+    extra, failed = (jats_rule_checks if kind == 'jats' else epub_rule_checks)(raw, rules)
+    checks = checks + extra
+    if failed:
+        status = FAIL
+    elif status == PASS and any(c['level'] == 'warning' for c in extra):
+        status = WARN
+    if status == WARN and rules.get('warningsBlock'):
+        checks.append(check('error', 'warnings-block', 'The journal treats validation warnings as errors'))
+        status = FAIL
+    return status, checks
+
+
 @app.route('/health')
 def health():
     return jsonify({
@@ -163,6 +241,8 @@ def validate():
             status, checks = validate_epub(raw)
         else:
             return jsonify({'error': f'unknown kind: {kind}'}), 400
+        rules = d.get('rules') if isinstance(d.get('rules'), dict) else None
+        status, checks = apply_rules(kind, raw, status, checks, rules)
         return jsonify({'status': status, 'checks': checks})
     except subprocess.TimeoutExpired:
         return jsonify({'error': 'validation timed out'}), 504

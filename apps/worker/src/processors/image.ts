@@ -3,6 +3,7 @@ import type { Prisma } from '@pubflow/db'
 import { ImageJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
+import { settingsForSubmission } from '../lib/production-settings.js'
 
 export async function imageProcessor(job: Job) {
   const d = ImageJobSchema.parse(job.data)
@@ -42,18 +43,40 @@ export async function imageProcessor(job: Job) {
     const validColorModes = ['RGB','CMYK','GRAYSCALE','LAB']
     const colorMode = colorModeRaw && validColorModes.includes(colorModeRaw) ? colorModeRaw as 'RGB'|'CMYK'|'GRAYSCALE'|'LAB' : null
 
+    // The journal's artwork rules (Publisher Setup › Artwork / Colour):
+    // line art (1-bit bitmaps) and photos have separate minimum
+    // resolutions; CMYK may be required for print; formats may be limited.
+    const { settings } = await settingsForSubmission(d.submissionId)
+    const isLineArt = rawMetadata['bitmap'] === true
+    const targetDpi = isLineArt ? settings.artwork.lineArtMinDpi : settings.artwork.photoMinDpi
+    const kindLabel = isLineArt ? 'line art' : 'print'
+    // An explicit colour mode on the job wins; otherwise the journal's rule.
+    // Greyscale is fine for a CMYK journal (printed on the black plate).
+    const cmykRequired = settings.colour.printColour === 'CMYK_REQUIRED'
+    const targetColorMode = d.targetColorMode ?? (cmykRequired ? 'CMYK' : undefined)
+
     // Validation checks — worded for the editor and author, since these are
     // shown as the reason a file "needs revision".
     const validationIssues: string[] = [...(result.errors ?? [])]
-    const needsDpiFix = d.tasks.includes('VALIDATE_DPI') && (dpi === undefined || dpi < d.targetDpi)
+    const needsDpiFix = d.tasks.includes('VALIDATE_DPI') && (dpi === undefined || dpi < targetDpi)
     if (needsDpiFix) {
       validationIssues.push(dpi === undefined
-        ? `Resolution unknown — the file has no DPI information. Print needs at least ${d.targetDpi} dpi.`
-        : `Resolution is ${dpi} dpi — print needs at least ${d.targetDpi} dpi.`)
+        ? `Resolution unknown — the file has no DPI information. ${isLineArt ? 'Line art' : 'Print'} needs at least ${targetDpi} dpi.`
+        : `Resolution is ${dpi} dpi — ${kindLabel} needs at least ${targetDpi} dpi.`)
     }
 
-    const needsColorFix = d.tasks.includes('VALIDATE_COLORMODE') && !!d.targetColorMode && colorMode !== d.targetColorMode
-    if (needsColorFix) validationIssues.push(`Colour mode is ${colorMode ?? 'unknown'} — ${d.targetColorMode} is required.`)
+    const colourOk = colorMode === targetColorMode || (targetColorMode === 'CMYK' && colorMode === 'GRAYSCALE')
+    const needsColorFix = d.tasks.includes('VALIDATE_COLORMODE') && !!targetColorMode && !colourOk
+    if (needsColorFix) {
+      validationIssues.push(targetColorMode === 'CMYK'
+        ? `Colour mode is ${colorMode ?? 'unknown'} — this journal prints in CMYK, so colour figures must be CMYK (or greyscale).`
+        : `Colour mode is ${colorMode ?? 'unknown'} — ${targetColorMode} is required.`)
+    }
+
+    const format = typeof rawMetadata['format'] === 'string' ? rawMetadata['format'].toUpperCase() : null
+    const accepted = settings.artwork.acceptedFormats as readonly string[]
+    const wrongFormat = !!format && !accepted.includes(format)
+    if (wrongFormat) validationIssues.push(`${format} files aren't accepted by this journal — send ${accepted.join(', ')}.`)
 
     const finalStatus = validationIssues.length ? 'NEEDS_REVISION' : 'APPROVED'
 
@@ -67,8 +90,11 @@ export async function imageProcessor(job: Job) {
         width,
         height,
         colorMode,
-        targetDpi: d.targetDpi,
-        targetColorMode: d.targetColorMode,
+        targetDpi,
+        targetColorMode: targetColorMode ?? null,
+        lineArt: isLineArt,
+        format,
+        wrongFormat,
         issues: validationIssues,
       },
     } as Prisma.InputJsonValue

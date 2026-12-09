@@ -5,6 +5,7 @@ import { Queue, UnrecoverableError } from 'bullmq'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { getConnection } from '../lib/redis-connection.js'
+import { settingsForSubmission, safeFontName } from '../lib/production-settings.js'
 
 const preflightQueue = new Queue(QUEUES.PREFLIGHT, { connection: getConnection() })
 
@@ -52,11 +53,31 @@ export const MULTILINGUAL_PREAMBLE = String.raw`
 \babelfont[greek]{rm}{Noto Serif}
 `.trim()
 
+/** A journal's house body font (Publisher Setup › Typography) replaces
+ *  Latin Modern as the main font; the fallback chain for other scripts
+ *  stays. Files are compile resources in the working directory. */
+export interface BodyFont { regular: string; bold?: string; italic?: string; boldItalic?: string }
+
+export function preambleFor(bodyFont?: BodyFont | null): string {
+  if (!bodyFont) return MULTILINGUAL_PREAMBLE
+  const opts = [
+    'Path=./',
+    bodyFont.bold && `BoldFont=${bodyFont.bold}`,
+    bodyFont.italic && `ItalicFont=${bodyFont.italic}`,
+    bodyFont.boldItalic && `BoldItalicFont=${bodyFont.boldItalic}`,
+    'RawFeature={fallback=pubflowfallback}',
+  ].filter(Boolean).join(', ')
+  const line = String.raw`\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]`
+  // Function replacement: font names must never be read as `$` patterns.
+  return MULTILINGUAL_PREAMBLE.replace(line, () => String.raw`\setmainfont{` + bodyFont.regular + `}[${opts}]`)
+}
+
+
 // Word/ODT/Markdown manuscripts aren't LaTeX — sending their raw bytes to
 // the compiler is what produced "Missing \begin{document}". Convert them
 // with Pandoc first; it also hands back the embedded images as separate
 // files so the \includegraphics paths in its output resolve.
-async function convertToLatex(input: Buffer, inputFormat: string, documentClass: string) {
+async function convertToLatex(input: Buffer, inputFormat: string, documentClass: string, bodyFont?: BodyFont | null) {
   const res = await fetch(`${process.env.PANDOC_SERVICE_URL ?? 'http://localhost:4000'}/convert`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -65,7 +86,7 @@ async function convertToLatex(input: Buffer, inputFormat: string, documentClass:
       outputFormat: 'latex',
       content: input.toString('base64'),
       extractMedia: true,
-      variables: { documentclass: documentClass, 'header-includes': MULTILINGUAL_PREAMBLE },
+      variables: { documentclass: documentClass, 'header-includes': preambleFor(bodyFont) },
     }),
   })
   if (!res.ok) {
@@ -98,6 +119,30 @@ export async function latexProcessor(job: Job) {
       resources[clsName] = cls.toString('base64')
     }
 
+    // Publisher fonts: with a layout template every font the journal has is
+    // available (the .cls may load any of them by file name); without one,
+    // only the house body font chosen in Typography.
+    const prod = await settingsForSubmission(d.submissionId)
+    const typo = prod.settings.typography
+    const fonts = await prisma.setupFile.findMany({
+      where: {
+        kind: 'FONT',
+        OR: [{ publicationId: prod.publicationId }, ...(prod.publisherId ? [{ publisherId: prod.publisherId }] : [])],
+        ...(d.templateMinioKey ? {} : { id: { in: [typo.bodyRegular, typo.bodyBold, typo.bodyItalic, typo.bodyBoldItalic].filter((x): x is string => !!x) } }),
+      },
+      select: { id: true, filename: true, minioKey: true },
+    })
+    const fontName = new Map(fonts.map(f => [f.id, safeFontName(f.filename)]))
+    for (const f of fonts) resources[fontName.get(f.id)!] = (await downloadFromMinio(f.minioKey)).toString('base64')
+    const bodyFont: BodyFont | null = typo.bodyRegular && fontName.has(typo.bodyRegular)
+      ? {
+          regular: fontName.get(typo.bodyRegular)!,
+          bold: typo.bodyBold ? fontName.get(typo.bodyBold) : undefined,
+          italic: typo.bodyItalic ? fontName.get(typo.bodyItalic) : undefined,
+          boldItalic: typo.bodyBoldItalic ? fontName.get(typo.bodyBoldItalic) : undefined,
+        }
+      : null
+
     const payload: Record<string, unknown> = {
       engine: d.engine,
       documentClass: d.documentClass,
@@ -110,7 +155,7 @@ export async function latexProcessor(job: Job) {
     } else if (d.inputFormat === 'latex') {
       payload['source'] = input.toString('utf-8')
     } else {
-      const converted = await convertToLatex(input, d.inputFormat, d.documentClass)
+      const converted = await convertToLatex(input, d.inputFormat, d.documentClass, bodyFont)
       payload['source'] = converted.source
       // MULTILINGUAL_PREAMBLE needs LuaLaTeX (luaotfload fallbacks, babel
       // onchar, HarfBuzz shaping). An author's own .tex/.zip keeps the

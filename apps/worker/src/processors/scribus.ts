@@ -5,6 +5,7 @@ import { Queue } from 'bullmq'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { getConnection } from '../lib/redis-connection.js'
+import { settingsForSubmission, safeFontName } from '../lib/production-settings.js'
 
 const preflightQueue = new Queue(QUEUES.PREFLIGHT, { connection: getConnection() })
 
@@ -19,6 +20,17 @@ export async function scribusProcessor(job: Job) {
       ...d.assetMinioKeys.map(k => downloadFromMinio(k)),
     ])
 
+    // The publisher's licensed fonts (Publisher Setup › Files), installed for
+    // this run so the .sla's font references resolve instead of being
+    // substituted.
+    const prod = await settingsForSubmission(d.submissionId)
+    const fontRows = await prisma.setupFile.findMany({
+      where: { kind: 'FONT', OR: [{ publicationId: prod.publicationId }, ...(prod.publisherId ? [{ publisherId: prod.publisherId }] : [])] },
+      select: { filename: true, minioKey: true },
+    })
+    const fonts: Record<string, string> = {}
+    for (const f of fontRows) fonts[safeFontName(f.filename)] = (await downloadFromMinio(f.minioKey)).toString('base64')
+
     const res = await fetch(`${process.env.SCRIBUS_SERVICE_URL ?? 'http://localhost:5000'}/layout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -30,6 +42,7 @@ export async function scribusProcessor(job: Job) {
           data: a.toString('base64'),
         })),
         outputFormat: d.outputFormat,
+        fonts,
       }),
     })
     if (!res.ok) throw new Error(await res.text())

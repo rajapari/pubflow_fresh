@@ -9,21 +9,31 @@ import type { Prisma } from '@pubflow/db'
 import { XmlValidateJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio } from '../lib/storage.js'
+import { settingsForSubmission } from '../lib/production-settings.js'
 
 export async function xmlvalidateProcessor(job: Job) {
   const d = XmlValidateJobSchema.parse(job.data)
   try {
     const file = await downloadFromMinio(d.inputMinioKey)
 
+    // The journal's rules (Publisher Setup › XML & EPUB validation).
+    const { settings } = await settingsForSubmission(d.submissionId)
+    const rules = {
+      jatsFlavour:          settings.validation.jatsFlavour,
+      requireLicense:       settings.validation.requireLicenseInXml,
+      requireAccessibility: settings.validation.requireEpubAccessibility,
+      warningsBlock:        settings.validation.warningsBlockPublishing,
+    }
+
     const res = await fetch(`${process.env.XMLVALIDATE_SERVICE_URL ?? 'http://localhost:4300'}/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind: d.kind, content: file.toString('base64') }),
+      body: JSON.stringify({ kind: d.kind, content: file.toString('base64'), rules }),
     })
     if (!res.ok) throw new Error(await res.text())
 
     const body = await res.json() as { status: 'pass' | 'warn' | 'fail'; checks: unknown[] }
-    const validationReport = { ...body, ranAt: new Date().toISOString() }
+    const validationReport = { ...body, rules, ranAt: new Date().toISOString() }
 
     await prisma.output.update({
       where: { id: d.outputId },

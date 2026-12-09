@@ -1,4 +1,4 @@
-import base64, json, os, subprocess, tempfile
+import base64, json, os, re, subprocess, tempfile
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -21,6 +21,17 @@ def layout():
             out  = os.path.join(tmp, 'output.pdf')
 
             open(sla, 'wb').write(template_bytes)
+
+            # Publisher fonts for this run only: fontconfig reads ~/.fonts,
+            # so HOME points at the temp dir (below). Plain file names only.
+            fonts = d.get('fonts') or {}
+            font_dir = os.path.join(tmp, '.fonts')
+            os.makedirs(font_dir, exist_ok=True)
+            for name, b64 in fonts.items():
+                if not re.fullmatch(r'[A-Za-z0-9._-]+\.(otf|ttf|ttc)', name, re.IGNORECASE) or name.startswith('.'):
+                    return jsonify({'error': f'Invalid font file name: {name}'}), 400
+                with open(os.path.join(font_dir, name), 'wb') as fh:
+                    fh.write(base64.b64decode(b64))
             json.dump({'content': content_data, 'outputPath': out}, open(cont,'w'))
 
             env = os.environ.copy()
@@ -28,6 +39,7 @@ def layout():
                 'PUBFLOW_CONTENT_PATH': cont,
                 'PUBFLOW_OUTPUT_PATH':  out,
                 'DISPLAY': ':99',
+                'HOME': tmp,
             })
 
             xvfb = subprocess.Popen(['Xvfb',':99','-screen','0','1024x768x24'])

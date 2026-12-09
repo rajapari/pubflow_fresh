@@ -86,6 +86,12 @@ def extract_metadata(img):
         'dpi': _dpi(img),
         'colorMode': _color_mode(img),
         'iccProfile': _icc_profile_name(img),
+        # File format as Pillow decoded it (TIFF, JPEG, PNG, ...); MPO is a
+        # multi-picture JPEG from some cameras.
+        'format': 'JPEG' if img.format == 'MPO' else img.format,
+        # 1-bit black-and-white bitmap = line art, which journals usually
+        # require at a much higher resolution than photographs.
+        'bitmap': img.mode == '1',
     }
 
 

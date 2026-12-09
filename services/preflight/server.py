@@ -19,9 +19,16 @@ things from the roadmap that most commonly break real print jobs:
 
 Plus basic structural sanity: the file opens, has pages, and isn't
 encrypted in a way that would block printing.
+
+The publisher's production settings (Publisher Setup › PDF preflight,
+Colour & CMYK, Page size & bleed) arrive as `rules` and make these stricter:
+a required OutputIntent / PDF/X version, the expected output profile, the
+trim size and bleed, the effective resolution of placed images, and RGB
+images in a CMYK job. With no rules the checks behave exactly as before.
 """
 import base64
 import io
+import re
 
 import pikepdf
 from flask import Flask, request, jsonify
@@ -84,6 +91,165 @@ def check_fonts_embedded(pdf):
     return 'pass', 'All non-standard fonts are embedded'
 
 
+MM = 72 / 25.4  # PDF points per millimetre
+
+DEFAULT_RULES = {
+    'pdfxStandard': 'NONE',          # NONE | PDF_X_1A | PDF_X_3 | PDF_X_4
+    'outputIntent': 'RECOMMENDED',   # REQUIRED | RECOMMENDED
+    'iccProfile': None,              # {'label': str, 'match': [lowercase fragments]}
+    'checkTrimSize': False, 'trimWidthMm': None, 'trimHeightMm': None,
+    'requireBleed': False, 'bleedMm': 0,
+    'minImageDpi': 0,
+    'cmykRequired': False,
+}
+
+PDFX_PREFIX = {'PDF_X_1A': 'PDF/X-1', 'PDF_X_3': 'PDF/X-3', 'PDF_X_4': 'PDF/X-4'}
+PDFX_LABEL = {'PDF_X_1A': 'PDF/X-1a', 'PDF_X_3': 'PDF/X-3', 'PDF_X_4': 'PDF/X-4'}
+
+
+def _box(page, name):
+    box = page.get(name)
+    if box is None:
+        return None
+    try:
+        return [float(v) for v in box]
+    except (ValueError, TypeError):
+        return None
+
+
+def check_trim_size(pdf, rules):
+    """Every page's TrimBox (MediaBox when absent) matches the journal's
+    trim size within 1 mm, either orientation."""
+    want_w, want_h = rules['trimWidthMm'], rules['trimHeightMm']
+    wrong = []
+    for i, page in enumerate(pdf.pages, 1):
+        box = _box(page, '/TrimBox') or _box(page, '/MediaBox')
+        if not box:
+            continue
+        w, h = abs(box[2] - box[0]) / MM, abs(box[3] - box[1]) / MM
+        fits = (abs(w - want_w) <= 1 and abs(h - want_h) <= 1) or (abs(w - want_h) <= 1 and abs(h - want_w) <= 1)
+        if not fits:
+            wrong.append((i, w, h))
+    if wrong:
+        i, w, h = wrong[0]
+        more = f' (and {len(wrong) - 1} more page(s))' if len(wrong) > 1 else ''
+        return 'fail', f'Page {i} is {w:.0f} × {h:.0f} mm; the journal trim size is {want_w:g} × {want_h:g} mm{more}'
+    return 'pass', f'Every page is {want_w:g} × {want_h:g} mm'
+
+
+def check_bleed(pdf, rules):
+    """BleedBox extends at least `bleedMm` beyond the TrimBox on every side."""
+    need = rules['bleedMm'] * MM - 0.5  # half-point tolerance for rounding
+    short = 0
+    for page in pdf.pages:
+        trim = _box(page, '/TrimBox')
+        bleed = _box(page, '/BleedBox')
+        if not trim or not bleed:
+            short += 1
+            continue
+        if min(trim[0] - bleed[0], trim[1] - bleed[1], bleed[2] - trim[2], bleed[3] - trim[3]) < need:
+            short += 1
+    if short:
+        return 'fail', f'{short} page(s) have less than {rules["bleedMm"]:g} mm bleed (or no TrimBox/BleedBox)'
+    return 'pass', f'At least {rules["bleedMm"]:g} mm bleed on every page'
+
+
+def check_pdfx_version(pdf, rules):
+    expected = rules['pdfxStandard']
+    declared = None
+    try:
+        declared = str(pdf.docinfo.get('/GTS_PDFXVersion', '') or '') or None
+    except Exception:
+        declared = None
+    if not declared:
+        try:
+            with pdf.open_metadata() as meta:
+                declared = meta.get('pdfxid:GTS_PDFXVersion') or meta.get('pdfx:GTS_PDFXVersion')
+        except Exception:
+            declared = None
+    label = PDFX_LABEL[expected]
+    if not declared:
+        return 'fail', f'The PDF does not declare {label} conformance (no GTS_PDFXVersion)'
+    if not declared.upper().startswith(PDFX_PREFIX[expected].upper()):
+        return 'fail', f'The PDF declares {declared}; the journal requires {label}'
+    return 'pass', f'Declares {declared}'
+
+
+def _image_colour(doc, xref):
+    """'RGB' | 'CMYK' | 'GRAY' | None for an image XObject."""
+    try:
+        kind, value = doc.xref_get_key(xref, 'ColorSpace')
+        # Often an indirect reference ("7 0 R") to the real array, e.g.
+        # [/ICCBased 8 0 R] — follow it.
+        if kind == 'xref' and value:
+            value = doc.xref_object(int(value.split()[0]), compressed=True)
+    except Exception:
+        return None
+    v = value or ''
+    if 'DeviceCMYK' in v:
+        return 'CMYK'
+    if 'DeviceRGB' in v or 'CalRGB' in v:
+        return 'RGB'
+    if 'DeviceGray' in v or 'CalGray' in v:
+        return 'GRAY'
+    if 'ICCBased' in v:
+        # [/ICCBased N 0 R] — the profile stream's /N is the component count.
+        m = re.search(r'(\d+)\s+0\s+R', v)
+        if m:
+            try:
+                n = doc.xref_get_key(int(m.group(1)), 'N')[1]
+                return {'1': 'GRAY', '3': 'RGB', '4': 'CMYK'}.get(n)
+            except Exception:
+                return None
+    return None
+
+
+def check_images(pdf_bytes, rules):
+    """Effective resolution of every placed image (pixels ÷ placed size) and,
+    for CMYK jobs, RGB images. Returns a list of (id, label, status, detail)."""
+    import fitz  # PyMuPDF — already used by the anonymizer
+
+    results = []
+    low, rgb, total = [], 0, 0
+    with fitz.open(stream=pdf_bytes, filetype='pdf') as doc:
+        seen = set()
+        for pno, page in enumerate(doc, 1):
+            for img in page.get_images(full=True):
+                xref, width, height = img[0], img[2], img[3]
+                if xref not in seen:
+                    seen.add(xref)
+                    total += 1
+                    if _image_colour(doc, xref) == 'RGB':
+                        rgb += 1
+                if rules['minImageDpi']:
+                    for rect in page.get_image_rects(xref):
+                        if rect.width <= 0 or rect.height <= 0:
+                            continue
+                        dpi = min(width / (rect.width / 72), height / (rect.height / 72))
+                        if dpi + 0.5 < rules['minImageDpi']:
+                            low.append((pno, round(dpi)))
+
+    if rules['minImageDpi']:
+        if low:
+            worst = min(low, key=lambda x: x[1])
+            results.append(('image_resolution', 'Image resolution', 'fail',
+                            f'{len(low)} placed image(s) below {rules["minImageDpi"]} dpi — lowest is {worst[1]} dpi on page {worst[0]}'))
+        else:
+            results.append(('image_resolution', 'Image resolution', 'pass',
+                            f'All {total} image(s) are at least {rules["minImageDpi"]} dpi as placed' if total else 'No images'))
+
+    if rules['cmykRequired']:
+        if rgb and rules['pdfxStandard'] == 'PDF_X_1A':
+            results.append(('image_colour', 'Image colour', 'fail',
+                            f'{rgb} RGB image(s) — PDF/X-1a allows CMYK and greyscale only'))
+        elif rgb:
+            results.append(('image_colour', 'Image colour', 'warn',
+                            f'{rgb} RGB image(s) — the printer will convert them using the output profile; check colours on the proof'))
+        else:
+            results.append(('image_colour', 'Image colour', 'pass', 'No RGB images' if total else 'No images'))
+    return results
+
+
 def check_boxes(pdf):
     """TrimBox/BleedBox presence and sanity, worst-case across all pages."""
     missing_trim = 0
@@ -109,17 +275,27 @@ def check_boxes(pdf):
     return 'pass', 'TrimBox present and BleedBox (where set) encloses it on every page'
 
 
-def check_pdfx_intent(pdf):
+def check_pdfx_intent(pdf, rules=None):
+    rules = rules or DEFAULT_RULES
+    missing = 'fail' if rules['outputIntent'] == 'REQUIRED' else 'warn'
     intents = pdf.Root.get('/OutputIntents')
     if not intents:
+        if missing == 'fail':
+            return 'fail', 'No PDF/X OutputIntent declared — the journal requires one'
         return 'warn', 'No PDF/X OutputIntent declared — not all printers require this, confirm with yours'
     for intent in intents:
         try:
-            if str(intent.get('/S', '')).lstrip('/') == 'GTS_PDFX':
-                return 'pass', f'PDF/X OutputIntent present ({intent.get("/OutputConditionIdentifier", "unspecified")})'
+            if str(intent.get('/S', '')).lstrip('/') != 'GTS_PDFX':
+                continue
+            ident = ' '.join(str(intent.get(k, '')) for k in ('/OutputConditionIdentifier', '/OutputCondition', '/Info'))
+            shown = str(intent.get('/OutputConditionIdentifier', '')) or 'unspecified'
+            icc = rules.get('iccProfile')
+            if icc and icc.get('match') and not any(m in ident.lower() for m in icc['match']):
+                return 'warn', f'OutputIntent is {shown}; the journal prints to {icc["label"]} — check with the printer'
+            return 'pass', f'PDF/X OutputIntent present ({shown})'
         except Exception:
             continue
-    return 'warn', 'OutputIntent present but not tagged GTS_PDFX'
+    return missing, 'OutputIntent present but not tagged GTS_PDFX'
 
 
 def check_print_permission(pdf):
@@ -133,7 +309,8 @@ def check_print_permission(pdf):
            ('fail', 'Encrypted with printing disallowed')
 
 
-def run_preflight(pdf_bytes):
+def run_preflight(pdf_bytes, rules=None):
+    rules = {**DEFAULT_RULES, **(rules or {})}
     checks = []
 
     def add(check_id, label, status, detail):
@@ -154,11 +331,24 @@ def run_preflight(pdf_bytes):
         for check_id, label, fn in [
             ('fonts', 'Embedded fonts', check_fonts_embedded),
             ('boxes', 'Trim/bleed boxes', check_boxes),
-            ('pdfx', 'PDF/X OutputIntent', check_pdfx_intent),
+            ('pdfx', 'PDF/X OutputIntent', lambda p: check_pdfx_intent(p, rules)),
             ('print_permission', 'Print permission', check_print_permission),
         ]:
             status, detail = fn(pdf)
             add(check_id, label, status, detail)
+
+        if rules['pdfxStandard'] in PDFX_PREFIX:
+            add('pdfx_version', 'PDF/X standard', *check_pdfx_version(pdf, rules))
+        if rules['checkTrimSize'] and rules['trimWidthMm'] and rules['trimHeightMm']:
+            add('trim_size', 'Trim size', *check_trim_size(pdf, rules))
+        if rules['requireBleed'] and rules['bleedMm']:
+            add('bleed', 'Bleed', *check_bleed(pdf, rules))
+        if rules['minImageDpi'] or rules['cmykRequired']:
+            try:
+                for check_id, label, status, detail in check_images(pdf_bytes, rules):
+                    add(check_id, label, status, detail)
+            except Exception as e:  # noqa: BLE001 — a reader problem isn't the PDF's fault
+                add('images', 'Images', 'warn', f'Images could not be inspected: {e}')
 
     statuses = [c['status'] for c in checks]
     overall = 'fail' if 'fail' in statuses else ('warn' if 'warn' in statuses else 'pass')
@@ -181,8 +371,9 @@ def preflight():
     except Exception:
         return jsonify({'error': 'Invalid base64 in "pdf" field'}), 400
 
+    rules = data.get('rules') if isinstance(data.get('rules'), dict) else None
     try:
-        report = run_preflight(pdf_bytes)
+        report = run_preflight(pdf_bytes, rules)
         return jsonify({'report': report})
     except Exception as e:  # noqa: BLE001 — surface everything to the worker
         return jsonify({'error': str(e)}), 500

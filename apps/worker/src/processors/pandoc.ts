@@ -6,16 +6,65 @@ import { PandocJobSchema, QUEUES } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { getConnection } from '../lib/redis-connection.js'
+import { LICENSE_INFO, copyrightStatement } from '@pubflow/types'
+import { settingsForSubmission } from '../lib/production-settings.js'
 
 // JATS/EPUB outputs are validated before they may be published (Stage 11),
 // same chaining pattern latex/scribus use for preflight.
 const xmlvalidateQueue = new Queue(QUEUES.XMLVALIDATE, { connection: getConnection() })
+
+// Publication extras from the journal's production setup: the JATS tag
+// set, the article's copyright + licence in <permissions>, and for EPUB the
+// cover image (issue cover, else journal cover) and accessibility metadata.
+async function publicationExtras(submissionId: string, outputFormat: string): Promise<Record<string, unknown>> {
+  if (outputFormat !== 'jats' && outputFormat !== 'epub') return {}
+  const prod = await settingsForSubmission(submissionId)
+  const sub = await prisma.submission.findUniqueOrThrow({
+    where: { id: submissionId },
+    select: {
+      licenseType: true, issueId: true,
+      issue: { select: { year: true, publishedAt: true } },
+    },
+  })
+  const year = sub.issue?.publishedAt?.getFullYear() ?? sub.issue?.year ?? new Date().getFullYear()
+  const { holder, statement } = copyrightStatement(prod.settings.licence, year, prod.publisherName)
+  const metadata: Record<string, unknown> = {
+    copyright: { statement, year: String(year), holder },
+  }
+  if (sub.licenseType) {
+    const info = LICENSE_INFO[sub.licenseType]
+    metadata.license = {
+      type: sub.licenseType === 'ALL_RIGHTS_RESERVED' ? 'restricted' : 'open-access',
+      ...(info.url ? { link: info.url } : {}),
+      text: info.label,
+    }
+  }
+  if (outputFormat === 'jats') return { jatsFlavour: prod.settings.validation.jatsFlavour, metadata }
+
+  // EPUB: issue cover first, journal cover otherwise. WebP isn't a
+  // core EPUB image type, so a WebP cover is left out rather than risk an
+  // invalid book.
+  const cover = await prisma.setupFile.findFirst({
+    where: {
+      kind: 'COVER',
+      OR: [...(sub.issueId ? [{ issueId: sub.issueId }] : []), { publicationId: prod.publicationId }],
+    },
+    orderBy: { issueId: { sort: 'asc', nulls: 'last' } },
+    select: { minioKey: true, filename: true },
+  })
+  const ext = cover ? cover.filename.slice(cover.filename.lastIndexOf('.')).toLowerCase() : ''
+  const epubCover = cover && ['.png', '.jpg', '.jpeg'].includes(ext)
+    ? { ext, content: (await downloadFromMinio(cover.minioKey)).toString('base64') }
+    : undefined
+  return { metadata, epubAccessibility: true, ...(epubCover ? { epubCover } : {}) }
+}
 
 export async function pandocProcessor(job: Job) {
   const d = PandocJobSchema.parse(job.data)
   await prisma.output.update({ where: { id: d.outputId }, data: { status: 'PROCESSING', jobId: job.id } })
   try {
     const input = await downloadFromMinio(d.inputMinioKey)
+    const extras = await publicationExtras(d.submissionId, d.outputFormat)
     const res = await fetch(`${process.env.PANDOC_SERVICE_URL ?? 'http://localhost:4000'}/convert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -24,6 +73,7 @@ export async function pandocProcessor(job: Job) {
         outputFormat: d.outputFormat,
         content: input.toString('base64'),
         options: d.options,
+        ...extras,
       }),
     })
     if (!res.ok) {

@@ -189,3 +189,16 @@ def test_process_route_defaults_tasks_to_empty_list(client):
     # No `tasks` key at all — should still succeed with a metadata-only pass.
     res = client.post('/process', json={'image': base64.b64encode(rgb_png()).decode()})
     assert res.status_code == 200
+
+
+# ── Production settings support (2026-12-09) ────────────────────────────────
+
+def test_reports_file_format_for_the_accepted_formats_check():
+    assert run_process(rgb_png(), tasks=['EXTRACT_METADATA'])['metadata']['format'] == 'PNG'
+    assert run_process(cmyk_jpeg(), tasks=['EXTRACT_METADATA'])['metadata']['format'] == 'JPEG'
+
+
+def test_flags_one_bit_line_art():
+    line_art = _encode(Image.new('1', PAGE, color=1), 'TIFF')
+    assert run_process(line_art, tasks=['EXTRACT_METADATA'])['metadata']['bitmap'] is True
+    assert run_process(grayscale_png(), tasks=['EXTRACT_METADATA'])['metadata']['bitmap'] is False
