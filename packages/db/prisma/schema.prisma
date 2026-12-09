@@ -52,6 +52,9 @@ enum UserRole {
   PEER_REVIEWER
   AUTHOR
   READER
+  // Runs production (copyediting → artwork → typesetting → proofs) and the
+  // publisher/journal production setup. No peer review or decisions.
+  PRODUCTION_EDITOR
 }
 
 enum PublicationType {
@@ -265,14 +268,16 @@ model Tenant {
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
 
-  users          User[]
-  publishers     Publisher[]
-  publications   Publication[]
-  submissions    Submission[]
-  subscriptions  Subscription[]
-  settings       TenantSettings?
-  styleProfiles  StyleProfile[]
-  layoutTemplates LayoutTemplate[]
+  users              User[]
+  publishers         Publisher[]
+  publications       Publication[]
+  submissions        Submission[]
+  subscriptions      Subscription[]
+  settings           TenantSettings?
+  styleProfiles      StyleProfile[]
+  layoutTemplates    LayoutTemplate[]
+  productionProfiles ProductionProfile[]
+  setupFiles         SetupFile[]
 
   @@map("tenants")
 }
@@ -288,8 +293,12 @@ model Publisher {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  publications Publication[]
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publications      Publication[]
+  productionProfile ProductionProfile?
+  setupFiles        SetupFile[]
+  styleProfiles     StyleProfile[]
+  layoutTemplates   LayoutTemplate[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -341,8 +350,8 @@ model User {
   editorialDecisions EditorialDecision[]
   uploadedAssets     Asset[]
 
-  proofReviews       ProofReview[]
-  copyEdits          CopyEdit[]    @relation("CopyEditorAssignment")
+  proofReviews ProofReview[]
+  copyEdits    CopyEdit[]    @relation("CopyEditorAssignment")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -376,12 +385,14 @@ model Publication {
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  publisher       Publisher?       @relation(fields: [publisherId], references: [id])
-  submissions     Submission[]
-  issues          Issue[]
-  styleProfiles   StyleProfile[]
-  layoutTemplates LayoutTemplate[]
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher         Publisher?         @relation(fields: [publisherId], references: [id])
+  submissions       Submission[]
+  issues            Issue[]
+  styleProfiles     StyleProfile[]
+  layoutTemplates   LayoutTemplate[]
+  productionProfile ProductionProfile?
+  setupFiles        SetupFile[]
 
   @@unique([tenantId, title])
   @@index([tenantId])
@@ -407,6 +418,7 @@ model Issue {
 
   publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
   submissions Submission[]
+  setupFiles  SetupFile[]
 
   @@index([publicationId])
   @@map("issues")
@@ -439,15 +451,15 @@ model Submission {
 
   // Phase D: publication promotion kit (lay summary, social-post drafts,
   // SEO/Scholar meta tags) and archival-deposit record. Same report shape.
-  promoKit         Json?
-  archivalReport   Json?
+  promoKit       Json?
+  archivalReport Json?
 
   // APC (Article Processing Charge) invoicing — same report shape as the
   // other *Report fields. 'skipped' (no APC configured / Stripe not set
   // up), 'invoiced' (Stripe Invoice sent, awaiting payment — Stripe itself
   // owns collection reminders from here), 'paid'/'payment_failed'/'void'
   // (mirrored from Stripe webhooks), or 'error'.
-  apcReport        Json?
+  apcReport Json?
 
   // Compliance: author-supplied ethics/funding/COI/data/licensing info,
   // checked by the Ethics, Data-Availability, and License bots (same report
@@ -463,14 +475,14 @@ model Submission {
   complianceReport          Json?
   dataAvailabilityReport    Json?
   licenseReport             Json?
-  doi           String?
-  submittedAt   DateTime?
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
+  doi                       String?
+  submittedAt               DateTime?
+  createdAt                 DateTime     @default(now())
+  updatedAt                 DateTime     @updatedAt
 
-  tenant      Tenant      @relation(fields: [tenantId],      references: [id], onDelete: Cascade)
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   publication Publication @relation(fields: [publicationId], references: [id])
-  issue       Issue?      @relation(fields: [issueId],       references: [id])
+  issue       Issue?      @relation(fields: [issueId], references: [id])
   author      User        @relation("SubmissionAuthor", fields: [authorId], references: [id])
 
   manuscripts  Manuscript[]
@@ -482,15 +494,15 @@ model Submission {
   decisions    EditorialDecision[]
   workflowLogs WorkflowLog[]
 
-  @@index([tenantId])
-  @@index([authorId])
-  @@index([status])
   // Also serves the public, unauthenticated article-by-DOI portal lookup
   // (indexed instead of a sequential scan) and rules out two PUBLISHED
   // submissions in the same tenant sharing a DOI. NULLs (the common case —
   // most submissions never get one) don't collide under Postgres unique
   // constraint semantics, so this is safe for the many doi:null rows.
   @@unique([tenantId, doi])
+  @@index([tenantId])
+  @@index([authorId])
+  @@index([status])
   @@map("submissions")
 }
 
@@ -519,14 +531,14 @@ model Manuscript {
 }
 
 model Review {
-  id                String                @id @default(uuid())
-  submissionId      String
-  reviewerId        String
-  round             Int                   @default(1)
-  status            ReviewStatus          @default(INVITED)
-  recommendation    ReviewRecommendation?
-  comments          String?
-  confidentialNotes String?
+  id                 String                @id @default(uuid())
+  submissionId       String
+  reviewerId         String
+  round              Int                   @default(1)
+  status             ReviewStatus          @default(INVITED)
+  recommendation     ReviewRecommendation?
+  comments           String?
+  confidentialNotes  String?
   dueAt              DateTime?
   submittedAt        DateTime?
   lastReminderSentAt DateTime?
@@ -551,7 +563,7 @@ model EditorialDecision {
   createdAt    DateTime @default(now())
 
   submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  editor     User       @relation(fields: [editorId],     references: [id])
+  editor     User       @relation(fields: [editorId], references: [id])
 
   @@index([submissionId])
   @@map("editorial_decisions")
@@ -642,6 +654,9 @@ model ProofCorrection {
 model StyleProfile {
   id            String      @id @default(uuid())
   tenantId      String
+  // Scope: publicationId (one journal) > publisherId (all its journals) >
+  // neither (whole organisation). At most one of the two is set.
+  publisherId   String?
   publicationId String?
   name          String
   manual        StyleManual @default(INHOUSE)
@@ -657,10 +672,12 @@ model StyleProfile {
   updatedAt     DateTime    @updatedAt
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
   publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, name])
   @@index([tenantId])
+  @@index([publisherId])
   @@index([publicationId])
   @@map("style_profiles")
 }
@@ -668,51 +685,55 @@ model StyleProfile {
 // A publisher layout (InDesign IDML / LaTeX) ported into a reusable Scribus
 // or LaTeX template asset used by the typesetting stage.
 model LayoutTemplate {
-  id            String               @id @default(uuid())
-  tenantId      String
-  publicationId String?
-  name          String
-  sourceFormat  TemplateSourceFormat
-  targetEngine  LayoutEngine
+  id                String               @id @default(uuid())
+  tenantId          String
+  // Same scoping as StyleProfile: journal > publisher > organisation.
+  publisherId       String?
+  publicationId     String?
+  name              String
+  sourceFormat      TemplateSourceFormat
+  targetEngine      LayoutEngine
   // Original publisher file and the generated Scribus/LaTeX template.
   sourceMinioKey    String
   generatedMinioKey String?
   // Extracted geometry / styles / fonts / swatches from the source layout.
-  spec          Json                 @default("{}")
-  status        TemplateStatus       @default(DRAFT)
-  errorMessage  String?
-  version       Int                  @default(1)
-  isDefault     Boolean              @default(false)
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  spec              Json                 @default("{}")
+  status            TemplateStatus       @default(DRAFT)
+  errorMessage      String?
+  version           Int                  @default(1)
+  isDefault         Boolean              @default(false)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
   tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
   publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
+  @@index([publisherId])
   @@index([publicationId])
   @@map("layout_templates")
 }
 
 model CopyEdit {
-  id           String         @id @default(uuid())
-  submissionId String
-  editorId     String
-  status       CopyEditStatus @default(ASSIGNED)
-  editedKey    String?
+  id             String         @id @default(uuid())
+  submissionId   String
+  editorId       String
+  status         CopyEditStatus @default(ASSIGNED)
+  editedKey      String?
   // The copy editor's own filename — editedKey is a generated storage name.
   editedFilename String?
-  comments     String?
-  editorNotes  String?
+  comments       String?
+  editorNotes    String?
   // Style-manual which the automated copyedit bot ran against.
-  styleManual  StyleManual?
+  styleManual    StyleManual?
   // Output of the automated style/language bot: counts + suggestions report.
-  botReport    Json?
-  assignedAt   DateTime       @default(now())
-  submittedAt  DateTime?
-  approvedAt   DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  botReport      Json?
+  assignedAt     DateTime       @default(now())
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   editor     User       @relation("CopyEditorAssignment", fields: [editorId], references: [id])
@@ -823,4 +844,65 @@ model Subscription {
 
   @@index([tenantId])
   @@map("subscriptions")
+}
+
+// Production settings (colour/CMYK, artwork, page, PDF preflight, XML/EPUB
+// validation, licence, typography) for a publisher or one journal. Stored
+// as section → values (see packages/types/src/production.ts); a journal
+// profile holds only the sections it overrides, everything else comes from
+// its publisher's profile, then the built-in defaults.
+model ProductionProfile {
+  id            String   @id @default(uuid())
+  tenantId      String
+  publisherId   String?  @unique
+  publicationId String?  @unique
+  settings      Json     @default("{}")
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
+  publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("production_profiles")
+}
+
+enum SetupFileKind {
+  LOGO // publisher or journal logo (public pages, title pages)
+  COVER // journal or issue cover image (public pages, EPUB cover)
+  AUTHOR_KIT // Word/LaTeX author templates, guideline PDFs for authors
+  FONT // licensed fonts for LaTeX/Scribus typesetting
+  ICC_PROFILE // custom output colour profile
+}
+
+// Files a publisher/production editor uploads to set up a publisher, a
+// journal or an issue. Exactly one of publisherId / publicationId / issueId
+// is set. LOGO and COVER are one per scope (a new upload replaces the old).
+model SetupFile {
+  id            String        @id @default(uuid())
+  tenantId      String
+  publisherId   String?
+  publicationId String?
+  issueId       String?
+  kind          SetupFileKind
+  name          String
+  filename      String
+  minioKey      String
+  mimeType      String
+  size          Int
+  uploadedById  String?
+  createdAt     DateTime      @default(now())
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
+  publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  issue       Issue?       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([publisherId])
+  @@index([publicationId])
+  @@index([issueId])
+  @@map("setup_files")
 }
