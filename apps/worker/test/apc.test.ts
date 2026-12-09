@@ -36,7 +36,7 @@ vi.mock('stripe', () => ({
   }),
 }))
 
-import { apcProcessor } from '../src/processors/apc.js'
+import { apcProcessor, matchingAgreement } from '../src/processors/apc.js'
 
 let fx: Fixture
 const STRIPE_KEY_BACKUP = process.env.STRIPE_SECRET_KEY
@@ -139,5 +139,72 @@ describe('APC invoicing bot', () => {
     const report = await run()
     expect(report).toMatchObject({ status: 'error' })
     expect(String((report as { error: string }).error)).toMatch(/stripe unavailable/)
+  })
+})
+
+// Finance (2026-12-09): waivers and institutional agreements are applied
+// when the invoice is raised. The fixture author's email is @test.local.
+describe('APC waivers and institutional agreements', () => {
+  const agreement = (data: { name: string; emailDomains: string[]; discountPercent: number; validUntil?: Date; publicationIds?: string[] }) =>
+    prisma.institutionalAgreement.create({
+      data: {
+        tenantId: fx.tenantId, name: data.name, emailDomains: data.emailDomains,
+        discountPercent: data.discountPercent, validUntil: data.validUntil ?? null,
+        publications: { connect: (data.publicationIds ?? []).map(id => ({ id })) },
+      },
+    })
+  const clearAgreements = () => prisma.institutionalAgreement.deleteMany({ where: { tenantId: fx.tenantId } })
+
+  it('a waived APC is never invoiced', async () => {
+    process.env.STRIPE_SECRET_KEY = 'sk_test_stub'
+    await prisma.publication.update({ where: { id: fx.publicationId }, data: { apcAmountCents: 150000 } })
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { apcWaivedAt: new Date(), apcWaiverReason: 'Hardship' } })
+    stripeMocks.customersList.mockClear()
+
+    const report = await run()
+    expect(report).toMatchObject({ status: 'waived', reason: 'Hardship', amountCents: 0, listAmountCents: 150000 })
+    expect(stripeMocks.customersList).not.toHaveBeenCalled()
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { apcWaivedAt: null, apcWaiverReason: null } })
+  })
+
+  it('matches the email domain and parent domains, best discount first, skipping expired or other-journal deals', async () => {
+    await clearAgreements()
+    await agreement({ name: 'Expired', emailDomains: ['test.local'], discountPercent: 90, validUntil: new Date('2020-01-01') })
+    const other = await prisma.publication.create({ data: { tenantId: fx.tenantId, title: `Other ${fx.publicationId}` } })
+    await agreement({ name: 'Other journal', emailDomains: ['test.local'], discountPercent: 80, publicationIds: [other.id] })
+    await agreement({ name: 'Small', emailDomains: ['local'], discountPercent: 20 })
+    await agreement({ name: 'Big', emailDomains: ['@TEST.local'], discountPercent: 40 })
+
+    expect((await matchingAgreement(fx.tenantId, fx.publicationId, 'a@test.local'))?.name).toBe('Big')
+    expect((await matchingAgreement(fx.tenantId, fx.publicationId, 'a@sub.test.local'))?.name).toBe('Big')
+    expect((await matchingAgreement(fx.tenantId, fx.publicationId, 'a@nottest.local'))?.name).toBe('Small')
+    expect(await matchingAgreement(fx.tenantId, fx.publicationId, 'a@example.org')).toBeNull()
+    await clearAgreements()
+    await prisma.publication.delete({ where: { id: other.id } })
+  })
+
+  it('invoices the discounted amount, and a 100% agreement covers it without Stripe', async () => {
+    process.env.STRIPE_SECRET_KEY = 'sk_test_stub'
+    await prisma.publication.update({ where: { id: fx.publicationId }, data: { apcAmountCents: 200000, apcCurrency: 'usd' } })
+    await clearAgreements()
+    await agreement({ name: 'Half', emailDomains: ['test.local'], discountPercent: 50 })
+
+    stripeMocks.customersList.mockResolvedValueOnce({ data: [{ id: 'cus_d' }] })
+    stripeMocks.invoiceItemsCreate.mockClear()
+    stripeMocks.invoiceItemsCreate.mockResolvedValueOnce({ id: 'ii_d' })
+    stripeMocks.invoicesCreate.mockResolvedValueOnce({ id: 'in_d' })
+    stripeMocks.invoicesFinalize.mockResolvedValueOnce({ id: 'in_d' })
+    stripeMocks.invoicesSend.mockResolvedValueOnce({ id: 'in_d', hosted_invoice_url: null })
+    const discounted = await run()
+    expect(discounted).toMatchObject({ status: 'invoiced', amountCents: 100000, discountPercent: 50, listAmountCents: 200000 })
+    expect(stripeMocks.invoiceItemsCreate).toHaveBeenCalledWith(expect.objectContaining({ amount: 100000 }))
+
+    await clearAgreements()
+    await agreement({ name: 'Full', emailDomains: ['test.local'], discountPercent: 100 })
+    stripeMocks.customersList.mockClear()
+    const covered = await run()
+    expect(covered).toMatchObject({ status: 'covered', amountCents: 0, agreementName: 'Full' })
+    expect(stripeMocks.customersList).not.toHaveBeenCalled()
+    await clearAgreements()
   })
 })

@@ -97,6 +97,14 @@ ${warns.length ? `<p>Also worth reviewing:</p><ul>${warns.map(w => `<li>${escape
 <p><a href="${APP}/dashboard/submissions/${escapeHtml(d['submissionId'])}">Fix your submission →</a></p>`,
     }
   },
+  AUTHORSHIP_CONFIRMATION: (d) => ({
+    subject: `Please confirm your authorship — ${d['title']}`,
+    html: `<h2>Are you an author of this paper?</h2>
+<p><strong>${escapeHtml(d['authorName'])}</strong> has submitted <strong>${escapeHtml(d['title'])}</strong> to <strong>${escapeHtml(d['journal'])}</strong> and listed you as a co-author.</p>
+<p>Please sign in to confirm (or decline) your authorship:</p>
+<p><a href="${APP}/dashboard/coauthor">${APP}/dashboard/coauthor</a></p>
+<p>If you don't have an account yet, reply to the editorial office and they'll invite you with this email address.</p>`,
+  }),
   USER_INVITED: (d) => ({
     subject: 'You have been invited to PubFlow',
     html: `<h2>Welcome to PubFlow${d['firstName'] ? `, ${escapeHtml(d['firstName'])}` : ''}!</h2>
@@ -107,6 +115,32 @@ ${warns.length ? `<p>Also worth reviewing:</p><ul>${warns.map(w => `<li>${escape
   }),
 }
 
+// The editorial office for a submission: chief, section and managing
+// editors, plus the guest editors of the special issue it was sent to
+// (never one who is also its author).
+async function editorialRecipients(submissionId: string): Promise<string[]> {
+  const submission = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: {
+      tenantId: true, authorId: true,
+      targetIssue: { select: { guestEditors: { select: { user: { select: { id: true, email: true, status: true } } } } } },
+    },
+  })
+  if (!submission) return []
+  const editors = await prisma.user.findMany({
+    where: {
+      tenantId: submission.tenantId,
+      role: { in: ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR'] },
+      status: 'ACTIVE',
+    },
+    select: { email: true },
+  })
+  const guests = (submission.targetIssue?.guestEditors ?? [])
+    .map(g => g.user)
+    .filter(u => u.status === 'ACTIVE' && u.id !== submission.authorId)
+  return [...new Set([...editors, ...guests].map(e => e.email))]
+}
+
 async function resolveRecipients(template: string, data: Record<string, unknown>): Promise<string[]> {
   const submissionId = data['submissionId'] as string | undefined
   const reviewId = data['reviewId'] as string | undefined
@@ -115,16 +149,7 @@ async function resolveRecipients(template: string, data: Record<string, unknown>
     case 'SUBMISSION_RECEIVED': {
       if (!submissionId) return []
       // Send to all EDITOR_IN_CHIEF and SECTION_EDITOR in the tenant
-      const submission = await prisma.submission.findUnique({ where: { id: submissionId } })
-      if (!submission) return []
-      const editors = await prisma.user.findMany({
-        where: {
-          tenantId: submission.tenantId,
-          role: { in: ['EDITOR_IN_CHIEF', 'SECTION_EDITOR'] },
-          status: 'ACTIVE',
-        },
-      })
-      return editors.map(e => e.email)
+      return editorialRecipients(submissionId)
     }
 
     case 'REVIEW_INVITED': {
@@ -139,16 +164,7 @@ async function resolveRecipients(template: string, data: Record<string, unknown>
     case 'REVIEW_SUBMITTED': {
       // Notify all editors in the tenant that a review is ready
       if (!submissionId) return []
-      const submission = await prisma.submission.findUnique({ where: { id: submissionId } })
-      if (!submission) return []
-      const editors = await prisma.user.findMany({
-        where: {
-          tenantId: submission.tenantId,
-          role: { in: ['EDITOR_IN_CHIEF', 'SECTION_EDITOR'] },
-          status: 'ACTIVE',
-        },
-      })
-      return editors.map(e => e.email)
+      return editorialRecipients(submissionId)
     }
 
     case 'DECISION_MADE': {

@@ -29,6 +29,30 @@ async function saveReport(submissionId: string, report: Report) {
   return stamped
 }
 
+/** The best active agreement covering this author's email domain (or a
+ *  parent domain: an agreement for uni.edu covers bio.uni.edu) on this
+ *  journal today. */
+export async function matchingAgreement(tenantId: string, publicationId: string, email: string) {
+  const domain = email.split('@')[1]?.toLowerCase().trim()
+  if (!domain) return null
+  const now = new Date()
+  const agreements = await prisma.institutionalAgreement.findMany({
+    where: {
+      tenantId, active: true,
+      AND: [
+        { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+        { OR: [{ validUntil: null }, { validUntil: { gte: now } }] },
+        { OR: [{ publications: { none: {} } }, { publications: { some: { id: publicationId } } }] },
+      ],
+    },
+    orderBy: { discountPercent: 'desc' },
+  })
+  return agreements.find(a => a.emailDomains.some(d => {
+    const want = d.toLowerCase().replace(/^@/, '').trim()
+    return domain === want || domain.endsWith(`.${want}`)
+  })) ?? null
+}
+
 export async function apcProcessor(job: Job) {
   const d = ApcInvoiceJobSchema.parse(job.data)
 
@@ -37,11 +61,29 @@ export async function apcProcessor(job: Job) {
     include: { author: true, publication: true },
   })
 
-  const amountCents = sub.publication.apcAmountCents
-  if (!amountCents || amountCents <= 0) {
+  const listCents = sub.publication.apcAmountCents
+  if (!listCents || listCents <= 0) {
     return saveReport(d.submissionId, {
       status: 'skipped',
       reason: 'No APC configured for this publication',
+    })
+  }
+  // Finance waived it (before or after acceptance): never invoice.
+  if (sub.apcWaivedAt) {
+    return saveReport(d.submissionId, {
+      status: 'waived', reason: sub.apcWaiverReason ?? 'APC waived', amountCents: 0, listAmountCents: listCents,
+      currency: sub.publication.apcCurrency,
+    })
+  }
+  // Institutional agreement for the corresponding author's email domain.
+  const agreement = await matchingAgreement(sub.tenantId, sub.publicationId, sub.author.email)
+  const amountCents = agreement ? Math.round(listCents * (100 - agreement.discountPercent) / 100) : listCents
+  const discount = agreement
+    ? { agreementId: agreement.id, agreementName: agreement.name, discountPercent: agreement.discountPercent, listAmountCents: listCents }
+    : {}
+  if (amountCents <= 0) {
+    return saveReport(d.submissionId, {
+      status: 'covered', reason: `Covered by ${agreement!.name}`, amountCents: 0, currency: sub.publication.apcCurrency, ...discount,
     })
   }
   if (!process.env.STRIPE_SECRET_KEY) {
@@ -67,7 +109,8 @@ export async function apcProcessor(job: Job) {
       customer: customer.id,
       amount: amountCents,
       currency: sub.publication.apcCurrency,
-      description: `Article Processing Charge — "${sub.title}" (${sub.publication.title})`,
+      description: `Article Processing Charge — "${sub.title}" (${sub.publication.title})`
+        + (agreement ? ` — ${agreement.discountPercent}% discount: ${agreement.name}` : ''),
     })
 
     const draft = await stripe.invoices.create({
@@ -87,6 +130,7 @@ export async function apcProcessor(job: Job) {
       hostedInvoiceUrl: sent.hosted_invoice_url ?? null,
       amountCents,
       currency: sub.publication.apcCurrency,
+      ...discount,
       invoicedAt: new Date().toISOString(),
     })
 
