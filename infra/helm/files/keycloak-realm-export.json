@@ -21,6 +21,9 @@
         "name": "SECTION_EDITOR"
       },
       {
+        "name": "PRODUCTION_EDITOR"
+      },
+      {
         "name": "COPY_EDITOR"
       },
       {
@@ -37,6 +40,30 @@
       },
       {
         "name": "READER"
+      },
+      {
+        "name": "MANAGING_EDITOR"
+      },
+      {
+        "name": "GUEST_EDITOR"
+      },
+      {
+        "name": "VENDOR_MANAGER"
+      },
+      {
+        "name": "RESEARCH_INTEGRITY_OFFICER"
+      },
+      {
+        "name": "CO_AUTHOR"
+      },
+      {
+        "name": "FINANCE_MANAGER"
+      },
+      {
+        "name": "MARKETING_MANAGER"
+      },
+      {
+        "name": "BOARD_MEMBER"
       }
     ]
   },

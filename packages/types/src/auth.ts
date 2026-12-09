@@ -4,6 +4,8 @@ export const UserRoleSchema = z.enum([
   'SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','COPY_EDITOR',
   'ARTWORK_EDITOR','TYPESETTER','PROOF_READER','PEER_REVIEWER','AUTHOR','READER',
   'PRODUCTION_EDITOR',
+  'MANAGING_EDITOR', 'GUEST_EDITOR', 'VENDOR_MANAGER', 'RESEARCH_INTEGRITY_OFFICER',
+  'CO_AUTHOR', 'FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER',
 ])
 export type UserRole = z.infer<typeof UserRoleSchema>
 
@@ -19,17 +21,24 @@ export const AuthUserSchema = z.object({
   lastName: z.string().nullable(),
   orcid: z.string().nullable(),
   role: UserRoleSchema,
+  // Vendor staff only see the vendor's journals (scoped database client).
+  vendorId: z.string().uuid().nullable().optional(),
 })
 export type AuthUser = z.infer<typeof AuthUserSchema>
 
-// PRODUCTION_EDITOR ranks below SECTION_EDITOR on purpose: rank checks
-// ("section editor or above") guard peer review and editorial decisions,
-// which a production editor must never pass. Its production powers come
-// from the explicit role groups below instead.
+// Rank checks ("section editor or above", editorProcedure) guard peer review
+// and the editorial office. MANAGING_EDITOR shares the section editor's
+// rank: screening, reviewer assignment and chasing, never decisions (those
+// need EDITOR_IN_CHIEF). Every other new role ranks below 60 on purpose and
+// gets its powers only from the explicit groups below — GUEST_EDITOR in
+// particular, whose editorial access is limited to their special issues.
 export const ROLE_HIERARCHY: Record<UserRole, number> = {
-  SUPER_ADMIN: 100, EDITOR_IN_CHIEF: 80, SECTION_EDITOR: 60, PRODUCTION_EDITOR: 55,
-  COPY_EDITOR: 50, ARTWORK_EDITOR: 50, TYPESETTER: 50, PROOF_READER: 40,
-  PEER_REVIEWER: 30, AUTHOR: 20, READER: 10,
+  SUPER_ADMIN: 100, EDITOR_IN_CHIEF: 80, SECTION_EDITOR: 60, MANAGING_EDITOR: 60,
+  PRODUCTION_EDITOR: 55, VENDOR_MANAGER: 52,
+  COPY_EDITOR: 50, ARTWORK_EDITOR: 50, TYPESETTER: 50, GUEST_EDITOR: 45,
+  RESEARCH_INTEGRITY_OFFICER: 42, PROOF_READER: 40,
+  FINANCE_MANAGER: 35, MARKETING_MANAGER: 35, PEER_REVIEWER: 30, BOARD_MEMBER: 25,
+  AUTHOR: 20, CO_AUTHOR: 15, READER: 10,
 }
 
 export function hasMinRole(userRole: UserRole, requiredRole: UserRole): boolean {
@@ -39,7 +48,7 @@ export function hasMinRole(userRole: UserRole, requiredRole: UserRole): boolean 
 /** Who oversees the production stages (copyediting → artwork → typesetting
  *  → proofs → issues): assign staff, review files, move articles along. */
 export const PRODUCTION_MANAGER_ROLES: readonly UserRole[] =
-  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR']
+  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER']
 
 /** Who manages publisher/journal production setup: templates, covers,
  *  logos, author kits, fonts, colour/preflight/validation/licence settings. */
@@ -51,6 +60,45 @@ export const isProductionManager = (role: string | null | undefined): boolean =>
 
 export const isSetupManager = (role: string | null | undefined): boolean =>
   !!role && (SETUP_MANAGER_ROLES as readonly string[]).includes(role)
+
+/** Peer-review workflow: screening, reviewer assignment, chasing, reading
+ *  reviews. GUEST_EDITOR is limited to their special issues by the scoped
+ *  database client; nobody here records decisions except via
+ *  chiefEditorProcedure. */
+export const EDITORIAL_ROLES: readonly UserRole[] =
+  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR']
+export const isEditorialStaff = (role: string | null | undefined): boolean =>
+  !!role && (EDITORIAL_ROLES as readonly string[]).includes(role)
+
+/** Research integrity: reports across journals, corrections/retractions. */
+export const INTEGRITY_ROLES: readonly UserRole[] = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'RESEARCH_INTEGRITY_OFFICER']
+export const isIntegrityStaff = (role: string | null | undefined): boolean =>
+  !!role && (INTEGRITY_ROLES as readonly string[]).includes(role)
+
+/** APC invoices, waivers, institutional agreements, journal APC prices. */
+export const FINANCE_ROLES: readonly UserRole[] = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'FINANCE_MANAGER']
+export const isFinanceStaff = (role: string | null | undefined): boolean =>
+  !!role && (FINANCE_ROLES as readonly string[]).includes(role)
+
+/** Promo kits and public journal content. */
+export const MARKETING_ROLES: readonly UserRole[] = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'MARKETING_MANAGER']
+export const isMarketingStaff = (role: string | null | undefined): boolean =>
+  !!role && (MARKETING_ROLES as readonly string[]).includes(role)
+
+/** Journal statistics (no reviewer identities). */
+export const STATS_ROLES: readonly UserRole[] =
+  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'BOARD_MEMBER', 'MARKETING_MANAGER']
+export const isStatsViewer = (role: string | null | undefined): boolean =>
+  !!role && (STATS_ROLES as readonly string[]).includes(role)
+
+/** Roles a vendor's staff can have (User.vendorId set). */
+export const VENDOR_STAFF_ROLES: readonly UserRole[] =
+  ['VENDOR_MANAGER', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'PROOF_READER']
+
+/** Roles that never see the editorial/production submission list: their
+ *  own pages fetch only what they need. */
+export const NO_SUBMISSION_LIST_ROLES: readonly UserRole[] =
+  ['FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER', 'READER']
 
 /** Submission statuses a production editor may move an article out of. */
 export const PRODUCTION_STATUSES = [

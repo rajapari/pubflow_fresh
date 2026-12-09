@@ -55,6 +55,33 @@ enum UserRole {
   // Runs production (copyediting → artwork → typesetting → proofs) and the
   // publisher/journal production setup. No peer review or decisions.
   PRODUCTION_EDITOR
+  // Editorial office: screening, reviewer assignment and chasing. No decisions.
+  MANAGING_EDITOR
+  // Section-editor powers limited to the special issues they're assigned to.
+  GUEST_EDITOR
+  // Project manager of a vendor (User.vendorId): production of the vendor's journals.
+  VENDOR_MANAGER
+  // Integrity reports across journals; publishes corrections/retractions.
+  RESEARCH_INTEGRITY_OFFICER
+  // Sees and confirms the papers they're listed on as a co-author.
+  CO_AUTHOR
+  // APC invoices, waivers, institutional agreements. No editorial access.
+  FINANCE_MANAGER
+  // Promo kits and public journal content. No editorial access.
+  MARKETING_MANAGER
+  // Read-only journal statistics.
+  BOARD_MEMBER
+}
+
+enum AuthorshipResponse {
+  CONFIRMED
+  DECLINED
+}
+
+enum ArticleNoticeType {
+  CORRECTION
+  EXPRESSION_OF_CONCERN
+  RETRACTION
 }
 
 enum PublicationType {
@@ -278,6 +305,8 @@ model Tenant {
   layoutTemplates    LayoutTemplate[]
   productionProfiles ProductionProfile[]
   setupFiles         SetupFile[]
+  vendors            Vendor[]
+  agreements         InstitutionalAgreement[]
 
   @@map("tenants")
 }
@@ -341,14 +370,23 @@ model User {
   affiliation String?
   role        UserRole   @default(AUTHOR)
   status      UserStatus @default(ACTIVE)
+  // Set for a vendor's staff: they only ever see the vendor's journals.
+  // NoAction: deleting a vendor that still has staff fails, so they never
+  // silently turn into unscoped in-house staff.
+  vendorId    String?
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
-  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  submissions        Submission[]        @relation("SubmissionAuthor")
-  assignedReviews    Review[]            @relation("ReviewerAssignment")
-  editorialDecisions EditorialDecision[]
-  uploadedAssets     Asset[]
+  tenant              Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vendor              Vendor?                  @relation(fields: [vendorId], references: [id], onDelete: NoAction)
+  guestEditorOf       IssueGuestEditor[]
+  authorshipResponses AuthorshipConfirmation[]
+  articleNotices      ArticleNotice[]
+  apcWaivers          Submission[]             @relation("ApcWaiver")
+  submissions         Submission[]             @relation("SubmissionAuthor")
+  assignedReviews     Review[]                 @relation("ReviewerAssignment")
+  editorialDecisions  EditorialDecision[]
+  uploadedAssets      Asset[]
 
   proofReviews ProofReview[]
   copyEdits    CopyEdit[]    @relation("CopyEditorAssignment")
@@ -356,6 +394,7 @@ model User {
   @@unique([tenantId, email])
   @@index([tenantId])
   @@index([keycloakId])
+  @@index([vendorId])
   @@map("users")
 }
 
@@ -382,11 +421,15 @@ model Publication {
   // shouldn't need a migration.
   apcAmountCents       Int?
   apcCurrency          String            @default("usd")
+  // Production outsourced to this vendor (its staff see only these journals).
+  vendorId             String?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
 
-  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  publisher         Publisher?         @relation(fields: [publisherId], references: [id])
+  tenant            Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher         Publisher?               @relation(fields: [publisherId], references: [id])
+  vendor            Vendor?                  @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  agreements        InstitutionalAgreement[] @relation("AgreementJournals")
   submissions       Submission[]
   issues            Issue[]
   styleProfiles     StyleProfile[]
@@ -397,6 +440,7 @@ model Publication {
   @@unique([tenantId, title])
   @@index([tenantId])
   @@index([publisherId])
+  @@index([vendorId])
   @@map("publications")
 }
 
@@ -416,9 +460,18 @@ model Issue {
   compiledAt     DateTime?
   compileError   String?
 
-  publication Publication  @relation(fields: [publicationId], references: [id], onDelete: Cascade)
-  submissions Submission[]
-  setupFiles  SetupFile[]
+  // Special issue (collection): authors can submit to it while
+  // acceptingSubmissions; its guest editors handle those papers.
+  isSpecial            Boolean   @default(false)
+  acceptingSubmissions Boolean   @default(false)
+  description          String?
+  submissionDeadline   DateTime?
+
+  publication  Publication        @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  submissions  Submission[]       @relation("IssueArticles")
+  targeted     Submission[]       @relation("TargetIssue")
+  guestEditors IssueGuestEditor[]
+  setupFiles   SetupFile[]
 
   @@index([publicationId])
   @@map("issues")
@@ -475,6 +528,12 @@ model Submission {
   complianceReport          Json?
   dataAvailabilityReport    Json?
   licenseReport             Json?
+  // Special issue the author submitted to (its guest editors handle it).
+  targetIssueId             String?
+  // APC waived by finance (the invoicing bot then skips).
+  apcWaivedAt               DateTime?
+  apcWaiverReason           String?
+  apcWaivedById             String?
   doi                       String?
   submittedAt               DateTime?
   createdAt                 DateTime     @default(now())
@@ -482,17 +541,21 @@ model Submission {
 
   tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   publication Publication @relation(fields: [publicationId], references: [id])
-  issue       Issue?      @relation(fields: [issueId], references: [id])
+  issue       Issue?      @relation("IssueArticles", fields: [issueId], references: [id])
+  targetIssue Issue?      @relation("TargetIssue", fields: [targetIssueId], references: [id], onDelete: SetNull)
   author      User        @relation("SubmissionAuthor", fields: [authorId], references: [id])
+  apcWaivedBy User?       @relation("ApcWaiver", fields: [apcWaivedById], references: [id], onDelete: SetNull)
 
-  manuscripts  Manuscript[]
-  reviews      Review[]
-  proofReviews ProofReview[]
-  copyEdits    CopyEdit[]
-  assets       Asset[]
-  outputs      Output[]
-  decisions    EditorialDecision[]
-  workflowLogs WorkflowLog[]
+  manuscripts             Manuscript[]
+  reviews                 Review[]
+  proofReviews            ProofReview[]
+  copyEdits               CopyEdit[]
+  assets                  Asset[]
+  outputs                 Output[]
+  decisions               EditorialDecision[]
+  workflowLogs            WorkflowLog[]
+  authorshipConfirmations AuthorshipConfirmation[]
+  notices                 ArticleNotice[]
 
   // Also serves the public, unauthenticated article-by-DOI portal lookup
   // (indexed instead of a sequential scan) and rules out two PUBLISHED
@@ -503,7 +566,100 @@ model Submission {
   @@index([tenantId])
   @@index([authorId])
   @@index([status])
+  @@index([targetIssueId])
   @@map("submissions")
+}
+
+// An outside production company (copyediting/typesetting/QC). Journals are
+// assigned to it; its staff (User.vendorId) see only those journals.
+model Vendor {
+  id           String   @id @default(uuid())
+  tenantId     String
+  name         String
+  contactEmail String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users        User[]
+  publications Publication[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("vendors")
+}
+
+model IssueGuestEditor {
+  issueId    String
+  userId     String
+  assignedAt DateTime @default(now())
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, userId])
+  @@index([userId])
+  @@map("issue_guest_editors")
+}
+
+// A co-author's answer to "are you an author of this paper?". Keyed by the
+// email the submitting author listed (lowercased).
+model AuthorshipConfirmation {
+  id           String             @id @default(uuid())
+  submissionId String
+  email        String
+  userId       String?
+  response     AuthorshipResponse
+  note         String?
+  respondedAt  DateTime           @default(now())
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  user       User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([submissionId, email])
+  @@map("authorship_confirmations")
+}
+
+// Post-publication notice shown on the public article. Never deleted: the
+// scholarly record keeps corrections and retractions.
+model ArticleNotice {
+  id           String            @id @default(uuid())
+  submissionId String
+  type         ArticleNoticeType
+  title        String
+  body         String
+  createdById  String
+  publishedAt  DateTime          @default(now())
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  createdBy  User       @relation(fields: [createdById], references: [id], onDelete: NoAction)
+
+  @@index([submissionId])
+  @@map("article_notices")
+}
+
+// Read-and-publish / institutional deal: authors whose email is at one of
+// the domains get a discount (100 = APC fully covered) on the listed
+// journals (none listed = every journal), within the validity dates.
+model InstitutionalAgreement {
+  id              String    @id @default(uuid())
+  tenantId        String
+  name            String
+  emailDomains    String[]
+  discountPercent Int
+  validFrom       DateTime?
+  validUntil      DateTime?
+  active          Boolean   @default(true)
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publications Publication[] @relation("AgreementJournals")
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("institutional_agreements")
 }
 
 model Manuscript {

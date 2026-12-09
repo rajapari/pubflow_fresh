@@ -213,12 +213,16 @@ async function main() {
   async function upsertSeedUser(opts: {
     email: string; keycloakId: string | null; tenantId: string
     firstName: string; lastName: string; role: string
-  }) {
+    vendorId?: string | null
+  }): Promise<string | null> {
     if (!opts.keycloakId) {
       console.warn(`⚠️  Keycloak user not created for ${opts.email} — skipping DB upsert`)
-      return
+      return null
     }
-    const common = { status: 'ACTIVE' as const, role: opts.role as any, firstName: opts.firstName, lastName: opts.lastName }
+    const common = {
+      status: 'ACTIVE' as const, role: opts.role as any, firstName: opts.firstName, lastName: opts.lastName,
+      ...(opts.vendorId !== undefined ? { vendorId: opts.vendorId } : {}),
+    }
 
     // 1. Prefer the record that already sits on the correct tenant (avoids moving data)
     const onTarget = await prisma.user.findUnique({
@@ -226,7 +230,7 @@ async function main() {
     })
     if (onTarget) {
       await prisma.user.update({ where: { id: onTarget.id }, data: { keycloakId: opts.keycloakId, ...common } })
-      return
+      return onTarget.id
     }
 
     // 2. Find by the new Keycloak ID — may be on a wrong tenant from auto-provisioning
@@ -234,13 +238,14 @@ async function main() {
     if (byKcId) {
       // Safe: we know no [targetTenant, email] row exists (checked above)
       await prisma.user.update({ where: { id: byKcId.id }, data: { tenantId: opts.tenantId, ...common } })
-      return
+      return byKcId.id
     }
 
     // 3. Create fresh — truly new user
-    await prisma.user.create({
+    const created = await prisma.user.create({
       data: { keycloakId: opts.keycloakId, tenantId: opts.tenantId, email: opts.email, ...common },
     })
+    return created.id
   }
 
   // Admin user (super-admin on pubflow-admin tenant)
@@ -287,6 +292,95 @@ async function main() {
     if (kcId) console.info(`✅ ${p.role} user: ${p.email}`)
   }
 
+  // ── Publishing roles (one account per role) ──────────────────────────────
+  // Each shows a different slice of access: see docs/bots-architecture.md,
+  // "Seeded workflow accounts".
+
+  const ROLE_USERS = [
+    { email: 'production@demo-journal.local', password: 'Production@Demo2025!', firstName: 'Pat',   lastName: 'Production', role: 'PRODUCTION_EDITOR' },
+    { email: 'managing@demo-journal.local',   password: 'Managing@Demo2025!',   firstName: 'Mona',  lastName: 'Managing',   role: 'MANAGING_EDITOR' },
+    { email: 'guest@demo-journal.local',      password: 'Guest@Demo2025!',      firstName: 'Gita',  lastName: 'Guest',      role: 'GUEST_EDITOR' },
+    { email: 'integrity@demo-journal.local',  password: 'Integrity@Demo2025!',  firstName: 'Ivan',  lastName: 'Integrity',  role: 'RESEARCH_INTEGRITY_OFFICER' },
+    { email: 'coauthor@demo-journal.local',   password: 'CoAuthor@Demo2025!',   firstName: 'Cleo',  lastName: 'Coauthor',   role: 'CO_AUTHOR' },
+    { email: 'finance@demo-journal.local',    password: 'Finance@Demo2025!',    firstName: 'Fiona', lastName: 'Finance',    role: 'FINANCE_MANAGER' },
+    { email: 'marketing@demo-journal.local',  password: 'Marketing@Demo2025!',  firstName: 'Max',   lastName: 'Marketing',  role: 'MARKETING_MANAGER' },
+    { email: 'board@demo-journal.local',      password: 'Board@Demo2025!',      firstName: 'Bea',   lastName: 'Board',      role: 'BOARD_MEMBER' },
+  ] as const
+
+  // Outsourced production: a vendor handling the demo journal, with its own
+  // project manager, copyeditor, typesetter and QC (proof reader).
+  const vendor = await prisma.vendor.upsert({
+    where:  { tenantId_name: { tenantId: demoTenant.id, name: 'Demo Vendor Services' } },
+    update: {},
+    create: { tenantId: demoTenant.id, name: 'Demo Vendor Services', contactEmail: 'pm@demo-vendor.local' },
+  })
+  await prisma.publication.update({ where: { id: demoPub.id }, data: { vendorId: vendor.id } })
+  console.info(`✅ Vendor: ${vendor.name} → ${demoPub.title}`)
+
+  const VENDOR_USERS = [
+    { email: 'pm@demo-vendor.local',         password: 'VendorPM@Demo2025!',      firstName: 'Paula',  lastName: 'Vendor PM',  role: 'VENDOR_MANAGER' },
+    { email: 'copyeditor@demo-vendor.local', password: 'VendorCopy@Demo2025!',    firstName: 'Victor', lastName: 'Copyeditor', role: 'COPY_EDITOR' },
+    { email: 'typesetter@demo-vendor.local', password: 'VendorTypeset@Demo2025!', firstName: 'Tara',   lastName: 'Typesetter', role: 'TYPESETTER' },
+    { email: 'qc@demo-vendor.local',         password: 'VendorQC@Demo2025!',      firstName: 'Quinn',  lastName: 'QC',         role: 'PROOF_READER' },
+  ] as const
+
+  const roleUserIds: Record<string, string | null> = {}
+  for (const p of [...ROLE_USERS, ...VENDOR_USERS]) {
+    const kcId = await createKeycloakUser(p.email, p.firstName, p.lastName, p.password)
+    roleUserIds[p.email] = await upsertSeedUser({
+      email: p.email, keycloakId: kcId, tenantId: demoTenant.id,
+      firstName: p.firstName, lastName: p.lastName, role: p.role,
+      vendorId: p.email.endsWith('@demo-vendor.local') ? vendor.id : null,
+    })
+    if (kcId) console.info(`✅ ${p.role} user: ${p.email}`)
+  }
+
+  // A special issue on the demo journal, run by the guest editor.
+  const SPECIAL_ISSUE_ID = 'd0000000-0000-0000-0000-000000000001'
+  const specialIssue = await prisma.issue.upsert({
+    where:  { id: SPECIAL_ISSUE_ID },
+    update: {},
+    create: {
+      id: SPECIAL_ISSUE_ID, publicationId: demoPub.id, year: 2027, title: 'Special Issue: AI in Peer Review',
+      isSpecial: true, acceptingSubmissions: true,
+      description: 'Guest-edited collection on machine assistance in editorial assessment.',
+      submissionDeadline: new Date('2027-06-30T23:59:59Z'),
+    },
+  })
+  const guestId = roleUserIds['guest@demo-journal.local']
+  if (guestId) {
+    await prisma.issueGuestEditor.upsert({
+      where:  { issueId_userId: { issueId: specialIssue.id, userId: guestId } },
+      update: {},
+      create: { issueId: specialIssue.id, userId: guestId },
+    })
+  }
+  console.info(`✅ Special issue: ${specialIssue.title}`)
+
+  // A submitted paper in the special issue listing the co-author, so the
+  // guest editor and co-author accounts have something to act on.
+  const seedAuthor = await prisma.user.findUnique({
+    where: { tenantId_email: { tenantId: demoTenant.id, email: AUTHOR_EMAIL } }, select: { id: true },
+  })
+  if (seedAuthor) {
+    const SEED_SUBMISSION_ID = 'c0000000-0000-0000-0000-000000000001'
+    await prisma.submission.upsert({
+      where:  { id: SEED_SUBMISSION_ID },
+      update: {},
+      create: {
+        id: SEED_SUBMISSION_ID, tenantId: demoTenant.id, publicationId: demoPub.id, authorId: seedAuthor.id,
+        targetIssueId: specialIssue.id, status: 'SUBMITTED', submittedAt: new Date(),
+        title: 'Large language models as screening assistants in journal peer review',
+        abstract: 'Seeded demonstration submission for the guest-editor and co-author workflows.',
+        keywords: ['peer review', 'screening', 'language models'],
+        coAuthors: [
+          { name: 'Cleo Coauthor', email: 'coauthor@demo-journal.local', affiliation: 'Demo University' },
+        ],
+      },
+    })
+    console.info('✅ Special-issue submission with co-author')
+  }
+
   // ── Summary ───────────────────────────────────────────────────────────────
 
   console.info('')
@@ -302,6 +396,9 @@ async function main() {
     if (reviewerKcId) console.info(`  Reviewer→ ${REVIEWER_EMAIL}  /  ${REVIEWER_PASSWORD}`)
     for (const p of PRODUCTION_USERS) {
       if (productionKcIds[p.email]) console.info(`  ${p.role.padEnd(8)}→ ${p.email}  /  ${p.password}`)
+    }
+    for (const p of [...ROLE_USERS, ...VENDOR_USERS]) {
+      if (roleUserIds[p.email]) console.info(`  ${p.role.padEnd(8)}→ ${p.email}  /  ${p.password}`)
     }
     console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
     console.info('  Open: http://localhost:3000')

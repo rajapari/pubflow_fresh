@@ -45,6 +45,8 @@ export const CreateSubmissionSchema = z.object({
     affiliation: z.string().optional(),
     orcid: OptionalOrcidSchema,
   })).default([]),
+  // Optional: an open special issue of the same journal.
+  targetIssueId: z.string().uuid().optional(),
 })
 export type CreateSubmission = z.infer<typeof CreateSubmissionSchema>
 
