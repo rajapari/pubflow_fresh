@@ -8,28 +8,36 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 
 const ROLE_OPTIONS = [
   { value: 'SECTION_EDITOR',  label: 'Section Editor' },
+  { value: 'MANAGING_EDITOR', label: 'Managing Editor / Editorial Assistant' },
+  { value: 'GUEST_EDITOR',    label: 'Guest Editor (special issues)' },
   { value: 'PRODUCTION_EDITOR', label: 'Production Editor' },
+  { value: 'VENDOR_MANAGER',  label: 'Vendor Project Manager' },
   { value: 'COPY_EDITOR',     label: 'Copy Editor' },
   { value: 'ARTWORK_EDITOR',  label: 'Artwork Editor' },
   { value: 'TYPESETTER',      label: 'Typesetter' },
-  { value: 'PROOF_READER',    label: 'Proof Reader' },
+  { value: 'PROOF_READER',    label: 'Proof Reader / QC' },
+  { value: 'RESEARCH_INTEGRITY_OFFICER', label: 'Research Integrity Officer' },
+  { value: 'FINANCE_MANAGER', label: 'Finance / APC Manager' },
+  { value: 'MARKETING_MANAGER', label: 'Marketing Manager' },
+  { value: 'BOARD_MEMBER',    label: 'Board Member / Observer' },
   { value: 'PEER_REVIEWER',   label: 'Peer Reviewer' },
   { value: 'AUTHOR',          label: 'Author' },
+  { value: 'CO_AUTHOR',       label: 'Co-author' },
 ] as const
 
 const ALL_ROLES = [
   { value: 'SUPER_ADMIN',     label: 'Super Admin' },
   { value: 'EDITOR_IN_CHIEF', label: 'Editor in Chief' },
-  { value: 'SECTION_EDITOR',  label: 'Section Editor' },
-  { value: 'PRODUCTION_EDITOR', label: 'Production Editor' },
-  { value: 'COPY_EDITOR',     label: 'Copy Editor' },
-  { value: 'ARTWORK_EDITOR',  label: 'Artwork Editor' },
-  { value: 'TYPESETTER',      label: 'Typesetter' },
-  { value: 'PROOF_READER',    label: 'Proof Reader' },
+  ...ROLE_OPTIONS.slice(0, 13),
   { value: 'PEER_REVIEWER',   label: 'Peer Reviewer' },
   { value: 'AUTHOR',          label: 'Author' },
+  { value: 'CO_AUTHOR',       label: 'Co-author' },
   { value: 'READER',          label: 'Reader' },
 ] as const
+
+// Production roles that may belong to a vendor organisation (a vendor
+// project manager must).
+const VENDOR_ROLES: string[] = ['VENDOR_MANAGER', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'PROOF_READER']
 
 const STATUS_COLOR: Record<string, string> = {
   ACTIVE:    'bg-green-100 text-green-700',
@@ -46,10 +54,13 @@ export default function UsersPage() {
   const removeM     = trpc.tenant.removeUser.useMutation()
   const resendM     = trpc.tenant.resendInvite.useMutation()
   const affiliationM = trpc.tenant.updateUserAffiliation.useMutation()
+  const vendorM     = trpc.tenant.setUserVendor.useMutation()
+  const vendorsQ    = trpc.vendor.list.useQuery()
+  const vendors     = vendorsQ.data ?? []
 
   const { confirm, ConfirmDialog } = useConfirm()
   const [showInvite, setShowInvite] = useState(false)
-  const [inviteForm, setInviteForm] = useState({ email: '', role: 'AUTHOR' as InvitableRole, firstName: '', lastName: '', affiliation: '' })
+  const [inviteForm, setInviteForm] = useState({ email: '', role: 'AUTHOR' as InvitableRole, firstName: '', lastName: '', affiliation: '', vendorId: '' })
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault()
@@ -60,9 +71,10 @@ export default function UsersPage() {
         firstName: inviteForm.firstName || undefined,
         lastName:  inviteForm.lastName  || undefined,
         affiliation: inviteForm.affiliation.trim() || undefined,
+        vendorId:  VENDOR_ROLES.includes(inviteForm.role) && inviteForm.vendorId ? inviteForm.vendorId : undefined,
       })
       toast.success(`Invitation sent to ${inviteForm.email}`)
-      setInviteForm({ email: '', role: 'AUTHOR', firstName: '', lastName: '', affiliation: '' })
+      setInviteForm({ email: '', role: 'AUTHOR', firstName: '', lastName: '', affiliation: '', vendorId: '' })
       setShowInvite(false)
       usersQ.refetch()
     } catch (err: any) {
@@ -106,6 +118,16 @@ export default function UsersPage() {
     }
   }
 
+  async function handleVendor(userId: string, vendorId: string) {
+    try {
+      await vendorM.mutateAsync({ userId, vendorId: vendorId || null })
+      toast.success(vendorId ? 'Moved to vendor' : 'Now in-house')
+      usersQ.refetch()
+    } catch (err: any) {
+      toast.error(err.message ?? 'Failed to change vendor')
+    }
+  }
+
   async function handleResend(userId: string) {
     try {
       await resendM.mutateAsync({ userId })
@@ -116,7 +138,7 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6 max-w-5xl">
       {ConfirmDialog}
       <div className="flex items-center justify-between">
         <div>
@@ -168,6 +190,22 @@ export default function UsersPage() {
               {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </div>
+          {VENDOR_ROLES.includes(inviteForm.role) && (
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Vendor {inviteForm.role === 'VENDOR_MANAGER' && <span className="text-red-500">*</span>}
+              </label>
+              <select value={inviteForm.vendorId} required={inviteForm.role === 'VENDOR_MANAGER'}
+                onChange={e => setInviteForm(f => ({ ...f, vendorId: e.target.value }))}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <option value="">In-house (all journals)</option>
+                {vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+              <p className="mt-1 text-xs text-gray-500">
+                Vendor staff see and work on only the journals assigned to their vendor (Settings → Vendors).
+              </p>
+            </div>
+          )}
           <div className="flex gap-3 pt-1">
             <button type="submit" disabled={inviteM.isPending}
               className="flex items-center gap-2 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50">
@@ -197,6 +235,7 @@ export default function UsersPage() {
                 <th className="px-4 py-3 text-xs font-medium text-gray-500">Affiliation</th>
                 <th className="px-4 py-3 text-xs font-medium text-gray-500">Status</th>
                 <th className="px-4 py-3 text-xs font-medium text-gray-500">Role</th>
+                <th className="px-4 py-3 text-xs font-medium text-gray-500">Vendor</th>
                 <th className="px-4 py-3 text-xs font-medium text-gray-500"></th>
               </tr>
             </thead>
@@ -236,6 +275,20 @@ export default function UsersPage() {
                     >
                       {ALL_ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
                     </select>
+                  </td>
+                  <td className="px-4 py-3">
+                    {VENDOR_ROLES.includes(u.role) ? (
+                      <select
+                        value={u.vendorId ?? ''}
+                        onChange={e => handleVendor(u.id, e.target.value)}
+                        aria-label="Vendor"
+                        className="rounded border border-gray-200 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      >
+                        {u.role !== 'VENDOR_MANAGER' && <option value="">In-house</option>}
+                        {u.role === 'VENDOR_MANAGER' && !u.vendorId && <option value="">Choose…</option>}
+                        {vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                      </select>
+                    ) : <span className="text-xs text-gray-300">—</span>}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">

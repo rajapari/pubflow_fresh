@@ -11,7 +11,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
-import { hasMinRole, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, type UserRole } from '@pubflow/types'
 
 const TABS = [
   { key: 'incoming',   label: 'Incoming',    statuses: ['SUBMITTED', 'DESK_REVIEW'] },
@@ -47,15 +47,18 @@ export default function EditorialPage() {
   // — SECTION_EDITOR has nav access to this page but would get a FORBIDDEN
   // from the backend, so hide the button rather than show-then-fail.
   const canDecide = !!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')
-  // review.assignReviewer and copyEdit.assign are both editorProcedure
-  // (rank >= SECTION_EDITOR) on the backend — guarding the buttons here too
-  // instead of relying only on the Sidebar nav not linking here.
-  const canAssign = !!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR')
-  // A production editor runs production only: no peer review or decisions,
-  // so they get the Production tab alone (the backend enforces the same).
-  const productionOnly = user?.role === 'PRODUCTION_EDITOR'
-  const canAssignCopyEditor = canAssign || productionOnly
-  const visibleTabs = productionOnly ? TABS.filter(t => t.key === 'production') : TABS
+  // Reviewer assignment and chasing: editorial staff (incl. the managing
+  // editor and, for their special issue only, guest editors).
+  const canAssign = !!user && isEditorialStaff(user.role)
+  // Production editors and vendor project managers run production only: no
+  // peer review or decisions, so they get the Production tab alone.
+  const productionOnly = user?.role === 'PRODUCTION_EDITOR' || user?.role === 'VENDOR_MANAGER'
+  // Managing and guest editors run peer review only (the backend refuses
+  // production moves for them).
+  const editorialOnly = user?.role === 'MANAGING_EDITOR' || user?.role === 'GUEST_EDITOR'
+  const canAssignCopyEditor = productionOnly || (!!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR') && !editorialOnly)
+  const visibleTabs = productionOnly ? TABS.filter(t => t.key === 'production')
+    : editorialOnly ? TABS.filter(t => t.key !== 'production') : TABS
   const [activeTab, setActiveTab]       = useState<TabKey>(productionOnly ? 'production' : 'incoming')
   const [page, setPage]                 = useState(1)
   const [assignModal, setAssignModal]   = useState<AssignModal | null>(null)
@@ -265,7 +268,9 @@ Assign this reviewer anyway?`,
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {submissions.map((sub: any) => {
-                  const nextStatus = NEXT_STATUS[sub.status]
+                  const next = NEXT_STATUS[sub.status]
+                  const editorialMove = ['SUBMITTED', 'DESK_REVIEW', 'REVISED'].includes(sub.status)
+                  const nextStatus = (editorialOnly && !editorialMove) || (productionOnly && editorialMove) ? undefined : next
                   return (
                     <tr key={sub.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-4 py-3 max-w-xs">

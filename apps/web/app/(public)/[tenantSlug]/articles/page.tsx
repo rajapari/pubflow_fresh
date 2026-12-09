@@ -82,8 +82,12 @@ export default function ArticleListPage({ params, searchParams }: {
                   className="group block"
                 >
                   <h2 className="text-lg font-semibold text-gray-900 group-hover:text-brand-600">
+                    {art.notices.some((n: { type: string }) => n.type === 'RETRACTION') && <span className="text-red-700">Retracted: </span>}
                     {art.title}
                   </h2>
+                  {art.notices.some((n: { type: string }) => n.type === 'EXPRESSION_OF_CONCERN') && !art.notices.some((n: { type: string }) => n.type === 'RETRACTION') && (
+                    <span className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Expression of concern</span>
+                  )}
                 </Link>
                 <p className="mt-1 text-sm text-gray-500">
                   {art.author.firstName} {art.author.lastName}

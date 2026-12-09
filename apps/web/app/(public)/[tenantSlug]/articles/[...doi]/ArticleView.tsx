@@ -94,7 +94,30 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
           </div>
         )}
 
-        <h1 className="text-3xl font-bold leading-tight text-gray-900">{art.title}</h1>
+        {/* Corrections, expressions of concern and retractions: newest first,
+            above the title so no reader misses them. */}
+        {art.notices.length > 0 && (
+          <div className="mb-5 space-y-3">
+            {art.notices.map((n: { id: string; type: string; title: string; body: string; publishedAt: string }) => (
+              <div key={n.id} role="note" className={`rounded-lg border px-4 py-3 ${
+                n.type === 'RETRACTION' ? 'border-red-300 bg-red-50 text-red-900'
+                  : n.type === 'EXPRESSION_OF_CONCERN' ? 'border-amber-300 bg-amber-50 text-amber-900'
+                  : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+                <p className="text-xs font-semibold uppercase tracking-wide">
+                  {n.type === 'RETRACTION' ? 'Retracted' : n.type === 'EXPRESSION_OF_CONCERN' ? 'Expression of concern' : 'Correction'}
+                  {' · '}{new Date(n.publishedAt).toLocaleDateString()}
+                </p>
+                <p className="mt-1 text-sm font-medium">{n.title}</p>
+                <p className="mt-1 whitespace-pre-line text-sm">{n.body}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <h1 className="text-3xl font-bold leading-tight text-gray-900">
+          {art.notices.some((n: { type: string }) => n.type === 'RETRACTION') && <span className="text-red-700">Retracted: </span>}
+          {art.title}
+        </h1>
 
         {/* Authors */}
         <div className="mt-4">

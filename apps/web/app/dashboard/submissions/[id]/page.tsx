@@ -13,6 +13,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
+import { isEditorialStaff } from '@pubflow/types'
 
 function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: ReturnType<typeof useRouter> }) {
   const downloadQ = trpc.submission.getManuscriptDownloadUrl.useQuery(
@@ -115,6 +116,51 @@ function BotReportSection({ title, report }: { title: string; report: any }) {
   )
 }
 
+const CHASEABLE = ['INVITED', 'ACCEPTED', 'IN_PROGRESS', 'OVERDUE']
+
+function RemindButton({ reviewId, lastSent, onDone }: { reviewId: string; lastSent?: string | null; onDone: () => void }) {
+  const remindM = trpc.review.remind.useMutation()
+  return (
+    <div className="mt-2 flex items-center gap-2">
+      <Button size="sm" variant="secondary" loading={remindM.isPending}
+        onClick={async () => {
+          try { await remindM.mutateAsync({ reviewId }); toast.success('Reminder sent'); onDone() }
+          catch (e) { toast.error(e instanceof Error ? e.message : 'Could not send reminder') }
+        }}>Send reminder</Button>
+      {lastSent && <span className="text-xs text-gray-400">Last reminder {formatDate(lastSent)}</span>}
+    </div>
+  )
+}
+
+const RESPONSE_STYLE: Record<string, string> = {
+  CONFIRMED: 'bg-green-100 text-green-700', DECLINED: 'bg-red-100 text-red-700',
+}
+
+// Co-authors confirm or decline authorship from their own dashboard; the
+// author and the editors see where each one stands.
+function AuthorshipPanel({ submissionId }: { submissionId: string }) {
+  const q = trpc.coauthor.statusFor.useQuery({ submissionId }, { retry: false })
+  if (!q.data || q.data.length === 0) return null
+  return (
+    <div className="bg-white rounded-lg p-6 shadow">
+      <h3 className="text-sm text-gray-600 mb-3">Co-author confirmations</h3>
+      <ul className="space-y-2">
+        {q.data.map(c => (
+          <li key={c.email} className="text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-gray-800">{c.name || c.email}</span>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${RESPONSE_STYLE[c.response ?? ''] ?? 'bg-gray-100 text-gray-600'}`}>
+                {c.response ? labelFor(c.response) : 'Awaiting'}
+              </span>
+            </div>
+            {c.note && <p className="mt-0.5 text-xs text-gray-500">{c.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 const WITHDRAWABLE = ['DRAFT', 'SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISION_REQUIRED', 'REVISED']
 
 const RECOMMENDATION_LABELS: Record<string, { label: string; color: string }> = {
@@ -199,7 +245,8 @@ export default function SubmissionDetailPage() {
   const isDraft = sub.status === 'DRAFT'
   // Same rule as submission.withdraw: before acceptance, by the author or an editor.
   const canWithdraw = WITHDRAWABLE.includes(sub.status)
-    && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user?.role ?? ''))
+    && (isAuthor || isEditorialStaff(user?.role))
+  const isEditorial = isEditorialStaff(user?.role)
 
   return (
     <div className="max-w-6xl mx-auto py-8 grid grid-cols-3 gap-6">
@@ -236,7 +283,7 @@ export default function SubmissionDetailPage() {
 
           {/* Same roles proofReview.listForSubmission allows. */}
           {['TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status)
-            && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
+            && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
             <div className="mt-4">
               <Link href={`/dashboard/submissions/${sub.id}/proof-review`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-700 hover:bg-violet-100">
@@ -264,8 +311,7 @@ export default function SubmissionDetailPage() {
           )}
         </div>
 
-        {sub.publication?.doubleBlindReview && latestVersion
-          && ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user?.role ?? '') && (
+        {sub.publication?.doubleBlindReview && latestVersion && isEditorial && (
           <BlindCopyPanel manuscript={latestVersion} onChange={() => { void versionsQ.refetch() }} />
         )}
 
@@ -296,6 +342,10 @@ export default function SubmissionDetailPage() {
                     <div className="prose max-w-none text-sm text-gray-800">{r.comments || <em className="text-gray-500">No public comments</em>}</div>
                   </div>
 
+                  {isEditorial && CHASEABLE.includes(r.status) && (
+                    <RemindButton reviewId={r.id} lastSent={r.lastReminderSentAt} onDone={() => { void reviewsQ.refetch() }} />
+                  )}
+
                   {r.confidentialNotes && (
                     <div className="mt-3 bg-gray-50 border border-gray-100 p-3 rounded">
                       <div className="text-sm text-gray-600 font-medium">Confidential comments (editors only)</div>
@@ -319,6 +369,10 @@ export default function SubmissionDetailPage() {
       </div>
 
       <aside className="col-span-1 space-y-6">
+        {(isAuthor || isEditorial || user?.role === 'RESEARCH_INTEGRITY_OFFICER') && !isDraft && (
+          <AuthorshipPanel submissionId={sub.id} />
+        )}
+
         <div className="bg-white rounded-lg p-6 shadow">
           <h3 className="text-sm text-gray-600 mb-2">Status</h3>
           <div className="flex items-center justify-between">

@@ -1,33 +1,43 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2 } from 'lucide-react'
+import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck } from 'lucide-react'
 import { cn, ROLE_LABELS } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 
-const NAV = [
+// Roles that have no submission list (finance, marketing, board, readers)
+// get the areas built for them instead.
+const NO_SUBMISSIONS = ['FINANCE_MANAGER','MARKETING_MANAGER','BOARD_MEMBER','READER']
+const PROD = ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER']
+
+type NavItem = { label: string; href: string; icon: typeof LayoutDashboard; roles: string[]; exclude?: string[] }
+
+const NAV: NavItem[] = [
   { label:'Dashboard',    href:'/dashboard',             icon:LayoutDashboard, roles:['ALL'] },
-  { label:'Submissions',  href:'/dashboard/submissions',  icon:FileText,        roles:['ALL'] },
+  { label:'Submissions',  href:'/dashboard/submissions',  icon:FileText,        roles:['ALL'], exclude:NO_SUBMISSIONS },
+  { label:'Co-authored',  href:'/dashboard/coauthor',     icon:UserCheck,       roles:['AUTHOR','CO_AUTHOR'] },
   { label:'Publishers',   href:'/dashboard/publishers',   icon:Building2,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR'] },
   { label:'Publications', href:'/dashboard/publications', icon:BookOpen,        roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR'] },
-  // PEER_REVIEWER has its own dedicated "Reviews" page below — the Editorial
-  // queue's actions (assign reviewer/copy editor, advance status, record a
-  // decision) are all editorProcedure+ on the backend, which a reviewer
-  // never passes, so showing them the link just led to buttons that always
-  // 403'd.
-  // PRODUCTION_EDITOR sees only the Production tab there.
-  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR'] },
-  { label:'Reviews',      href:'/dashboard/reviews',      icon:MessageSquare,   roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PEER_REVIEWER'] },
-  { label:'Copy Editing', href:'/dashboard/copyediting',  icon:PenLine,         roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','COPY_EDITOR'] },
-  { label:'Artwork',      href:'/dashboard/artwork',       icon:Image,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','ARTWORK_EDITOR'] },
-  { label:'Typesetting',  href:'/dashboard/typesetting',   icon:Type,            roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','TYPESETTER'] },
-  { label:'Proofing',     href:'/dashboard/proofing',      icon:Eye,             roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','PROOF_READER'] },
-  { label:'Analytics',    href:'/dashboard/analytics',     icon:BarChart2,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR'] },
+  // PEER_REVIEWER has its own dedicated "Reviews" page below: the Editorial
+  // queue's actions never pass for a reviewer. Production editors and vendor
+  // project managers see only the Production tab there; managing and guest
+  // editors only the peer-review tabs (guest editors: their special issue).
+  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER'] },
+  { label:'Reviews',      href:'/dashboard/reviews',      icon:MessageSquare,   roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PEER_REVIEWER'] },
+  { label:'Copy Editing', href:'/dashboard/copyediting',  icon:PenLine,         roles:[...PROD,'SECTION_EDITOR','COPY_EDITOR'] },
+  { label:'Artwork',      href:'/dashboard/artwork',       icon:Image,           roles:[...PROD,'ARTWORK_EDITOR'] },
+  { label:'Typesetting',  href:'/dashboard/typesetting',   icon:Type,            roles:[...PROD,'TYPESETTER'] },
+  { label:'Proofing',     href:'/dashboard/proofing',      icon:Eye,             roles:[...PROD,'SECTION_EDITOR','PROOF_READER'] },
+  { label:'Integrity',    href:'/dashboard/integrity',     icon:ShieldAlert,     roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','RESEARCH_INTEGRITY_OFFICER'] },
+  { label:'Finance',      href:'/dashboard/finance',       icon:Wallet,          roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','FINANCE_MANAGER'] },
+  { label:'Marketing',    href:'/dashboard/marketing',     icon:Megaphone,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','MARKETING_MANAGER'] },
+  { label:'Analytics',    href:'/dashboard/analytics',     icon:BarChart2,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','BOARD_MEMBER','MARKETING_MANAGER'] },
 ]
 
 const SETTINGS_NAV = [
   { label:'General',  href:'/dashboard/settings',          icon:Settings,    roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
   { label:'Team',     href:'/dashboard/settings/users',    icon:UserCog,     roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
+  { label:'Vendors',  href:'/dashboard/settings/vendors',  icon:Truck,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
   { label:'Billing',  href:'/dashboard/settings/billing',  icon:CreditCard,  roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
 ]
 
@@ -36,7 +46,7 @@ export function Sidebar() {
   const { user }  = useAuth()
   const role      = user?.role ?? ''
 
-  const visible  = NAV.filter(n => n.roles.includes('ALL') || n.roles.includes(role))
+  const visible  = NAV.filter(n => (n.roles.includes('ALL') || n.roles.includes(role)) && !n.exclude?.includes(role))
   const settingsVisible = SETTINGS_NAV.filter(n => n.roles.includes(role))
   const inSettings = pathname.startsWith('/dashboard/settings')
 

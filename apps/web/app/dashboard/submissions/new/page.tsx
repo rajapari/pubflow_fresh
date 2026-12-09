@@ -26,6 +26,8 @@ const CreateSubmissionSchema = z.object({
     affiliation: z.string().optional(),
     orcid:       OptionalOrcidSchema,
   })).default([]),
+  // Optional: submit to an open special issue (its guest editors handle it).
+  targetIssueId: z.preprocess(v => (v === '' ? undefined : v), z.string().uuid().optional()),
 })
 
 type FormData = z.infer<typeof CreateSubmissionSchema>
@@ -60,6 +62,7 @@ export default function NewSubmissionPage() {
       abstract: '',
       keywords: [],
       coAuthors: [],
+      targetIssueId: '',
     },
   })
 
@@ -88,6 +91,11 @@ export default function NewSubmissionPage() {
     // A journal from another publisher is no longer valid
     setValue('publicationId', '', { shouldValidate: false })
   }
+
+  const specialQ = trpc.issue.openSpecialIssues.useQuery(
+    { publicationId: selectedPubId }, { enabled: !!selectedPub },
+  )
+  const specialIssues = specialQ.data ?? []
 
   const createSubmission = trpc.submission.create.useMutation()
 
@@ -226,6 +234,20 @@ export default function NewSubmissionPage() {
             )}
 
             {selectedPub && <AuthorKitList publicationId={selectedPub.id} />}
+
+            {selectedPub && specialIssues.length > 0 && (
+              <div className="space-y-1">
+                <Select
+                  label="Special issue"
+                  {...register('targetIssueId')}
+                  options={specialIssues.map(i => ({
+                    value: i.id,
+                    label: `${i.title ?? `Special issue ${i.year}`}${i.submissionDeadline ? ` (until ${new Date(i.submissionDeadline).toLocaleDateString()})` : ''}`,
+                  }))}
+                />
+                <p className="text-xs text-gray-400">Optional: leave blank for a regular submission. Special-issue papers are handled by its guest editors.</p>
+              </div>
+            )}
 
             <FormField
               label="Title"

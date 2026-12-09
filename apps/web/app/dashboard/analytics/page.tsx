@@ -3,6 +3,8 @@
 import React from 'react'
 import { trpc } from '@/lib/trpc-client'
 import { labelFor } from '@/lib/utils'
+import { useAuth } from '@/hooks/useAuth'
+import { hasMinRole, type UserRole } from '@pubflow/types'
 import {
   FileText, TrendingUp, CheckCircle, BarChart2,
   BookOpen, BookMarked, Clock, Users,
@@ -118,7 +120,11 @@ export default function AnalyticsPage() {
   const overviewQ    = trpc.analytics.overview.useQuery()
   const trendQ       = trpc.analytics.trend.useQuery()
   const timeInStageQ = trpc.analytics.timeInStage.useQuery()
-  const reviewersQ   = trpc.analytics.reviewers.useQuery()
+  const { user } = useAuth()
+  // Reviewer names and performance are for the editors; board members and
+  // marketing see the journal statistics only.
+  const canSeeReviewers = !!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR')
+  const reviewersQ   = trpc.analytics.reviewers.useQuery(undefined, { enabled: canSeeReviewers })
 
   const ov = overviewQ.data
   const loading = overviewQ.isLoading
@@ -276,6 +282,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Reviewer performance */}
+      {canSeeReviewers && (
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
         <div className="flex items-center gap-2 px-5 py-4 border-b border-gray-100">
           <Users size={16} className="text-gray-400" aria-hidden="true" />
@@ -340,6 +347,7 @@ export default function AnalyticsPage() {
           </table>
         )}
       </div>
+      )}
     </div>
   )
 }

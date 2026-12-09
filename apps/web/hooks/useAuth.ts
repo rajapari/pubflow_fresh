@@ -37,6 +37,8 @@ function ensureKeycloakInit(options: Parameters<Keycloak['init']>[0]): Promise<b
 export interface AuthUser {
   id: string; email: string; firstName?: string
   lastName?: string; role: string; tenantId: string
+  // Set for a vendor organisation's staff (outsourced production).
+  vendorId?: string | null
 }
 
 // The Keycloak token only ever carries Keycloak's own built-in roles
@@ -232,6 +234,7 @@ export function useAuth() {
         lastName:  meQuery.data.lastName ?? undefined,
         role:      meQuery.data.role,
         tenantId:  meQuery.data.tenantId,
+        vendorId:  meQuery.data.vendorId,
       }
     : null
 

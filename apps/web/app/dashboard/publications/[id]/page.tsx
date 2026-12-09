@@ -13,6 +13,7 @@ import { StyleProfilesPanel } from '@/components/ui/StyleProfilesPanel'
 import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
 import { ProductionSettingsPanel } from '@/components/ui/ProductionSettingsPanel'
 import { SetupFilesPanel } from '@/components/ui/SetupFilesPanel'
+import { SpecialIssuePanel } from '@/components/ui/SpecialIssuePanel'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
@@ -66,6 +67,7 @@ export default function PublicationDetailPage() {
 
   const [form, setForm] = React.useState({
     volume: '', number: '', year: String(CURRENT_YEAR), title: '',
+    isSpecial: false, description: '', deadline: '',
   })
 
   // Guidelines edit state — seeded from DB when pub loads
@@ -99,10 +101,15 @@ export default function PublicationDetailPage() {
         number: form.number ? Number(form.number) : undefined,
         year:   Number(form.year),
         title:  form.title || undefined,
+        ...(form.isSpecial ? {
+          isSpecial: true, acceptingSubmissions: true,
+          description: form.description.trim() || null,
+          submissionDeadline: form.deadline ? new Date(`${form.deadline}T23:59:59Z`) : null,
+        } : {}),
       })
       toast.success('Issue created')
       setShowCreate(false)
-      setForm({ volume: '', number: '', year: String(CURRENT_YEAR), title: '' })
+      setForm({ volume: '', number: '', year: String(CURRENT_YEAR), title: '', isSpecial: false, description: '', deadline: '' })
       issuesQ.refetch()
     } catch (err: any) { toast.error(err.message ?? 'Failed to create issue') }
   }
@@ -266,6 +273,9 @@ export default function PublicationDetailPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-semibold text-gray-900">{label}</span>
+                          {issue.isSpecial && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">Special issue</span>
+                          )}
                           {isPublished && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700">
                               <Globe size={10} /> Published
@@ -306,6 +316,10 @@ export default function PublicationDetailPage() {
                         </button>
                       </div>
                     </div>
+
+                    {issue.isSpecial && (
+                      <SpecialIssuePanel issue={issue} canManage={canManage} onChange={() => { void issuesQ.refetch() }} />
+                    )}
 
                     {isAssigning && (
                       <div className="border-t border-gray-100 bg-blue-50 px-5 py-4">
@@ -629,6 +643,25 @@ export default function PublicationDetailPage() {
                   className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
               </div>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={form.isSpecial} onChange={e => setForm(f => ({ ...f, isSpecial: e.target.checked }))} />
+                Special issue (open call for papers, run by guest editors)
+              </label>
+              {form.isSpecial && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Call for papers</label>
+                    <textarea rows={3} maxLength={5000} value={form.description}
+                      onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Submission deadline</label>
+                    <input type="date" value={form.deadline} onChange={e => setForm(f => ({ ...f, deadline: e.target.value }))}
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                  </div>
+                </>
+              )}
               <div className="flex gap-3 pt-2">
                 <Button type="submit" loading={createM.isPending} className="flex-1 justify-center">
                   Create Issue

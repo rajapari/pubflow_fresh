@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { FileText, Clock, CheckCircle, TrendingUp, BookOpen, Image, Type, Eye } from 'lucide-react'
+import { FileText, Clock, CheckCircle, TrendingUp, BookOpen, Image, Type, Eye, UserCheck, ShieldAlert, Wallet, Megaphone, BarChart2 } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { formatDate } from '@/lib/utils'
@@ -9,7 +9,10 @@ import { useAuth } from '@/hooks/useAuth'
 export default function DashboardPage() {
   const { user } = useAuth()
   const statsQuery    = trpc.submission.stats.useQuery()
-  const recentQuery   = trpc.submission.list.useQuery({ page: 1, limit: 5 })
+  const noSubmissions = ['FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER', 'READER'].includes(user?.role ?? '')
+  const recentQuery   = trpc.submission.list.useQuery({ page: 1, limit: 5 }, { enabled: !!user && !noSubmissions })
+  const guestIssuesQ  = trpc.issue.myGuestIssues.useQuery(undefined, { enabled: user?.role === 'GUEST_EDITOR' })
+  const vendorQ       = trpc.vendor.mine.useQuery(undefined, { enabled: !!user?.vendorId })
 
   const sc = statsQuery.data?.statusCounts ?? {}
   const inReview = (sc['SUBMITTED'] ?? 0) + (sc['DESK_REVIEW'] ?? 0) + (sc['PEER_REVIEW'] ?? 0)
@@ -26,10 +29,15 @@ export default function DashboardPage() {
   // Mirrors Sidebar.tsx's per-item role lists — an author has no business in
   // any of these editorial-production areas and would only find 403s there.
   const quickLinksAll = [
-    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','PEER_REVIEWER'] },
-    { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets',      roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','ARTWORK_EDITOR'] },
-    { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs', roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','TYPESETTER'] },
-    { label: 'Proofing',    href: '/dashboard/proofing',    icon: Eye,      desc: 'Proof review sign-off workflow',           roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','PROOF_READER'] },
+    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER'] },
+    { label: 'Co-authored papers', href: '/dashboard/coauthor', icon: UserCheck, desc: 'Confirm or decline your authorship', roles: ['AUTHOR','CO_AUTHOR'] },
+    { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets',      roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER','ARTWORK_EDITOR'] },
+    { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs', roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER','TYPESETTER'] },
+    { label: 'Proofing',    href: '/dashboard/proofing',    icon: Eye,      desc: 'Proof review sign-off workflow',           roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER','PROOF_READER'] },
+    { label: 'Research integrity', href: '/dashboard/integrity', icon: ShieldAlert, desc: 'Screening and similarity reports, notices', roles: ['RESEARCH_INTEGRITY_OFFICER'] },
+    { label: 'Finance',     href: '/dashboard/finance',     icon: Wallet,   desc: 'APC invoices, waivers and agreements',     roles: ['FINANCE_MANAGER'] },
+    { label: 'Marketing',   href: '/dashboard/marketing',   icon: Megaphone, desc: 'Promotion kits and journal descriptions', roles: ['MARKETING_MANAGER'] },
+    { label: 'Analytics',   href: '/dashboard/analytics',   icon: BarChart2, desc: 'Journal statistics',                      roles: ['BOARD_MEMBER','MARKETING_MANAGER'] },
   ]
   const quickLinks = quickLinksAll.filter(ql => !!user && ql.roles.includes(user.role))
 
@@ -39,6 +47,32 @@ export default function DashboardPage() {
         <h1 className="text-2xl font-semibold text-gray-900">Dashboard</h1>
         <p className="mt-1 text-sm text-gray-500">Overview of your publishing workflow</p>
       </div>
+
+      {vendorQ.data && (
+        <div className="rounded-xl border border-teal-200 bg-teal-50 px-5 py-3 text-sm text-teal-800">
+          <span className="font-medium">{vendorQ.data.name}</span> · you work on{' '}
+          {vendorQ.data.publications.length
+            ? vendorQ.data.publications.map(p => p.title).join(', ')
+            : 'no journals yet (ask the editor-in-chief to assign some)'}
+        </div>
+      )}
+
+      {(guestIssuesQ.data?.length ?? 0) > 0 && (
+        <div className="rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="text-sm font-medium text-gray-900 mb-3">Your special issues</h2>
+          <ul className="space-y-2">
+            {guestIssuesQ.data!.map(i => (
+              <li key={i.id} className="text-sm">
+                <span className="font-medium text-gray-900">{i.title ?? `Special issue ${i.year}`}</span>
+                <span className="text-gray-500"> · {i.publication.title}</span>
+                {i.submissionDeadline && <span className="text-gray-400"> · submissions until {formatDate(i.submissionDeadline)}</span>}
+                {!i.acceptingSubmissions && <span className="text-amber-600"> · closed to new submissions</span>}
+              </li>
+            ))}
+          </ul>
+          <Link href="/dashboard/editorial" className="mt-3 inline-block text-xs font-medium text-brand-600 hover:text-brand-700">Open the editorial queue →</Link>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -82,6 +116,7 @@ export default function DashboardPage() {
 
       <div className={`grid grid-cols-1 gap-4 ${quickLinks.length > 0 ? 'lg:grid-cols-2' : ''}`}>
         {/* Recent submissions */}
+        {!noSubmissions && (
         <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
           <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
             <h2 className="font-medium text-gray-900">Recent Submissions</h2>
@@ -112,6 +147,7 @@ export default function DashboardPage() {
             </ul>
           )}
         </div>
+        )}
 
         {/* Quick links — hidden entirely when the user's role has no editorial-production area to show */}
         {quickLinks.length > 0 && (
