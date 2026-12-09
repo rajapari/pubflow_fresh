@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import type { AnyRouter } from '@trpc/server'
-import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, editorialProcedure } from '../trpc/procedures.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
 import { AssignReviewerSchema, SubmitReviewSchema, AcceptReviewSchema, DeclineReviewSchema } from '@pubflow/types'
-import { QUEUES } from '@pubflow/types'
+import { QUEUES, isEditorialStaff } from '@pubflow/types'
 
 export const reviewRouter = router({
 
@@ -18,7 +18,7 @@ export const reviewRouter = router({
       const { user, prisma } = ctx
 
       // Only PEER_REVIEWERs can see their assigned reviews
-      if (!['PEER_REVIEWER', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user.role)) {
+      if (user.role !== 'PEER_REVIEWER' && !isEditorialStaff(user.role)) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only reviewers can list reviews' })
       }
 
@@ -101,7 +101,7 @@ export const reviewRouter = router({
       if (!submission || submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
 
       // Only reviewer or editors can see a review
-      if (user.id !== review.reviewerId && !['EDITOR_IN_CHIEF', 'SECTION_EDITOR'].includes(user.role)) {
+      if (user.id !== review.reviewerId && !isEditorialStaff(user.role) && user.role !== 'RESEARCH_INTEGRITY_OFFICER') {
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
 
@@ -113,7 +113,7 @@ export const reviewRouter = router({
       return review
     }),
 
-  assignReviewer: editorProcedure
+  assignReviewer: editorialProcedure
     .input(AssignReviewerSchema)
     .mutation(async ({ ctx, input }) => {
       const { user, prisma, queues } = ctx
@@ -161,6 +161,38 @@ export const reviewRouter = router({
       })
 
       return review
+    }),
+
+  // Chase a reviewer now (the scheduler also reminds automatically before
+  // the due date). At most once a day per review.
+  remind: editorialProcedure
+    .input(z.object({ reviewId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const { user, prisma, queues } = ctx
+      const review = await prisma.review.findFirst({
+        where: { id: input.reviewId, submission: { tenantId: user.tenantId } },
+        include: { reviewer: { select: { email: true } }, submission: { select: { id: true, title: true } } },
+      })
+      if (!review) throw new TRPCError({ code: 'NOT_FOUND', message: 'Review not found' })
+      if (!['INVITED', 'ACCEPTED', 'IN_PROGRESS', 'OVERDUE'].includes(review.status))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This review is not outstanding' })
+      if (review.lastReminderSentAt && Date.now() - review.lastReminderSentAt.getTime() < 86_400_000)
+        throw new TRPCError({ code: 'TOO_MANY_REQUESTS', message: 'This reviewer was reminded in the last 24 hours' })
+      const isOverdue = !!review.dueAt && review.dueAt < new Date()
+      await queues[QUEUES.NOTIFICATION].add(`reminder-${review.id}-${Date.now()}`, {
+        type: 'NOTIFICATION',
+        to: [review.reviewer.email],
+        template: 'REVIEW_REMINDER',
+        data: {
+          submissionId: review.submission.id, title: review.submission.title, isOverdue,
+          dueDate: review.dueAt ? review.dueAt.toISOString().slice(0, 10) : '(no due date)',
+        },
+      })
+      return prisma.review.update({
+        where: { id: review.id },
+        data: { lastReminderSentAt: new Date(), ...(isOverdue && review.status !== 'OVERDUE' ? { status: 'OVERDUE' } : {}) },
+        select: { id: true, status: true, lastReminderSentAt: true },
+      })
     }),
 
   acceptInvitation: protectedProcedure
@@ -256,7 +288,8 @@ export const reviewRouter = router({
       if (submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
 
       const isAuthor = submission.authorId === user.id
-      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user.role)
+      // Integrity officers read reviews when investigating review manipulation.
+      const isEditor = isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER'
 
       const reviews = await prisma.review.findMany({
         where: { submissionId: input.submissionId },

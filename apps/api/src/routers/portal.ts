@@ -78,6 +78,8 @@ export const portalRouter = router({
             author:      { select: { firstName: true, lastName: true } },
             publication: { select: { id: true, title: true, issn: true } },
             issue:       { select: { id: true, volume: true, number: true, year: true } },
+            // Retraction / concern flags for listings (the article page shows the text).
+            notices:     { select: { type: true }, orderBy: { publishedAt: 'desc' } },
           },
           orderBy: { updatedAt: 'desc' },
           skip:    (input.page - 1) * input.limit,
@@ -111,6 +113,12 @@ export const portalRouter = router({
               id: true, volume: true, number: true, year: true, publishedAt: true,
               setupFiles: { where: { kind: 'COVER' }, select: { id: true } },
             },
+          },
+          // Corrections, expressions of concern and retractions are part of
+          // the public record (newest first).
+          notices: {
+            select:  { id: true, type: true, title: true, body: true, publishedAt: true },
+            orderBy: { publishedAt: 'desc' },
           },
           outputs: {
             where:   { status: 'COMPLETED', format: { in: ['PDF_PRINT', 'PDF_WEB', 'HTML', 'EPUB', 'JATS_XML'] } },

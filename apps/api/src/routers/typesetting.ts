@@ -9,7 +9,7 @@ const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 
 // TYPESETTER (50) — but this whole page/queue exists FOR typesetters. Using
 // protectedProcedure + this explicit list instead of editorProcedure lets
 // the role actually named after the stage use its own dedicated queue.
-const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR']
+const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER']
 
 // Typesetting never produces DOCX (see triggerJob's outputFormat enum).
 // DOCX outputs are leftovers from the retired upload "normalisation" job,

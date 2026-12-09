@@ -7,7 +7,7 @@ export const userRouter = router({
     return ctx.prisma.user.findUnique({
       where:  { id: ctx.user.id },
       select: { id:true, email:true, firstName:true, lastName:true,
-                orcid:true, affiliation:true, role:true, tenantId:true, createdAt:true },
+                orcid:true, affiliation:true, role:true, tenantId:true, vendorId:true, createdAt:true },
     })
   }),
 
@@ -32,10 +32,16 @@ export const userRouter = router({
     .query(async ({ ctx, input }) => {
       const where: Record<string, unknown> = { tenantId: ctx.user.tenantId, status: 'ACTIVE' }
       if (input.role) where['role'] = input.role
+      // Staff pickers only. Authors, reviewers and non-editorial roles don't
+      // get a directory of everyone's emails; vendor staff see their own
+      // colleagues only.
+      if (['AUTHOR', 'CO_AUTHOR', 'READER', 'PEER_REVIEWER', 'FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER'].includes(ctx.user.role))
+        return []
+      if (ctx.user.vendorId) where['vendorId'] = ctx.user.vendorId
 
       return ctx.prisma.user.findMany({
         where,
-        select: { id:true, email:true, firstName:true, lastName:true, role:true },
+        select: { id:true, email:true, firstName:true, lastName:true, role:true, vendorId:true, vendor: { select: { name: true } } },
         orderBy: { firstName: 'asc' },
       })
     }),

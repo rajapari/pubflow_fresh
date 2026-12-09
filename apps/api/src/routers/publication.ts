@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, publicProcedure, protectedProcedure, chiefEditorProcedure, adminProcedure, setupProcedure } from '../trpc/procedures.js'
 import { assertScope } from '../lib/production-scope.js'
-import { QUEUES } from '@pubflow/types'
+import { QUEUES, VENDOR_STAFF_ROLES } from '@pubflow/types'
 import { createKeycloakUser } from '../lib/keycloak-admin.js'
 
 export const publicationRouter = router({
@@ -140,10 +140,29 @@ export const publicationRouter = router({
     }),
 })
 
-const ALL_ROLES = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','COPY_EDITOR',
-  'ARTWORK_EDITOR','TYPESETTER','PROOF_READER','PEER_REVIEWER','AUTHOR','READER'] as const
-const INVITABLE_ROLES = ['SECTION_EDITOR','PRODUCTION_EDITOR','COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER',
-  'PROOF_READER','PEER_REVIEWER','AUTHOR'] as const
+const ALL_ROLES = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR',
+  'PRODUCTION_EDITOR','VENDOR_MANAGER','COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER','PROOF_READER',
+  'RESEARCH_INTEGRITY_OFFICER','FINANCE_MANAGER','MARKETING_MANAGER','BOARD_MEMBER',
+  'PEER_REVIEWER','AUTHOR','CO_AUTHOR','READER'] as const
+const INVITABLE_ROLES = ['SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER',
+  'COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER','PROOF_READER','RESEARCH_INTEGRITY_OFFICER','FINANCE_MANAGER',
+  'MARKETING_MANAGER','BOARD_MEMBER','PEER_REVIEWER','AUTHOR','CO_AUTHOR'] as const
+
+// A vendor is only meaningful for production staff; a vendor manager must
+// belong to one (that is what makes them a vendor's project manager).
+async function checkVendor(prisma: any, tenantId: string, role: string, vendorId: string | null | undefined) {
+  if (!vendorId) {
+    if (role === 'VENDOR_MANAGER') {
+      throw new TRPCError({ code:'BAD_REQUEST', message:'A vendor manager must belong to a vendor' })
+    }
+    return
+  }
+  if (!(VENDOR_STAFF_ROLES as readonly string[]).includes(role)) {
+    throw new TRPCError({ code:'BAD_REQUEST', message:'Only production roles can belong to a vendor' })
+  }
+  const vendor = await prisma.vendor.findFirst({ where: { id: vendorId, tenantId }, select: { id: true } })
+  if (!vendor) throw new TRPCError({ code:'NOT_FOUND', message:'Vendor not found' })
+}
 
 export const tenantRouter = router({
   current: protectedProcedure.query(async ({ ctx }) => {
@@ -238,7 +257,7 @@ export const tenantRouter = router({
 
   // ── User management ─────────────────────────────────────────────────────
 
-  listUsers: protectedProcedure
+  listUsers: chiefEditorProcedure
     .input(z.object({ status: z.enum(['ACTIVE','INVITED','SUSPENDED']).optional() }))
     .query(async ({ ctx, input }) => {
       return ctx.prisma.user.findMany({
@@ -246,7 +265,8 @@ export const tenantRouter = router({
           tenantId: ctx.user.tenantId,
           status:   input.status ?? { not: 'SUSPENDED' },
         },
-        select: { id:true, email:true, firstName:true, lastName:true, affiliation:true, role:true, status:true, createdAt:true },
+        select: { id:true, email:true, firstName:true, lastName:true, affiliation:true, role:true, status:true, createdAt:true,
+                  vendorId:true, vendor: { select: { name:true } } },
         orderBy: [{ status:'asc' }, { firstName:'asc' }],
       })
     }),
@@ -260,9 +280,11 @@ export const tenantRouter = router({
       // Needed for reviewers: the reviewer matcher's conflict-of-interest
       // check compares it with the authors' affiliations.
       affiliation: z.string().trim().max(200).optional(),
+      vendorId:  z.string().uuid().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const { queues } = ctx
+      await checkVendor(ctx.prisma, ctx.user.tenantId, input.role, input.vendorId)
 
       // Prevent duplicates within same tenant
       const existing = await ctx.prisma.user.findFirst({
@@ -286,6 +308,7 @@ export const tenantRouter = router({
           lastName:   input.lastName  ?? null,
           affiliation: input.affiliation || null,
           role:       input.role,
+          vendorId:   input.vendorId ?? null,
           status:     'INVITED',
         },
         select: { id:true, email:true, firstName:true, lastName:true, role:true, status:true },
@@ -312,11 +335,30 @@ export const tenantRouter = router({
       })
       if (!user) throw new TRPCError({ code:'NOT_FOUND' })
       if (user.id === ctx.user.id) throw new TRPCError({ code:'BAD_REQUEST', message:'Cannot change your own role' })
+      const keepsVendor = (VENDOR_STAFF_ROLES as readonly string[]).includes(input.role)
+      await checkVendor(ctx.prisma, ctx.user.tenantId, input.role, keepsVendor ? user.vendorId : null)
 
       return ctx.prisma.user.update({
         where: { id: input.userId },
-        data:  { role: input.role },
+        data:  { role: input.role, ...(keepsVendor ? {} : { vendorId: null }) },
         select: { id:true, email:true, firstName:true, lastName:true, role:true, status:true },
+      })
+    }),
+
+  // Moves a production user into (or out of) a vendor organisation. Vendor
+  // staff only see the journals assigned to their vendor.
+  setUserVendor: chiefEditorProcedure
+    .input(z.object({ userId: z.string().uuid(), vendorId: z.string().uuid().nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      const user = await ctx.prisma.user.findFirst({
+        where: { id: input.userId, tenantId: ctx.user.tenantId },
+      })
+      if (!user) throw new TRPCError({ code:'NOT_FOUND' })
+      await checkVendor(ctx.prisma, ctx.user.tenantId, user.role, input.vendorId)
+      return ctx.prisma.user.update({
+        where:  { id: input.userId },
+        data:   { vendorId: input.vendorId },
+        select: { id:true, vendorId:true },
       })
     }),
 

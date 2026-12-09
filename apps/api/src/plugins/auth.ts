@@ -121,7 +121,7 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
       let dbUser = await prisma.user.findUnique({
         where:  { keycloakId: sub },
         select: { id: true, tenantId: true, keycloakId: true, email: true,
-                  firstName: true, lastName: true, orcid: true, role: true, status: true },
+                  firstName: true, lastName: true, orcid: true, role: true, status: true, vendorId: true },
       })
 
       // Auto-provision: first time a valid Keycloak user hits the API
@@ -134,8 +134,9 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
 
         // Derive role from realm_access or default to AUTHOR
         const realmRoles = (payload['realm_access'] as { roles?: string[] } | undefined)?.roles ?? []
-        const ROLE_PRIORITY = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','COPY_EDITOR',
-          'ARTWORK_EDITOR','TYPESETTER','PROOF_READER','PEER_REVIEWER','AUTHOR','READER']
+        const ROLE_PRIORITY = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','PRODUCTION_EDITOR',
+          'VENDOR_MANAGER','COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER','GUEST_EDITOR','RESEARCH_INTEGRITY_OFFICER',
+          'PROOF_READER','FINANCE_MANAGER','MARKETING_MANAGER','PEER_REVIEWER','BOARD_MEMBER','AUTHOR','CO_AUTHOR','READER']
         const role = ROLE_PRIORITY.find(r => realmRoles.includes(r)) ?? 'AUTHOR'
 
         // Check if a DB user already exists for this email (keycloakId may have changed
@@ -144,7 +145,7 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
         const existingByEmail = await prisma.user.findFirst({
           where: { email },
           select: { id: true, tenantId: true, keycloakId: true, email: true,
-                    firstName: true, lastName: true, orcid: true, role: true, status: true },
+                    firstName: true, lastName: true, orcid: true, role: true, status: true, vendorId: true },
         })
 
         if (existingByEmail) {
@@ -152,7 +153,7 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
             where: { id: existingByEmail.id },
             data:  { keycloakId: sub, status: 'ACTIVE' },
             select: { id: true, tenantId: true, keycloakId: true, email: true,
-                      firstName: true, lastName: true, orcid: true, role: true, status: true },
+                      firstName: true, lastName: true, orcid: true, role: true, status: true, vendorId: true },
           })
           app.log.info({ sub, email }, '✅ Re-linked Keycloak ID for existing user')
         } else {
@@ -182,7 +183,7 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
               status:     'ACTIVE',
             },
             select: { id: true, tenantId: true, keycloakId: true, email: true,
-                      firstName: true, lastName: true, orcid: true, role: true, status: true },
+                      firstName: true, lastName: true, orcid: true, role: true, status: true, vendorId: true },
           })
 
           // Give the new tenant its own publisher so the submission wizard's
@@ -204,7 +205,7 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
           where:  { id: dbUser.id },
           data:   { status: 'ACTIVE' },
           select: { id: true, tenantId: true, keycloakId: true, email: true,
-                    firstName: true, lastName: true, orcid: true, role: true, status: true },
+                    firstName: true, lastName: true, orcid: true, role: true, status: true, vendorId: true },
         })
         app.log.info({ id: dbUser.id }, '✅ Activated INVITED user on first login')
       }

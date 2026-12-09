@@ -1,16 +1,37 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import type { AnyRouter } from '@trpc/server'
-import { router, protectedProcedure, editorProcedure, chiefEditorProcedure, productionProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus, isValidTransition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
-import { QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, type LicenseTypeValue } from '@pubflow/types'
+import {
+  QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff,
+  type LicenseTypeValue,
+} from '@pubflow/types'
+import { coAuthoredSubmissionIds } from '../lib/access-scope.js'
 import { journalProductionSettings } from '../lib/production-scope.js'
 
 // Authors may only choose a licence the journal offers (production setup ›
 // Licence & copyright).
+// Statuses only an editorial decision (makeDecision, chief editor) may set.
+const DECISION_STATUSES = ['ACCEPTED', 'REJECTED', 'REVISION_REQUIRED']
+// Peer-review stages the editorial office (managing / guest editors) moves.
+const EDITORIAL_STATUSES = ['SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISED']
+const noList = (role: string) => (NO_SUBMISSION_LIST_ROLES as readonly string[]).includes(role)
+
+/** A special issue the author may submit to: open, same journal. */
+async function assertSubmittableIssue(prisma: PrismaClient, publicationId: string, issueId: string) {
+  const issue = await prisma.issue.findFirst({
+    where: { id: issueId, publicationId, isSpecial: true, acceptingSubmissions: true, publishedAt: null },
+    select: { submissionDeadline: true },
+  })
+  if (!issue) throw new TRPCError({ code: 'BAD_REQUEST', message: 'That special issue is not open for submissions' })
+  if (issue.submissionDeadline && issue.submissionDeadline < new Date())
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'The deadline for that special issue has passed' })
+}
+
 async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publicationId: string, licence: LicenseTypeValue) {
   const { settings } = await journalProductionSettings(prisma, tenantId, publicationId)
   if (!settings.licence.allowed.includes(licence))
@@ -196,7 +217,14 @@ export const submissionRouter = router({
       if (input.status)             where['status'] = input.status
       else if (input.statuses?.length) where['status'] = { in: input.statuses }
       if (input.publicationId) where['publicationId'] = input.publicationId
+      // Finance, marketing, board and readers have their own pages and
+      // never browse unpublished submissions.
+      if (noList(user.role)) return { submissions: [], total: 0, page: input.page, limit: input.limit }
       if (user.role === 'AUTHOR')       where['authorId'] = user.id
+      if (user.role === 'CO_AUTHOR') {
+        const ids = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
+        where['OR'] = [{ authorId: user.id }, { id: { in: ids } }]
+      }
       // A reviewer only ever sees the papers they were actually assigned to
       // review — not the whole tenant's submission list, which would also
       // leak other reviewers' identities and every submission's status.
@@ -241,7 +269,9 @@ export const submissionRouter = router({
         },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      if (user.role === 'AUTHOR' && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
+      if (noList(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
+      // Co-authors see their papers through coauthor.* (no reviews/decisions).
+      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
 
       // Same boundary as submission.list: a reviewer may only open a
       // submission they were actually assigned to review, never any paper
@@ -268,11 +298,13 @@ export const submissionRouter = router({
         where: { id: input.publicationId, tenantId: user.tenantId },
       })
       if (!pub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Publication not found' })
+      if (input.targetIssueId) await assertSubmittableIssue(prisma, input.publicationId, input.targetIssueId)
 
       return prisma.submission.create({
         data: {
           tenantId:      user.tenantId,
           publicationId: input.publicationId,
+          targetIssueId: input.targetIssueId ?? null,
           authorId:      user.id,
           title:         input.title,
           abstract:      input.abstract,
@@ -309,6 +341,7 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose a license and agree to the copyright terms before submitting' })
       // The journal may have narrowed its licences since this draft was made.
       await assertLicenceOffered(prisma, user.tenantId, sub.publicationId, sub.licenseType)
+      if (sub.targetIssueId && sub.status === 'DRAFT') await assertSubmittableIssue(prisma, sub.publicationId, sub.targetIssueId)
 
       const updated = await prisma.submission.update({
         where: { id: input.id },
@@ -325,6 +358,22 @@ export const submissionRouter = router({
 
       // Stage bots: intake classifier separates supplementary/graphical-abstract files.
       await dispatchStageBots(prisma, queues, sub.id, toStatus)
+
+      // Ask each co-author to confirm their authorship (first submission only).
+      if (toStatus === 'SUBMITTED') {
+        const emails = [...new Set((Array.isArray(sub.coAuthors) ? sub.coAuthors as Array<{ email?: string }> : [])
+          .map(c => (c?.email ?? '').trim().toLowerCase()).filter(e => e && e !== user.email.toLowerCase()))]
+        if (emails.length) {
+          const pub = await prisma.publication.findUnique({ where: { id: sub.publicationId }, select: { title: true } })
+          await queues[QUEUES.NOTIFICATION].add('authorship-confirmation', {
+            type: 'NOTIFICATION', to: emails, template: 'AUTHORSHIP_CONFIRMATION',
+            data: {
+              submissionId: sub.id, title: sub.title, journal: pub?.title ?? '',
+              authorName: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email,
+            },
+          })
+        }
+      }
 
       return updated
     }),
@@ -343,7 +392,7 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       const byAuthor = sub.authorId === user.id
-      if (!byAuthor && !['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'SUPER_ADMIN'].includes(user.role))
+      if (!byAuthor && !isEditorialStaff(user.role))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the author or an editor can withdraw this submission' })
       if (!isValidTransition(sub.status, 'WITHDRAWN')) {
         throw new TRPCError({
@@ -378,7 +427,7 @@ export const submissionRouter = router({
       // A draft was never seen by anyone else, so nobody needs telling.
       if (sub.status !== 'DRAFT') {
         const editors = await prisma.user.findMany({
-          where: { tenantId: sub.tenantId, role: { in: ['EDITOR_IN_CHIEF', 'SECTION_EDITOR'] }, status: 'ACTIVE' },
+          where: { tenantId: sub.tenantId, role: { in: ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR'] }, status: 'ACTIVE' },
           select: { email: true },
         })
         const to = new Set([...editors.map(e => e.email), ...openReviews.map(r => r.reviewer.email)])
@@ -585,7 +634,7 @@ export const submissionRouter = router({
         include: { publication: { select: { title: true, publisher: { select: { name: true } } } } },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR'].includes(user.role)
+      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
       if (!isEditorialRole && sub.authorId !== user.id) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload a manuscript for this submission' })
       }
@@ -629,7 +678,7 @@ export const submissionRouter = router({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR'].includes(user.role)
+      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
       if (!isEditorialRole && sub.authorId !== user.id) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to confirm an upload for this submission' })
       }
@@ -699,7 +748,7 @@ export const submissionRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
 
       // Authors can only create for their own DRAFT; editors/admins can create for any
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR'].includes(user.role)
+      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
       if (!isEditorialRole && (sub.authorId !== user.id || sub.status !== 'DRAFT')) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Can only open the editor for your own DRAFT submissions' })
       }
@@ -795,7 +844,9 @@ export const submissionRouter = router({
         where: { id: input.id, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      if (user.role === 'AUTHOR' && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
+      if (noList(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
+      // Co-authors see their papers through coauthor.* (no reviews/decisions).
+      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
       // Same boundary as byId: reviewers only see papers assigned to them,
       // and under double-blind not the history (it names the author).
       if (user.role === 'PEER_REVIEWER') {
@@ -865,8 +916,8 @@ export const submissionRouter = router({
         (user.role === 'COPY_EDITOR'       && COPY_EDITOR_STATUSES.includes(sub.status)) ||
         (user.role === 'ARTWORK_EDITOR'    && ['ARTWORK_PROCESSING'].includes(sub.status)) ||
         (user.role === 'TYPESETTER'        && ['TYPESETTING', 'PROOF_REVIEW'].includes(sub.status)) ||
-        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF'].includes(user.role) && EDITOR_EDIT_STATUSES.includes(sub.status)) ||
-        (user.role === 'PRODUCTION_EDITOR' && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
+        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && EDITOR_EDIT_STATUSES.includes(sub.status)) ||
+        (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
 
       // Get the latest manuscript
       const manuscript = await prisma.manuscript.findFirst({
@@ -1038,7 +1089,7 @@ export const submissionRouter = router({
   // The Anonymizer bot makes it automatically; editors check its report,
   // download the copy, re-run it, or upload their own replacement.
 
-  getBlindCopyUrl: editorProcedure
+  getBlindCopyUrl: editorialProcedure
     .input(z.object({ manuscriptId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       const ms = await blindCopyManuscript(ctx.prisma, ctx.user.tenantId, input.manuscriptId)
@@ -1049,7 +1100,7 @@ export const submissionRouter = router({
       return { url }
     }),
 
-  regenerateBlindCopy: editorProcedure
+  regenerateBlindCopy: editorialProcedure
     .input(z.object({ manuscriptId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const ms = await blindCopyManuscript(ctx.prisma, ctx.user.tenantId, input.manuscriptId)
@@ -1057,7 +1108,7 @@ export const submissionRouter = router({
       return { success: true }
     }),
 
-  getBlindCopyUploadUrl: editorProcedure
+  getBlindCopyUploadUrl: editorialProcedure
     .input(z.object({
       manuscriptId: z.string().uuid(), filename: z.string(), mimeType: z.string(), size: z.number(),
     }))
@@ -1076,7 +1127,7 @@ export const submissionRouter = router({
       return { uploadId, uploadUrl }
     }),
 
-  confirmBlindCopy: editorProcedure
+  confirmBlindCopy: editorialProcedure
     .input(z.object({ manuscriptId: z.string().uuid(), uploadId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const { prisma, minio, redis, user } = ctx
@@ -1131,7 +1182,7 @@ export const submissionRouter = router({
     return { total, statusCounts }
   }),
 
-  advanceStatus: productionProcedure
+  advanceStatus: workflowProcedure
     .input(z.object({
       submissionId: z.string().uuid(),
       toStatus: SubmissionStatusSchema,
@@ -1146,10 +1197,19 @@ export const submissionRouter = router({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      // Production editors move articles through production only — never
-      // through desk/peer review, which are editorial decisions.
-      if (user.role === 'PRODUCTION_EDITOR' && !(PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Production editors can only move articles that are in production' })
+      // Production editors and vendor managers move articles through
+      // production only — never through desk/peer review.
+      if (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && !(PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Production staff can only move articles that are in production' })
+      // The editorial office (managing / guest editors) runs screening and
+      // peer review only, never production.
+      if (['MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && !EDITORIAL_STATUSES.includes(sub.status))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Production is handled by the production team' })
+      // Accept / reject / revise are editorial decisions: chief editors record
+      // them with makeDecision. This used to let anyone who could advance a
+      // submission jump PEER_REVIEW → ACCEPTED/REJECTED without one.
+      if (DECISION_STATUSES.includes(input.toStatus))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Record an editorial decision instead (editor-in-chief).' })
       if (!isValidTransition(sub.status, input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot transition from ${sub.status} to ${input.toStatus}` })
 
@@ -1291,7 +1351,7 @@ export const submissionRouter = router({
         where: { id: input.id, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      const isEditor = ['SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN'].includes(user.role)
+      const isEditor = isEditorialStaff(user.role)
       if (sub.authorId !== user.id && !isEditor)
         throw new TRPCError({ code: 'FORBIDDEN' })
 

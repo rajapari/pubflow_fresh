@@ -1,9 +1,9 @@
-import { router, editorProcedure } from '../trpc/procedures.js'
+import { router, editorProcedure, statsProcedure } from '../trpc/procedures.js'
 
 export const analyticsRouter = router({
 
   // KPIs + pipeline status breakdown
-  overview: editorProcedure.query(async ({ ctx }) => {
+  overview: statsProcedure.query(async ({ ctx }) => {
     const { user, prisma } = ctx
     const tenantId = user.tenantId
 
@@ -59,7 +59,7 @@ export const analyticsRouter = router({
   }),
 
   // Submissions per month — last 12 months
-  trend: editorProcedure.query(async ({ ctx }) => {
+  trend: statsProcedure.query(async ({ ctx }) => {
     const { user, prisma } = ctx
     const since = new Date()
     since.setMonth(since.getMonth() - 11)
@@ -98,7 +98,7 @@ export const analyticsRouter = router({
   }),
 
   // Average days spent in each workflow stage (from WorkflowLog pairs)
-  timeInStage: editorProcedure.query(async ({ ctx }) => {
+  timeInStage: statsProcedure.query(async ({ ctx }) => {
     const logs = await ctx.prisma.workflowLog.findMany({
       where: { submission: { tenantId: ctx.user.tenantId } },
       select: { submissionId: true, fromStatus: true, createdAt: true },

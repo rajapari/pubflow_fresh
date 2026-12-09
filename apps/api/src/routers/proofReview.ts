@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { assertAssignable } from '../lib/access-scope.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed } from '../lib/proof-gates.js'
@@ -21,7 +22,7 @@ export const proofReviewRouter = router({
       // here meant a proof reader got FORBIDDEN and "No proof reviews
       // assigned" on the very page meant to show her her own assignment.
       const isAuthor = submission.authorId === ctx.user.id
-      const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR')
+      const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR' || ctx.user.role === 'VENDOR_MANAGER')
       const isAssignedProofReader = ctx.user.role === 'PROOF_READER' && Boolean(
         await ctx.prisma.proofReview.findFirst({
           where: { submissionId: input.submissionId, reviewerId: ctx.user.id },
@@ -65,7 +66,7 @@ export const proofReviewRouter = router({
       // Verify access
       const isAuthor = review.submission.authorId === ctx.user.id
       const isReviewer = review.reviewerId === ctx.user.id
-      const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR')
+      const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR' || ctx.user.role === 'VENDOR_MANAGER')
 
       if (!isAuthor && !isReviewer && !isEditor) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to view this proof review' })
@@ -89,7 +90,7 @@ export const proofReviewRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== 'EDITOR_IN_CHIEF' && ctx.user.role !== 'SECTION_EDITOR' && ctx.user.role !== 'PRODUCTION_EDITOR') {
+      if (ctx.user.role !== 'EDITOR_IN_CHIEF' && ctx.user.role !== 'SECTION_EDITOR' && ctx.user.role !== 'PRODUCTION_EDITOR' && ctx.user.role !== 'VENDOR_MANAGER') {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only editors can assign proof reviewers' })
       }
 
@@ -107,6 +108,7 @@ export const proofReviewRouter = router({
         where: { id: input.reviewerId, tenantId: ctx.user.tenantId },
       })
       if (!reviewer) throw new TRPCError({ code: 'NOT_FOUND', message: 'Reviewer not found' })
+      await assertAssignable(ctx.prisma, reviewer, submission.publicationId, ctx.user.vendorId)
 
       if (!['SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF', 'PROOF_READER'].includes(reviewer.role)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Proofs can only be assigned to a proofreader, production editor, section editor or editor-in-chief' })
@@ -305,7 +307,7 @@ export const proofReviewRouter = router({
       limit: z.number().min(1).max(100).default(20),
     }))
     .query(async ({ ctx, input }) => {
-      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'SUPER_ADMIN'].includes(ctx.user.role)
+      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN'].includes(ctx.user.role)
       const isProofReader = ctx.user.role === 'PROOF_READER'
       if (!isEditor && !isProofReader)
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only editors and proof readers can list proof reviews' })
@@ -372,7 +374,7 @@ export const proofReviewRouter = router({
 
       const isAuthor   = review.submission.authorId === ctx.user.id
       const isReviewer = review.reviewerId === ctx.user.id
-      const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'PROOF_READER', 'TYPESETTER'].includes(ctx.user.role)
+      const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'PROOF_READER', 'TYPESETTER'].includes(ctx.user.role)
       if (!isAuthor && !isReviewer && !isEditor)
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this proof' })
       if (review.submission.tenantId !== ctx.user.tenantId)
@@ -396,7 +398,7 @@ export const proofReviewRouter = router({
       posY: z.number().min(0).max(1).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'COPY_EDITOR', 'TYPESETTER', 'PROOF_READER'].includes(ctx.user.role))
+      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'COPY_EDITOR', 'TYPESETTER', 'PROOF_READER'].includes(ctx.user.role))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only production staff can raise proof queries' })
 
       const review = await ctx.prisma.proofReview.findUniqueOrThrow({
@@ -432,7 +434,7 @@ export const proofReviewRouter = router({
       })
       const sub = query.proofReview.submission
       const isAuthor = sub.authorId === ctx.user.id
-      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR'].includes(ctx.user.role)
+      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(ctx.user.role)
       if (!isAuthor && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
       if (sub.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
 
@@ -451,7 +453,7 @@ export const proofReviewRouter = router({
   resolveQuery: protectedProcedure
     .input(z.object({ queryId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'COPY_EDITOR', 'TYPESETTER', 'PROOF_READER'].includes(ctx.user.role))
+      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'COPY_EDITOR', 'TYPESETTER', 'PROOF_READER'].includes(ctx.user.role))
         throw new TRPCError({ code: 'FORBIDDEN' })
       const query = await ctx.prisma.proofQuery.findUniqueOrThrow({
         where: { id: input.queryId },
@@ -484,7 +486,7 @@ export const proofReviewRouter = router({
       })
       const isAuthor   = review.submission.authorId === ctx.user.id
       const isReviewer = review.reviewerId === ctx.user.id
-      const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'PROOF_READER'].includes(ctx.user.role)
+      const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'PROOF_READER'].includes(ctx.user.role)
       if (!isAuthor && !isReviewer && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
       if (review.submission.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
       if ((PROOF_DECIDED_STATUSES as readonly string[]).includes(review.status))
@@ -517,7 +519,7 @@ export const proofReviewRouter = router({
       status: z.enum(['ACCEPTED', 'REJECTED', 'APPLIED']),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'TYPESETTER', 'PROOF_READER'].includes(ctx.user.role))
+      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'TYPESETTER', 'PROOF_READER'].includes(ctx.user.role))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only production staff can action corrections' })
       const correction = await ctx.prisma.proofCorrection.findUniqueOrThrow({
         where: { id: input.correctionId },
@@ -542,7 +544,7 @@ export const proofReviewRouter = router({
   applyCorrections: protectedProcedure
     .input(z.object({ submissionId: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'TYPESETTER'].includes(ctx.user.role))
+      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'TYPESETTER'].includes(ctx.user.role))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only editors and typesetters can apply corrections' })
 
       const submission = await ctx.prisma.submission.findFirst({
@@ -579,7 +581,7 @@ export const proofReviewRouter = router({
       })
       if (!correction) throw new TRPCError({ code: 'NOT_FOUND' })
       const isOwner  = correction.markedById === ctx.user.id
-      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR'].includes(ctx.user.role)
+      const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(ctx.user.role)
       if (!isOwner && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
       if (correction.status !== 'OPEN')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only OPEN corrections can be deleted' })
@@ -600,7 +602,7 @@ export const proofReviewRouter = router({
       // Same access boundary as listForSubmission — an assigned proof
       // reader needs this to see what output she's actually proofing.
       const isAuthor = submission.authorId === ctx.user.id
-      const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR')
+      const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR' || ctx.user.role === 'VENDOR_MANAGER')
       const isAssignedProofReader = ctx.user.role === 'PROOF_READER' && Boolean(
         await ctx.prisma.proofReview.findFirst({
           where: { submissionId: input.submissionId, reviewerId: ctx.user.id },

@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@pubflow/db'
-import type { AuthUser } from '@pubflow/types'
+import { NO_SUBMISSION_LIST_ROLES, type AuthUser } from '@pubflow/types'
+import { coAuthoredSubmissionIds } from './access-scope.js'
 
 /**
  * Can this user view a submission's manuscript (editor URL, WOPI file
@@ -11,7 +12,9 @@ import type { AuthUser } from '@pubflow/types'
  *   at the stage they're working it).
  * - A PEER_REVIEWER can only see submissions they are actually assigned to
  *   review — blind review confidentiality.
- * - READER (public-browse role) never gets pre-publication access.
+ * - Another author (or a CO_AUTHOR) only if listed as a co-author — this
+ *   used to fall through to "staff" and let any author read any manuscript.
+ * - READER, finance, marketing and board roles never get pre-publication access.
  */
 export async function canAccessManuscript(
   prisma: PrismaClient,
@@ -19,7 +22,13 @@ export async function canAccessManuscript(
   submission: { id: string; authorId: string },
 ): Promise<boolean> {
   if (submission.authorId === user.id) return true
-  if (user.role === 'READER') return false
+  // Listed co-authors may read the paper they're confirming authorship of.
+  if (['AUTHOR', 'CO_AUTHOR'].includes(user.role)) {
+    const ids = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
+    return ids.includes(submission.id)
+  }
+  // Non-editorial roles never get pre-publication manuscripts.
+  if ((NO_SUBMISSION_LIST_ROLES as readonly string[]).includes(user.role)) return false
   if (user.role === 'PEER_REVIEWER') {
     const assigned = await prisma.review.findFirst({
       where: { submissionId: submission.id, reviewerId: user.id },

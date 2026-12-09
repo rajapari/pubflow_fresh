@@ -17,7 +17,7 @@ function assertAcceptedType(assetType: AssetType, mimeType: string, filename: st
   }
 }
 
-const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR']
+const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER']
 
 export const assetRouter = router({
   // List assets for a submission
@@ -238,7 +238,7 @@ export const assetRouter = router({
       })
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      const isEditor = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'ARTWORK_EDITOR', 'PRODUCTION_EDITOR'].includes(ctx.user.role)
+      const isEditor = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'ARTWORK_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER'].includes(ctx.user.role)
       if (submission.authorId !== ctx.user.id && !isEditor) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to classify this submission' })
       }

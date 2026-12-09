@@ -86,7 +86,7 @@ const extOf = (filename: string) => {
 // authors or reviewers to download.
 const STAFF_ONLY: Kind[] = ['FONT', 'ICC_PROFILE']
 const canDownload = (role: string, kind: Kind) =>
-  !STAFF_ONLY.includes(kind) || isSetupManager(role) || role === 'TYPESETTER' || role === 'SECTION_EDITOR'
+  !STAFF_ONLY.includes(kind) || isSetupManager(role) || role === 'TYPESETTER' || role === 'VENDOR_MANAGER' || role === 'SECTION_EDITOR'
 
 const fileSelect = {
   id: true, kind: true, name: true, filename: true, mimeType: true, size: true, createdAt: true,

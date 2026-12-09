@@ -18,6 +18,11 @@ import { layoutTemplateRouter } from './layoutTemplate.js'
 import { editorialRouter } from './editorial.js'
 import { publisherRouter } from './publisher.js'
 import { setupFileRouter } from './setupFile.js'
+import { vendorRouter } from './vendor.js'
+import { coauthorRouter } from './coauthor.js'
+import { integrityRouter } from './integrity.js'
+import { financeRouter } from './finance.js'
+import { marketingRouter } from './marketing.js'
 
 export const appRouter = router({
   analytics:   analyticsRouter,
@@ -39,6 +44,11 @@ export const appRouter = router({
   editorial: editorialRouter,
   publisher: publisherRouter,
   setupFile: setupFileRouter,
+  vendor: vendorRouter,
+  coauthor: coauthorRouter,
+  integrity: integrityRouter,
+  finance: financeRouter,
+  marketing: marketingRouter,
 })
 
 export type AppRouter = typeof appRouter

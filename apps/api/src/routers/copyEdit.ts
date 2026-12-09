@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { assertAssignable } from '../lib/access-scope.js'
 import { router, protectedProcedure, productionProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import { dispatchCopyEditStyleBot, dispatchStageBots } from '../lib/bot-dispatch.js'
 import { defaultStyleProfile } from '../lib/production-scope.js'
 
-const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'PRODUCTION_EDITOR'] as const
+const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER'] as const
 
 export const copyEditRouter = router({
 
@@ -31,6 +32,7 @@ export const copyEditRouter = router({
         where: { id: input.editorId, tenantId: user.tenantId, role: 'COPY_EDITOR' },
       })
       if (!copyEditor) throw new TRPCError({ code: 'NOT_FOUND', message: 'Copy editor not found' })
+      await assertAssignable(prisma, copyEditor, sub.publicationId, user.vendorId)
 
       const copyEdit = await prisma.copyEdit.create({
         data: {

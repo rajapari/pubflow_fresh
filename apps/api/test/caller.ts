@@ -8,6 +8,7 @@ import type { AuthUser, QueueName, UserRole } from '@pubflow/types'
 import { prisma } from '../src/lib/prisma.js'
 import { appRouter } from '../src/routers/index.js'
 import { MinioStorage } from '../src/plugins/minio.js'
+import { prismaFor } from '../src/lib/access-scope.js'
 import type { Context } from '../src/trpc/context.js'
 
 let minioSingleton: MinioStorage | null = null
@@ -51,6 +52,7 @@ export interface TestUser {
   tenantId: string
   role: UserRole | 'PROOF_READER' // PROOF_READER exists in DB; typed loosely until auth.ts catches up
   email?: string
+  vendorId?: string | null
 }
 
 export function makeCaller(user: TestUser | null) {
@@ -64,17 +66,18 @@ export function makeCaller(user: TestUser | null) {
         lastName: 'User',
         orcid: null,
         role: user.role as AuthUser['role'],
+        vendorId: user.vendorId ?? null,
       }
     : null
 
-  const ctx: Context = {
+  // Same scoping as the real request context (vendor staff, guest editors).
+  return appRouter.createCaller(async (): Promise<Context> => ({
     user: authUser,
-    prisma,
+    prisma: await prismaFor(prisma, authUser),
     minio: getMinio(),
     queues: getQueues(),
     redis: getRedis(),
-  }
-  return appRouter.createCaller(ctx)
+  }))
 }
 
 export async function closeTestConnections(): Promise<void> {

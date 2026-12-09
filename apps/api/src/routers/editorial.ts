@@ -4,7 +4,7 @@
 // Both are advisory: editors pick reviewers and send letters themselves.
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, editorProcedure } from '../trpc/procedures.js'
+import { router, editorialProcedure } from '../trpc/procedures.js'
 import { aiEnabled, aiText } from '../lib/ai.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
 
@@ -23,7 +23,7 @@ export const editorialRouter = router({
   // Rank potential peer reviewers for a submission. Hard COI exclusions are
   // deterministic and always applied; AI (when configured) re-ranks the
   // surviving candidates by topical fit and adds a one-line rationale.
-  suggestReviewers: editorProcedure
+  suggestReviewers: editorialProcedure
     .input(z.object({ submissionId: z.string().uuid(), limit: z.number().min(1).max(20).default(8) }))
     .query(async ({ ctx, input }) => {
       const { user, prisma } = ctx
@@ -119,7 +119,7 @@ export const editorialRouter = router({
     }),
 
   // Draft (never send) a decision letter synthesizing the round's reviews.
-  draftDecisionLetter: editorProcedure
+  draftDecisionLetter: editorialProcedure
     .input(z.object({
       submissionId: z.string().uuid(),
       decision: z.enum(['ACCEPT', 'MINOR_REVISION', 'MAJOR_REVISION', 'REJECT', 'DESK_REJECT']),

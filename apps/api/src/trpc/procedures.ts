@@ -3,7 +3,10 @@ import { ZodError } from 'zod'
 import { Prisma } from '@pubflow/db'
 import type { Context } from './context.js'
 import type { UserRole } from '@pubflow/types'
-import { hasMinRole, isProductionManager, isSetupManager } from '@pubflow/types'
+import {
+  hasMinRole, isProductionManager, isSetupManager, isEditorialStaff, isIntegrityStaff,
+  isFinanceStaff, isMarketingStaff, isStatsViewer,
+} from '@pubflow/types'
 
 const t = initTRPC.context<Context>().create({
   errorFormatter({ shape, error }) {
@@ -61,7 +64,7 @@ const hasRole = (min: UserRole) =>
 const inGroup = (allowed: (role: string) => boolean, label: string) =>
   isAuth.unstable_pipe(({ ctx, next }) => {
     if (!allowed(ctx.user.role))
-      throw new TRPCError({ code: 'FORBIDDEN', message: `Requires ${label} access` })
+      throw new TRPCError({ code: 'FORBIDDEN', message: `Requires a role with ${label} access` })
     return next({ ctx })
   })
 
@@ -76,3 +79,19 @@ export const adminProcedure       = t.procedure.use(hasRole('SUPER_ADMIN'))
 export const productionProcedure  = t.procedure.use(inGroup(isProductionManager, 'production'))
 // Publisher/journal production setup (templates, covers, settings, files).
 export const setupProcedure       = t.procedure.use(inGroup(isSetupManager, 'production setup'))
+// Publisher-side production only (issues, publishing order): not a vendor.
+export const inHouseProductionProcedure = productionProcedure.use(({ ctx, next }) => {
+  if (ctx.user.vendorId) throw new TRPCError({ code: 'FORBIDDEN', message: 'Issues are managed by the publisher' })
+  return next({ ctx })
+})
+// Peer-review workflow: screening, reviewer assignment and chasing, reading
+// reviews. Guest editors pass but their database client only contains their
+// special issues' papers (lib/access-scope.ts).
+export const editorialProcedure   = t.procedure.use(inGroup(isEditorialStaff, 'editorial'))
+export const integrityProcedure   = t.procedure.use(inGroup(isIntegrityStaff, 'research integrity'))
+export const financeProcedure     = t.procedure.use(inGroup(isFinanceStaff, 'finance'))
+export const marketingProcedure   = t.procedure.use(inGroup(isMarketingStaff, 'marketing'))
+export const statsProcedure       = t.procedure.use(inGroup(isStatsViewer, 'statistics'))
+// Moving a submission along (advanceStatus): production staff within
+// production, the editorial office within screening/peer review.
+export const workflowProcedure    = t.procedure.use(inGroup(r => isProductionManager(r) || isEditorialStaff(r), 'workflow'))

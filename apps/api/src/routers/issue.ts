@@ -1,19 +1,35 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, protectedProcedure, productionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
-import { QUEUES } from '@pubflow/types'
+import { router, protectedProcedure, productionProcedure, inHouseProductionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
+import { QUEUES, NO_SUBMISSION_LIST_ROLES } from '@pubflow/types'
 import { depositToCrossRef, type CrossRefArticle } from '../lib/crossref.js'
 import { depositToPubMed } from '../lib/pubmed.js'
 import { submitToLulu } from '../lib/printod.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { publishValidationProblems } from '../lib/proof-gates.js'
 
+// Issue contents (titles, authors, manuscripts of every article) are for the
+// journal's in-house and vendor staff. Authors, reviewers and guest editors
+// (whose access is limited to their own special issue) are kept out; guest
+// editors use myGuestIssues instead.
+const NO_ISSUE_CONTENTS = new Set<string>([...NO_SUBMISSION_LIST_ROLES, 'AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'GUEST_EDITOR'])
+function assertIssueReader(role: string) {
+  if (NO_ISSUE_CONTENTS.has(role)) throw new TRPCError({ code: 'FORBIDDEN' })
+}
+
+const SpecialFields = {
+  isSpecial:            z.boolean().optional(),
+  acceptingSubmissions: z.boolean().optional(),
+  description:          z.string().max(5000).nullable().optional(),
+  submissionDeadline:   z.coerce.date().nullable().optional(),
+}
+
 export const issueRouter = router({
   // ── Issue Assembler (Stage 12) ─────────────────────────
 
   // Set the reading order of articles inside an issue. Pass the full ordered
   // list of submission ids; each gets issueOrder = its position (1-based).
-  setArticleOrder: productionProcedure
+  setArticleOrder: inHouseProductionProcedure
     .input(z.object({
       issueId: z.string().uuid(),
       submissionIds: z.array(z.string().uuid()).min(1),
@@ -40,7 +56,7 @@ export const issueRouter = router({
     }),
 
   // Queue the Issue Assembler bot: ToC + article PDFs → one issue PDF.
-  assemble: productionProcedure
+  assemble: inHouseProductionProcedure
     .input(z.object({
       issueId: z.string().uuid(),
       pdfFormat: z.enum(['PDF_WEB', 'PDF_PRINT']).default('PDF_WEB'),
@@ -82,6 +98,7 @@ export const issueRouter = router({
   list: protectedProcedure
     .input(z.object({ publicationId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
+      assertIssueReader(ctx.user.role)
       const pub = await ctx.prisma.publication.findFirst({
         where: { id: input.publicationId, tenantId: ctx.user.tenantId },
       })
@@ -94,7 +111,8 @@ export const issueRouter = router({
             select: { id: true, title: true, status: true, authorId: true,
                       author: { select: { firstName: true, lastName: true } } },
           },
-          _count: { select: { submissions: true } },
+          guestEditors: { include: { user: { select: { id: true, firstName: true, lastName: true, email: true } } } },
+          _count: { select: { submissions: true, targeted: true } },
         },
         orderBy: [{ year: 'desc' }, { volume: 'desc' }, { number: 'desc' }],
       })
@@ -103,6 +121,7 @@ export const issueRouter = router({
   byId: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
+      assertIssueReader(ctx.user.role)
       const issue = await ctx.prisma.issue.findUnique({
         where: { id: input.id },
         include: {
@@ -121,13 +140,14 @@ export const issueRouter = router({
       return issue
     }),
 
-  create: productionProcedure
+  create: inHouseProductionProcedure
     .input(z.object({
       publicationId: z.string().uuid(),
       volume:        z.number().int().positive().optional(),
       number:        z.number().int().positive().optional(),
       year:          z.number().int().min(1900).max(2100),
       title:         z.string().max(500).optional(),
+      ...SpecialFields,
     }))
     .mutation(async ({ ctx, input }) => {
       const pub = await ctx.prisma.publication.findFirst({
@@ -138,13 +158,14 @@ export const issueRouter = router({
       return ctx.prisma.issue.create({ data: input })
     }),
 
-  update: productionProcedure
+  update: inHouseProductionProcedure
     .input(z.object({
       id:     z.string().uuid(),
       volume: z.number().int().positive().optional(),
       number: z.number().int().positive().optional(),
       year:   z.number().int().min(1900).max(2100).optional(),
       title:  z.string().max(500).optional(),
+      ...SpecialFields,
     }))
     .mutation(async ({ ctx, input }) => {
       const issue = await ctx.prisma.issue.findUnique({
@@ -159,7 +180,68 @@ export const issueRouter = router({
       return ctx.prisma.issue.update({ where: { id }, data })
     }),
 
-  assignSubmission: productionProcedure
+  // ── Special issues ─────────────────────────────────────
+
+  // Chief editors name the guest editors of a special issue. Each must hold
+  // the GUEST_EDITOR role; they then see only manuscripts submitted to it.
+  setGuestEditors: chiefEditorProcedure
+    .input(z.object({ issueId: z.string().uuid(), userIds: z.array(z.string().uuid()).max(20) }))
+    .mutation(async ({ ctx, input }) => {
+      const issue = await ctx.prisma.issue.findFirst({
+        where: { id: input.issueId, publication: { tenantId: ctx.user.tenantId } },
+        select: { id: true, isSpecial: true },
+      })
+      if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
+      if (!issue.isSpecial && input.userIds.length)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Guest editors can only be named for a special issue' })
+      const ids = [...new Set(input.userIds)]
+      const users = await ctx.prisma.user.findMany({
+        where: { id: { in: ids }, tenantId: ctx.user.tenantId },
+        select: { id: true, role: true },
+      })
+      if (users.length !== ids.length) throw new TRPCError({ code: 'NOT_FOUND', message: 'User not found' })
+      const wrong = users.filter(u => u.role !== 'GUEST_EDITOR')
+      if (wrong.length)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only users with the Guest Editor role can be named' })
+      await ctx.prisma.$transaction([
+        ctx.prisma.issueGuestEditor.deleteMany({ where: { issueId: issue.id } }),
+        ...ids.map(userId => ctx.prisma.issueGuestEditor.create({ data: { issueId: issue.id, userId } })),
+      ])
+      return { guestEditors: ids.length }
+    }),
+
+  // Special issues an author can submit to right now (shown on the
+  // submission form).
+  openSpecialIssues: protectedProcedure
+    .input(z.object({ publicationId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      return ctx.prisma.issue.findMany({
+        where: {
+          publicationId: input.publicationId,
+          publication: { tenantId: ctx.user.tenantId },
+          isSpecial: true, acceptingSubmissions: true, publishedAt: null,
+          OR: [{ submissionDeadline: null }, { submissionDeadline: { gt: new Date() } }],
+        },
+        select: { id: true, title: true, description: true, submissionDeadline: true, volume: true, number: true, year: true },
+        orderBy: { createdAt: 'desc' },
+      })
+    }),
+
+  // The special issues the calling guest editor looks after.
+  myGuestIssues: protectedProcedure.query(async ({ ctx }) => {
+    if (ctx.user.role !== 'GUEST_EDITOR') return []
+    return ctx.prisma.issue.findMany({
+      where: { guestEditors: { some: { userId: ctx.user.id } }, publication: { tenantId: ctx.user.tenantId } },
+      select: {
+        id: true, title: true, description: true, submissionDeadline: true, acceptingSubmissions: true,
+        publishedAt: true, year: true,
+        publication: { select: { id: true, title: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    })
+  }),
+
+  assignSubmission: inHouseProductionProcedure
     .input(z.object({
       issueId:      z.string().uuid(),
       submissionId: z.string().uuid(),
@@ -185,7 +267,7 @@ export const issueRouter = router({
       })
     }),
 
-  removeSubmission: productionProcedure
+  removeSubmission: inHouseProductionProcedure
     .input(z.object({
       issueId:      z.string().uuid(),
       submissionId: z.string().uuid(),
@@ -427,7 +509,7 @@ export const issueRouter = router({
     }),
 
   // Candidate submissions (APPROVED or PROOF_REVIEW, unassigned or in this issue)
-  candidates: productionProcedure
+  candidates: inHouseProductionProcedure
     .input(z.object({
       issueId:       z.string().uuid(),
       publicationId: z.string().uuid(),

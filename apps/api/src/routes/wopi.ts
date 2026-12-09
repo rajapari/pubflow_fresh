@@ -169,7 +169,7 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
         // editorial staff only — never an assigned peer reviewer or a reader.
         const canWrite =
           manuscript.submission.authorId === authUser.id ||
-          ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'SUPER_ADMIN']
+          ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'SUPER_ADMIN']
             .includes(authUser.role)
         if (!canWrite) return reply.code(403).send({ error: 'Forbidden' })
 
