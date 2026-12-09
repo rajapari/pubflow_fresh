@@ -411,7 +411,42 @@ All new endpoints are tenant-scoped and role-checked (author vs production staff
 | Artwork Editor | artwork@demo-journal.local | Artwork@Demo2025! |
 | Typesetter | typesetter@demo-journal.local | Typesetter@Demo2025! |
 | Proofreader | proofreader@demo-journal.local | ProofReader@Demo2025! |
+| Production Editor | production@demo-journal.local | Production@Demo2025! |
+| Managing Editor / Editorial Assistant | managing@demo-journal.local | Managing@Demo2025! |
+| Guest Editor (special issue "AI in Peer Review") | guest@demo-journal.local | Guest@Demo2025! |
+| Research Integrity Officer | integrity@demo-journal.local | Integrity@Demo2025! |
+| Co-author (listed on the seeded special-issue paper) | coauthor@demo-journal.local | CoAuthor@Demo2025! |
+| Finance / APC Manager | finance@demo-journal.local | Finance@Demo2025! |
+| Marketing Manager | marketing@demo-journal.local | Marketing@Demo2025! |
+| Board Member / Observer | board@demo-journal.local | Board@Demo2025! |
+| Vendor Project Manager (Demo Vendor Services) | pm@demo-vendor.local | VendorPM@Demo2025! |
+| Vendor Copy Editor | copyeditor@demo-vendor.local | VendorCopy@Demo2025! |
+| Vendor Typesetter | typesetter@demo-vendor.local | VendorTypeset@Demo2025! |
+| Vendor QC (Proof Reader) | qc@demo-vendor.local | VendorQC@Demo2025! |
 | Super Admin (pubflow-admin tenant) | admin@pubflow.local | Admin@PubFlow2025! |
+
+The seed also assigns *Demo Journal of Science* to the vendor, creates the
+special issue with the guest editor, and adds one submitted paper to it that
+lists the co-author.
+
+#### What each publishing role can do (built 2026-12-09)
+
+| Role | Can | Cannot |
+|---|---|---|
+| Managing Editor | Everything in peer review: screen, move SUBMITTED → DESK_REVIEW → PEER_REVIEW, assign and remind reviewers, read reviews, journal statistics | Record decisions (EIC only), production moves |
+| Guest Editor | Same as a section editor, but only for manuscripts submitted to their special issue(s), and never their own or co-authored papers | Decisions, issue contents, other papers |
+| Production Editor | Production from acceptance to publication, publisher/journal setup | Peer review, decisions |
+| Vendor staff (PM, copy editor, typesetter, QC) | Production work on the journals assigned to their vendor; the PM assigns their own vendor's people | Other journals, issues and publishing, in-house staff |
+| Research Integrity Officer | Screening and similarity reports across all journals; correction, expression of concern and retraction notices on published articles (shown on the public page, never deleted) | Workflow moves |
+| Co-author | See papers listing their email, download the manuscript, confirm or decline authorship | Anything else |
+| Finance / APC Manager | Invoice state, waive APCs, institutional agreements (domain discount, applied at invoicing), journal APC prices | Submissions, manuscripts, reviews |
+| Marketing Manager | Published articles' promotion kits, journal descriptions, statistics | Unpublished work |
+| Board Member / Observer | Journal statistics (not reviewer data) | Submissions, workflow |
+
+Enforcement is server-side: role groups in `packages/types/src/auth.ts`,
+procedures in `apps/api/src/trpc/procedures.ts`, and a scoped Prisma client
+(`apps/api/src/lib/access-scope.ts`) that filters every query for vendor
+staff and guest editors. Tests: `apps/api/test/publishing-roles.test.ts`.
 
 **How automation logs these accounts in:** the browser client (`pubflow-web`)
 has `directAccessGrantsEnabled: false` — the password grant was disabled
