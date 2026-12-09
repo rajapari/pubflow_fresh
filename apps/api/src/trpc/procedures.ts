@@ -3,7 +3,7 @@ import { ZodError } from 'zod'
 import { Prisma } from '@pubflow/db'
 import type { Context } from './context.js'
 import type { UserRole } from '@pubflow/types'
-import { hasMinRole } from '@pubflow/types'
+import { hasMinRole, isProductionManager, isSetupManager } from '@pubflow/types'
 
 const t = initTRPC.context<Context>().create({
   errorFormatter({ shape, error }) {
@@ -58,8 +58,21 @@ const hasRole = (min: UserRole) =>
     return next({ ctx })
   })
 
+const inGroup = (allowed: (role: string) => boolean, label: string) =>
+  isAuth.unstable_pipe(({ ctx, next }) => {
+    if (!allowed(ctx.user.role))
+      throw new TRPCError({ code: 'FORBIDDEN', message: `Requires ${label} access` })
+    return next({ ctx })
+  })
+
 export const publicProcedure      = t.procedure.use(catchNotFound)
 export const protectedProcedure   = t.procedure.use(isAuth)
 export const editorProcedure      = t.procedure.use(hasRole('SECTION_EDITOR'))
 export const chiefEditorProcedure = t.procedure.use(hasRole('EDITOR_IN_CHIEF'))
 export const adminProcedure       = t.procedure.use(hasRole('SUPER_ADMIN'))
+// Production stages (assign copy editors, artwork, typesetting, proofs,
+// issues, moving articles through production): section editors and above
+// plus PRODUCTION_EDITOR, who has no editorial (peer review) powers.
+export const productionProcedure  = t.procedure.use(inGroup(isProductionManager, 'production'))
+// Publisher/journal production setup (templates, covers, settings, files).
+export const setupProcedure       = t.procedure.use(inGroup(isSetupManager, 'production setup'))

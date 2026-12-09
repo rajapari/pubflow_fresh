@@ -1,12 +1,24 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import type { AnyRouter } from '@trpc/server'
-import { router, protectedProcedure, editorProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, editorProcedure, chiefEditorProcedure, productionProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus, isValidTransition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
-import { QUEUES } from '@pubflow/types'
+import { QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, type LicenseTypeValue } from '@pubflow/types'
+import { journalProductionSettings } from '../lib/production-scope.js'
+
+// Authors may only choose a licence the journal offers (production setup ›
+// Licence & copyright).
+async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publicationId: string, licence: LicenseTypeValue) {
+  const { settings } = await journalProductionSettings(prisma, tenantId, publicationId)
+  if (!settings.licence.allowed.includes(licence))
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: `This journal doesn't publish under ${LICENSE_INFO[licence].label}. Choose one of: ${settings.licence.allowed.map(l => LICENSE_INFO[l].label).join(', ')}.`,
+    })
+}
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
@@ -295,6 +307,8 @@ export const submissionRouter = router({
       // submission can't reach editorial review already guaranteed to fail it.
       if (!sub.licenseType || !sub.copyrightAgreedAt)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose a license and agree to the copyright terms before submitting' })
+      // The journal may have narrowed its licences since this draft was made.
+      await assertLicenceOffered(prisma, user.tenantId, sub.publicationId, sub.licenseType)
 
       const updated = await prisma.submission.update({
         where: { id: input.id },
@@ -571,7 +585,7 @@ export const submissionRouter = router({
         include: { publication: { select: { title: true, publisher: { select: { name: true } } } } },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN'].includes(user.role)
+      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR'].includes(user.role)
       if (!isEditorialRole && sub.authorId !== user.id) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload a manuscript for this submission' })
       }
@@ -615,7 +629,7 @@ export const submissionRouter = router({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN'].includes(user.role)
+      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR'].includes(user.role)
       if (!isEditorialRole && sub.authorId !== user.id) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to confirm an upload for this submission' })
       }
@@ -685,7 +699,7 @@ export const submissionRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
 
       // Authors can only create for their own DRAFT; editors/admins can create for any
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN'].includes(user.role)
+      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR'].includes(user.role)
       if (!isEditorialRole && (sub.authorId !== user.id || sub.status !== 'DRAFT')) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Can only open the editor for your own DRAFT submissions' })
       }
@@ -851,7 +865,8 @@ export const submissionRouter = router({
         (user.role === 'COPY_EDITOR'       && COPY_EDITOR_STATUSES.includes(sub.status)) ||
         (user.role === 'ARTWORK_EDITOR'    && ['ARTWORK_PROCESSING'].includes(sub.status)) ||
         (user.role === 'TYPESETTER'        && ['TYPESETTING', 'PROOF_REVIEW'].includes(sub.status)) ||
-        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF'].includes(user.role) && EDITOR_EDIT_STATUSES.includes(sub.status))
+        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF'].includes(user.role) && EDITOR_EDIT_STATUSES.includes(sub.status)) ||
+        (user.role === 'PRODUCTION_EDITOR' && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
 
       // Get the latest manuscript
       const manuscript = await prisma.manuscript.findFirst({
@@ -1116,7 +1131,7 @@ export const submissionRouter = router({
     return { total, statusCounts }
   }),
 
-  advanceStatus: editorProcedure
+  advanceStatus: productionProcedure
     .input(z.object({
       submissionId: z.string().uuid(),
       toStatus: SubmissionStatusSchema,
@@ -1131,6 +1146,10 @@ export const submissionRouter = router({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      // Production editors move articles through production only — never
+      // through desk/peer review, which are editorial decisions.
+      if (user.role === 'PRODUCTION_EDITOR' && !(PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Production editors can only move articles that are in production' })
       if (!isValidTransition(sub.status, input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot transition from ${sub.status} to ${input.toStatus}` })
 
@@ -1236,9 +1255,7 @@ export const submissionRouter = router({
       fundingStatement: z.string().max(5000).optional(),
       coiStatement: z.string().max(5000).optional(),
       dataAvailabilityStatement: z.string().max(5000).optional(),
-      licenseType: z.enum([
-        'CC_BY', 'CC_BY_SA', 'CC_BY_NC', 'CC_BY_NC_ND', 'CC_BY_ND', 'CC0', 'ALL_RIGHTS_RESERVED',
-      ]).optional(),
+      licenseType: z.enum(LICENSE_TYPES).optional(),
       agreeToCopyright: z.boolean().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
@@ -1249,6 +1266,7 @@ export const submissionRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (!['DRAFT', 'SUBMITTED', 'REVISION_REQUIRED', 'REVISED'].includes(sub.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot edit compliance info while ${sub.status}` })
+      if (input.licenseType) await assertLicenceOffered(prisma, user.tenantId, sub.publicationId, input.licenseType)
 
       const { id, agreeToCopyright, ...fields } = input
       return prisma.submission.update({

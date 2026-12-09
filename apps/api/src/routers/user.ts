@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { router, protectedProcedure } from '../trpc/procedures.js'
-import { NullableOrcidSchema } from '@pubflow/types'
+import { NullableOrcidSchema, UserRoleSchema } from '@pubflow/types'
 
 export const userRouter = router({
   me: protectedProcedure.query(async ({ ctx }) => {
@@ -28,7 +28,7 @@ export const userRouter = router({
     }),
 
   list: protectedProcedure
-    .input(z.object({ role: z.enum(['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'PROOF_READER', 'PEER_REVIEWER', 'AUTHOR', 'READER']).optional() }))
+    .input(z.object({ role: UserRoleSchema.optional() }))
     .query(async ({ ctx, input }) => {
       const where: Record<string, unknown> = { tenantId: ctx.user.tenantId, status: 'ACTIVE' }
       if (input.role) where['role'] = input.role

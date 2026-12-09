@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, setupProcedure } from '../trpc/procedures.js'
+import { assertScope, journalChain, scopeWhere } from '../lib/production-scope.js'
 
 // @@unique([tenantId, name]) — turn Prisma's P2002 into a readable error
 // instead of a 500 when an editor reuses a profile name.
@@ -20,63 +21,66 @@ const StyleManualEnum = z.enum([
 
 // CRUD for pluggable copyediting style profiles. A profile pairs a publisher
 // style manual (APA/Chicago/AMA/…) with a CSL citation style and optional
-// in-house overlay rules; publications pick a default profile.
+// in-house overlay rules. Scope: one journal, all of a publisher's journals,
+// or the whole organisation; the copyedit bot uses the most specific default
+// (lib/production-scope.ts). Managed by production setup roles.
 export const styleProfileRouter = router({
+  // publicationId: what applies to that journal (journal + its publisher +
+  // organisation). publisherId: that publisher's + organisation-wide.
   list: protectedProcedure
-    .input(z.object({ publicationId: z.string().uuid().optional() }).default({}))
+    .input(z.object({
+      publicationId: z.string().uuid().optional(),
+      publisherId:   z.string().uuid().optional(),
+    }).default({}))
     .query(async ({ ctx, input }) => {
-      return ctx.prisma.styleProfile.findMany({
-        where: {
-          tenantId: ctx.user.tenantId,
-          ...(input.publicationId
-            ? { OR: [{ publicationId: input.publicationId }, { publicationId: null }] }
-            : {}),
-        },
+      const { user, prisma } = ctx
+      let OR: object[] | undefined
+      if (input.publicationId) OR = (await journalChain(prisma, user.tenantId, input.publicationId)).OR
+      else if (input.publisherId) OR = [{ publisherId: input.publisherId, publicationId: null }, { publisherId: null, publicationId: null }]
+      return prisma.styleProfile.findMany({
+        where: { tenantId: user.tenantId, ...(OR ? { OR } : {}) },
         orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
       })
     }),
 
-  create: editorProcedure
+  create: setupProcedure
     .input(z.object({
       name:          z.string().min(2).max(100),
       manual:        StyleManualEnum.default('INHOUSE'),
       cslStyle:      z.string().min(1).max(100).default('apa'),
       houseRules:    z.array(z.string().min(3).max(500)).max(50).default([]),
       publicationId: z.string().uuid().optional(),
+      publisherId:   z.string().uuid().optional(),
       isDefault:     z.boolean().default(false),
     }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma } = ctx
-      if (input.publicationId) {
-        const pub = await prisma.publication.findFirst({
-          where: { id: input.publicationId, tenantId: user.tenantId },
-        })
-        if (!pub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Publication not found' })
-      }
+      await assertScope(prisma, user.tenantId, input)
+      const scope = scopeWhere(input)
 
       return uniqueName(() => prisma.$transaction(async (tx) => {
-        // Only one default per scope (publication or tenant-wide).
+        // Only one default per scope (journal, publisher or organisation).
         if (input.isDefault) {
           await tx.styleProfile.updateMany({
-            where: { tenantId: user.tenantId, publicationId: input.publicationId ?? null },
+            where: { tenantId: user.tenantId, ...scope },
             data:  { isDefault: false },
           })
         }
         return tx.styleProfile.create({
           data: {
-            tenantId:      user.tenantId,
-            publicationId: input.publicationId,
-            name:          input.name,
-            manual:        input.manual,
-            cslStyle:      input.cslStyle,
-            houseRules:    input.houseRules,
-            isDefault:     input.isDefault,
+            tenantId:   user.tenantId,
+            ...scope,
+            name:       input.name,
+            manual:     input.manual,
+            cslStyle:   input.cslStyle,
+            houseRules: input.houseRules,
+            isDefault:  input.isDefault,
           },
         })
       }), input.name)
     }),
 
-  update: editorProcedure
+  update: setupProcedure
     .input(z.object({
       id:         z.string().uuid(),
       name:       z.string().min(2).max(100).optional(),
@@ -95,7 +99,7 @@ export const styleProfileRouter = router({
       return uniqueName(() => prisma.$transaction(async (tx) => {
         if (input.isDefault) {
           await tx.styleProfile.updateMany({
-            where: { tenantId: user.tenantId, publicationId: existing.publicationId, id: { not: input.id } },
+            where: { tenantId: user.tenantId, ...scopeWhere(existing), id: { not: input.id } },
             data:  { isDefault: false },
           })
         }
@@ -112,7 +116,7 @@ export const styleProfileRouter = router({
       }), input.name ?? existing.name)
     }),
 
-  delete: editorProcedure
+  delete: setupProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma } = ctx

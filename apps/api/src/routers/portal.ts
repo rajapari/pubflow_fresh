@@ -1,24 +1,56 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { LICENSE_INFO, copyrightStatement } from '@pubflow/types'
 import { router, publicProcedure } from '../trpc/procedures.js'
+import { journalProductionSettings } from '../lib/production-scope.js'
+
+// Everything here is unauthenticated. Every query selects its fields
+// explicitly: these used to return whole rows, which handed anyone the
+// tenant's Crossref/PMC/Lulu credentials and Stripe customer id
+// (TenantSettings), and each article's internal screening/similarity/
+// rebuttal/APC reports and co-authors' email addresses.
+
+type PublicCoAuthor = { name: string; affiliation: string | null; orcid: string | null }
+const publicCoAuthors = (raw: unknown): PublicCoAuthor[] =>
+  (Array.isArray(raw) ? raw : []).map((c: Record<string, unknown>) => ({
+    name: String(c?.name ?? ''),
+    affiliation: typeof c?.affiliation === 'string' && c.affiliation ? c.affiliation : null,
+    orcid: typeof c?.orcid === 'string' && c.orcid ? c.orcid : null,
+  })).filter(c => c.name)
+
+const imageFiles = { where: { kind: { in: ['LOGO', 'COVER'] as ('LOGO' | 'COVER')[] } }, select: { id: true, kind: true } }
 
 export const portalRouter = router({
   journal: publicProcedure
     .input(z.object({ tenantSlug: z.string() }))
     .query(async ({ ctx, input }) => {
       const tenant = await ctx.prisma.tenant.findUnique({
-        where:   { slug: input.tenantSlug },
-        include: {
+        where:  { slug: input.tenantSlug },
+        select: {
+          id: true, name: true, slug: true,
+          settings: { select: { logoUrl: true, primaryColor: true } },
           publications: {
             where:   { status: 'ACTIVE' },
-            include: { _count: { select: { submissions: { where: { status: 'PUBLISHED' } } } } },
+            select: {
+              id: true, title: true, type: true, issn: true, isbn: true, description: true,
+              _count: { select: { submissions: { where: { status: 'PUBLISHED' } } } },
+              setupFiles: imageFiles,
+              publisher: { select: { name: true, setupFiles: { where: { kind: 'LOGO' }, select: { id: true } } } },
+            },
             orderBy: { title: 'asc' },
           },
-          settings: true,
         },
       })
       if (!tenant) throw new TRPCError({ code: 'NOT_FOUND' })
-      return tenant
+      return {
+        ...tenant,
+        publications: tenant.publications.map(({ setupFiles, publisher, ...p }) => ({
+          ...p,
+          coverId: setupFiles.find(f => f.kind === 'COVER')?.id ?? null,
+          logoId: setupFiles.find(f => f.kind === 'LOGO')?.id ?? publisher?.setupFiles[0]?.id ?? null,
+          publisherName: publisher?.name ?? null,
+        })),
+      }
     }),
 
   articles: publicProcedure
@@ -29,19 +61,20 @@ export const portalRouter = router({
       limit:          z.number().min(1).max(50).default(20),
     }))
     .query(async ({ ctx, input }) => {
-      const tenant = await ctx.prisma.tenant.findUnique({ where: { slug: input.tenantSlug } })
+      const tenant = await ctx.prisma.tenant.findUnique({ where: { slug: input.tenantSlug }, select: { id: true } })
       if (!tenant) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      const where: Record<string, unknown> = {
+      const where = {
         tenantId: tenant.id,
-        status:   'PUBLISHED',
+        status:   'PUBLISHED' as const,
+        ...(input.publicationId ? { publicationId: input.publicationId } : {}),
       }
-      if (input.publicationId) where['publicationId'] = input.publicationId
 
-      const [submissions, total] = await Promise.all([
+      const [rows, total] = await Promise.all([
         ctx.prisma.submission.findMany({
           where,
-          include: {
+          select: {
+            id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, updatedAt: true,
             author:      { select: { firstName: true, lastName: true } },
             publication: { select: { id: true, title: true, issn: true } },
             issue:       { select: { id: true, volume: true, number: true, year: true } },
@@ -53,6 +86,7 @@ export const portalRouter = router({
         ctx.prisma.submission.count({ where }),
       ])
 
+      const submissions = rows.map(r => ({ ...r, coAuthors: publicCoAuthors(r.coAuthors) }))
       return { submissions, total, page: input.page, limit: input.limit }
     }),
 
@@ -62,23 +96,46 @@ export const portalRouter = router({
       doi:        z.string(),
     }))
     .query(async ({ ctx, input }) => {
-      const tenant = await ctx.prisma.tenant.findUnique({ where: { slug: input.tenantSlug } })
+      const tenant = await ctx.prisma.tenant.findUnique({ where: { slug: input.tenantSlug }, select: { id: true } })
       if (!tenant) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      const submission = await ctx.prisma.submission.findFirst({
-        where:   { tenantId: tenant.id, doi: input.doi, status: 'PUBLISHED' },
-        include: {
+      const s = await ctx.prisma.submission.findFirst({
+        where:  { tenantId: tenant.id, doi: input.doi, status: 'PUBLISHED' },
+        select: {
+          id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, licenseType: true,
+          fundingStatement: true, coiStatement: true, dataAvailabilityStatement: true,
           author:      { select: { firstName: true, lastName: true, orcid: true, affiliation: true } },
-          publication: { select: { id: true, title: true, issn: true } },
-          issue:       { select: { id: true, volume: true, number: true, year: true, publishedAt: true } },
+          publication: { select: { id: true, title: true, issn: true, setupFiles: imageFiles } },
+          issue: {
+            select: {
+              id: true, volume: true, number: true, year: true, publishedAt: true,
+              setupFiles: { where: { kind: 'COVER' }, select: { id: true } },
+            },
+          },
           outputs: {
             where:   { status: 'COMPLETED', format: { in: ['PDF_PRINT', 'PDF_WEB', 'HTML', 'EPUB', 'JATS_XML'] } },
+            select:  { id: true, format: true, fileSizeBytes: true, createdAt: true },
             orderBy: { createdAt: 'desc' },
           },
         },
       })
-      if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
-      return submission
+      if (!s) throw new TRPCError({ code: 'NOT_FOUND' })
+
+      const { settings, publisher } = await journalProductionSettings(ctx.prisma, tenant.id, s.publication.id)
+      const year = s.issue?.publishedAt?.getFullYear() ?? s.issue?.year ?? new Date().getFullYear()
+      const { publication: { setupFiles, ...publication }, issue, ...rest } = s
+      return {
+        ...rest,
+        coAuthors: publicCoAuthors(s.coAuthors),
+        publication: {
+          ...publication,
+          logoId: setupFiles.find(f => f.kind === 'LOGO')?.id ?? null,
+          coverId: setupFiles.find(f => f.kind === 'COVER')?.id ?? null,
+        },
+        issue: issue ? { ...issue, setupFiles: undefined, coverId: issue.setupFiles[0]?.id ?? null } : null,
+        licence: s.licenseType ? { type: s.licenseType, ...LICENSE_INFO[s.licenseType] } : null,
+        copyright: copyrightStatement(settings.licence, year, publisher?.name ?? null).statement,
+      }
     }),
 
   // Get download URL for a public output (no auth required)
@@ -90,10 +147,25 @@ export const portalRouter = router({
     .query(async ({ ctx, input }) => {
       const output = await ctx.prisma.output.findFirst({
         where:   { id: input.outputId, status: 'COMPLETED', submission: { tenant: { slug: input.tenantSlug }, status: 'PUBLISHED' } },
-        include: { submission: { select: { tenantId: true } } },
+        select:  { minioKey: true, format: true },
       })
       if (!output) throw new TRPCError({ code: 'NOT_FOUND' })
       const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, output.minioKey, 3600)
       return { url, format: output.format }
+    }),
+
+  // Logos and covers are public by nature (journal home page, article page);
+  // nothing else a publisher uploads (author kits, fonts, ICC profiles) is
+  // reachable without signing in.
+  imageUrl: publicProcedure
+    .input(z.object({ tenantSlug: z.string(), fileId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const f = await ctx.prisma.setupFile.findFirst({
+        where: { id: input.fileId, kind: { in: ['LOGO', 'COVER'] }, tenant: { slug: input.tenantSlug } },
+        select: { minioKey: true },
+      })
+      if (!f) throw new TRPCError({ code: 'NOT_FOUND' })
+      const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, f.minioKey, 3600)
+      return { url }
     }),
 })

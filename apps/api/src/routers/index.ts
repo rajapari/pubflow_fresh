@@ -16,6 +16,8 @@ import { portalRouter }      from './portal.js'
 import { styleProfileRouter } from './styleProfile.js'
 import { layoutTemplateRouter } from './layoutTemplate.js'
 import { editorialRouter } from './editorial.js'
+import { publisherRouter } from './publisher.js'
+import { setupFileRouter } from './setupFile.js'
 
 export const appRouter = router({
   analytics:   analyticsRouter,
@@ -35,6 +37,8 @@ export const appRouter = router({
   styleProfile: styleProfileRouter,
   layoutTemplate: layoutTemplateRouter,
   editorial: editorialRouter,
+  publisher: publisherRouter,
+  setupFile: setupFileRouter,
 })
 
 export type AppRouter = typeof appRouter

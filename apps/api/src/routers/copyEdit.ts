@@ -1,15 +1,16 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, productionProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import { dispatchCopyEditStyleBot, dispatchStageBots } from '../lib/bot-dispatch.js'
+import { defaultStyleProfile } from '../lib/production-scope.js'
 
-const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR'] as const
+const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'PRODUCTION_EDITOR'] as const
 
 export const copyEditRouter = router({
 
-  assign: editorProcedure
+  assign: productionProcedure
     .input(z.object({
       submissionId: z.string().uuid(),
       editorId:     z.string().uuid(),
@@ -310,14 +311,7 @@ export const copyEditRouter = router({
       // Resolve default style profile: explicit input > publication default > tenant default.
       let styleProfileId = input.styleProfileId
       if (!styleProfileId && !input.styleManual) {
-        const profile = await prisma.styleProfile.findFirst({
-          where: {
-            tenantId: user.tenantId,
-            OR: [{ publicationId: ce.submission.publication.id }, { publicationId: null }],
-            isDefault: true,
-          },
-          orderBy: { publicationId: { sort: 'desc', nulls: 'last' } }, // publication-specific first
-        })
+        const profile = await defaultStyleProfile(prisma, user.tenantId, ce.submission.publication.id)
         styleProfileId = profile?.id
       }
 
@@ -337,7 +331,7 @@ export const copyEditRouter = router({
       return { queued: true }
     }),
 
-  approve: editorProcedure
+  approve: productionProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma, queues } = ctx
@@ -378,7 +372,7 @@ export const copyEditRouter = router({
       return { success: true }
     }),
 
-  requestRevision: editorProcedure
+  requestRevision: productionProcedure
     .input(z.object({
       id:    z.string().uuid(),
       notes: z.string().optional(),

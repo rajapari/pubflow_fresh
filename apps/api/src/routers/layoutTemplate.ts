@@ -2,37 +2,42 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { QUEUES } from '@pubflow/types'
 import type { Prisma, LayoutEngine } from '@pubflow/db'
-import { router, protectedProcedure, editorProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, setupProcedure } from '../trpc/procedures.js'
+import { assertScope, journalChain, scopeWhere, type Scope } from '../lib/production-scope.js'
 
 // Publisher layout templates: upload an InDesign IDML or LaTeX template, then
 // port it into a reusable Scribus (.sla) / LaTeX (.cls) asset that the
 // typesetting stage consumes via `templateId`.
 const sourcePrefix = (tenantId: string) => `templates/${tenantId}/sources/`
 
-// One default per scope (journal or organisation-wide) *per engine*:
+// One default per scope (journal, publisher or organisation) *per engine*:
 // typesetting looks up the default for the engine it runs, so a Scribus
 // default must not unset the LaTeX one.
 async function clearDefaults(
   tx: Prisma.TransactionClient,
-  tenantId: string, publicationId: string | null, targetEngine: LayoutEngine, exceptId?: string,
+  tenantId: string, scope: Scope, targetEngine: LayoutEngine, exceptId?: string,
 ) {
   await tx.layoutTemplate.updateMany({
-    where: { tenantId, publicationId, targetEngine, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    where: { tenantId, ...scopeWhere(scope), targetEngine, ...(exceptId ? { id: { not: exceptId } } : {}) },
     data:  { isDefault: false },
   })
 }
 
 export const layoutTemplateRouter = router({
+  // publicationId: what applies to that journal (journal + its publisher +
+  // organisation). publisherId: that publisher's + organisation-wide.
   list: protectedProcedure
-    .input(z.object({ publicationId: z.string().uuid().optional() }).default({}))
+    .input(z.object({
+      publicationId: z.string().uuid().optional(),
+      publisherId:   z.string().uuid().optional(),
+    }).default({}))
     .query(async ({ ctx, input }) => {
-      return ctx.prisma.layoutTemplate.findMany({
-        where: {
-          tenantId: ctx.user.tenantId,
-          ...(input.publicationId
-            ? { OR: [{ publicationId: input.publicationId }, { publicationId: null }] }
-            : {}),
-        },
+      const { user, prisma } = ctx
+      let OR: object[] | undefined
+      if (input.publicationId) OR = (await journalChain(prisma, user.tenantId, input.publicationId)).OR
+      else if (input.publisherId) OR = [{ publisherId: input.publisherId, publicationId: null }, { publisherId: null, publicationId: null }]
+      return prisma.layoutTemplate.findMany({
+        where: { tenantId: user.tenantId, ...(OR ? { OR } : {}) },
         orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
       })
     }),
@@ -47,7 +52,7 @@ export const layoutTemplateRouter = router({
       return tpl
     }),
 
-  getUploadUrl: editorProcedure
+  getUploadUrl: setupProcedure
     .input(z.object({
       filename: z.string().min(1).max(255),
       mimeType: z.string(),
@@ -62,23 +67,19 @@ export const layoutTemplateRouter = router({
     }),
 
   // Register the uploaded publisher layout and queue the porting bot.
-  create: editorProcedure
+  create: setupProcedure
     .input(z.object({
       name:          z.string().min(2).max(150),
       sourceMinioKey: z.string().min(1),
       sourceFormat:  z.enum(['IDML', 'INDD', 'LATEX', 'PDF']),
       targetEngine:  z.enum(['SCRIBUS', 'LATEX']),
       publicationId: z.string().uuid().optional(),
+      publisherId:   z.string().uuid().optional(),
       isDefault:     z.boolean().default(false),
     }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma, queues } = ctx
-      if (input.publicationId) {
-        const pub = await prisma.publication.findFirst({
-          where: { id: input.publicationId, tenantId: user.tenantId },
-        })
-        if (!pub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Publication not found' })
-      }
+      await assertScope(prisma, user.tenantId, input)
       if (input.sourceFormat === 'LATEX' && input.targetEngine !== 'LATEX')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'LaTeX sources can only target the LATEX engine' })
       // The porting bot reads this key, so it must be a file this tenant
@@ -93,11 +94,11 @@ export const layoutTemplateRouter = router({
 
       const template = await prisma.$transaction(async (tx) => {
         if (input.isDefault)
-          await clearDefaults(tx, user.tenantId, input.publicationId ?? null, input.targetEngine)
+          await clearDefaults(tx, user.tenantId, input, input.targetEngine)
         return tx.layoutTemplate.create({
           data: {
             tenantId:       user.tenantId,
-            publicationId:  input.publicationId,
+            ...scopeWhere(input),
             name:           input.name,
             sourceFormat:   input.sourceFormat,
             targetEngine:   input.targetEngine,
@@ -120,7 +121,7 @@ export const layoutTemplateRouter = router({
     }),
 
   // Rename, or make/unmake the default for its journal and engine.
-  update: editorProcedure
+  update: setupProcedure
     .input(z.object({
       id:        z.string().uuid(),
       name:      z.string().min(2).max(150).optional(),
@@ -133,7 +134,7 @@ export const layoutTemplateRouter = router({
       if (!tpl) throw new TRPCError({ code: 'NOT_FOUND' })
       return ctx.prisma.$transaction(async (tx) => {
         if (input.isDefault)
-          await clearDefaults(tx, tpl.tenantId, tpl.publicationId, tpl.targetEngine, tpl.id)
+          await clearDefaults(tx, tpl.tenantId, tpl, tpl.targetEngine, tpl.id)
         return tx.layoutTemplate.update({
           where: { id: tpl.id },
           data: {
@@ -145,7 +146,7 @@ export const layoutTemplateRouter = router({
     }),
 
   // Re-run the porting bot (e.g. after replacing the source file).
-  reprocess: editorProcedure
+  reprocess: setupProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const tpl = await ctx.prisma.layoutTemplate.findFirst({
@@ -176,7 +177,7 @@ export const layoutTemplateRouter = router({
       return { url, status: tpl.status }
     }),
 
-  delete: editorProcedure
+  delete: setupProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       const tpl = await ctx.prisma.layoutTemplate.findFirst({

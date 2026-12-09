@@ -21,6 +21,12 @@
         "name": "SECTION_EDITOR"
       },
       {
+        "name": "PRODUCTION_EDITOR"
+      },
+      {
+        "name": "PROOF_READER"
+      },
+      {
         "name": "COPY_EDITOR"
       },
       {

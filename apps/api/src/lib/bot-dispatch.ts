@@ -9,6 +9,7 @@ import type { Queue } from 'bullmq'
 import type { QueueName, SubmissionStatus } from '@pubflow/types'
 import { QUEUES, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES } from '@pubflow/types'
 import { prepareBlindCopyForLatest } from './blind-review.js'
+import { defaultStyleProfile } from './production-scope.js'
 import type { PrismaClient } from '@pubflow/db'
 
 type Queues = Record<QueueName, Queue>
@@ -149,7 +150,8 @@ export async function dispatchStageBots(
             submissionId,
             inputMinioKey: img.minioKey,
             tasks: ['VALIDATE_DPI', 'VALIDATE_COLORMODE', 'EXTRACT_METADATA', 'GENERATE_THUMBNAIL'],
-            targetDpi: 300,
+            // Minimum dpi, colour mode and formats come from the journal's
+            // production settings, read by the image bot itself.
           })
         }
         // Its own template — this used to reuse the copy-edit one, telling
@@ -248,14 +250,7 @@ export async function dispatchCopyEditStyleBot(
     const inputFormat = FORMAT_MAP[manuscript.format]
     if (!inputFormat) return // PDF/RTF/ZIP manuscripts: bot can't analyze these
 
-    const profile = await prisma.styleProfile.findFirst({
-      where: {
-        tenantId: params.tenantId,
-        isDefault: true,
-        OR: [{ publicationId: params.publicationId }, { publicationId: null }],
-      },
-      orderBy: { publicationId: { sort: 'desc', nulls: 'last' } },
-    })
+    const profile = await defaultStyleProfile(prisma, params.tenantId, params.publicationId)
 
     await queues[QUEUES.COPYEDIT].add('style-bot', {
       type: 'COPYEDIT',

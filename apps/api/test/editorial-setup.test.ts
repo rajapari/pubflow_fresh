@@ -12,6 +12,7 @@ import { MinioStorage } from '../src/plugins/minio.js'
 let fx: ReviewFixture
 let editor: ReturnType<typeof makeCaller>
 let chief: ReturnType<typeof makeCaller>
+let prod: ReturnType<typeof makeCaller>
 const teardownSharedConnections = registerTestFileForCleanup()
 const minio = new MinioStorage()
 const objects: string[] = []
@@ -40,6 +41,8 @@ beforeAll(async () => {
   fx = await createReviewFixture('setup')
   editor = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'SECTION_EDITOR' })
   chief  = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'EDITOR_IN_CHIEF' })
+  // Style profiles and layout templates are production setup (2026-12-09).
+  prod   = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'PRODUCTION_EDITOR' })
   await prisma.user.update({
     where: { id: fx.authorId },
     data: { affiliation: 'Department of Biology, University of Exampleton, UK' },
@@ -138,19 +141,26 @@ describe('member affiliations', () => {
 })
 
 describe('style profiles', () => {
+  it('are managed by production setup roles, not section editors', async () => {
+    await expect(editor.styleProfile.create({ name: 'Not mine', manual: 'APA7' }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN' })
+    await expect(editor.layoutTemplate.getUploadUrl({ filename: 'x.cls', mimeType: 'application/x-tex' }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN' })
+  })
+
   it('reports a duplicate name as a conflict, not a server error', async () => {
-    await editor.styleProfile.create({ name: 'House APA', manual: 'APA7', publicationId: fx.publicationId })
-    await expect(editor.styleProfile.create({ name: 'House APA', manual: 'CHICAGO17' }))
+    await prod.styleProfile.create({ name: 'House APA', manual: 'APA7', publicationId: fx.publicationId })
+    await expect(prod.styleProfile.create({ name: 'House APA', manual: 'CHICAGO17' }))
       .rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/already exists/) })
-    const other = await editor.styleProfile.create({ name: 'House Chicago', manual: 'CHICAGO17' })
-    await expect(editor.styleProfile.update({ id: other.id, name: 'House APA' }))
+    const other = await prod.styleProfile.create({ name: 'House Chicago', manual: 'CHICAGO17' })
+    await expect(prod.styleProfile.update({ id: other.id, name: 'House APA' }))
       .rejects.toMatchObject({ code: 'CONFLICT' })
   })
 })
 
 describe('layout templates', () => {
   async function uploaded(name: string) {
-    const { url, minioKey } = await editor.layoutTemplate.getUploadUrl({ filename: name, mimeType: 'application/x-tex' })
+    const { url, minioKey } = await prod.layoutTemplate.getUploadUrl({ filename: name, mimeType: 'application/x-tex' })
     expect(url).toBeTruthy()
     await minio.client.putObject(minio.bucket, minioKey, Buffer.from('\\ProvidesClass{x}'))
     objects.push(minioKey)
@@ -158,33 +168,33 @@ describe('layout templates', () => {
   }
 
   it('keeps unsafe characters out of the storage key', async () => {
-    const { minioKey } = await editor.layoutTemplate.getUploadUrl({ filename: '../../evil/../x y.cls', mimeType: 'application/x-tex' })
+    const { minioKey } = await prod.layoutTemplate.getUploadUrl({ filename: '../../evil/../x y.cls', mimeType: 'application/x-tex' })
     expect(minioKey.startsWith(`templates/${fx.tenantId}/sources/`)).toBe(true)
     expect(minioKey).not.toContain('..')
     expect(minioKey.slice(`templates/${fx.tenantId}/sources/`.length)).not.toContain('/')
   })
 
   it("rejects another tenant's file and a file that was never uploaded", async () => {
-    await expect(editor.layoutTemplate.create({
+    await expect(prod.layoutTemplate.create({
       name: 'Stolen', sourceFormat: 'LATEX', targetEngine: 'LATEX',
       sourceMinioKey: `templates/${fx.outsiderTenantId}/sources/1_x.cls`,
     })).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'Invalid template file' })
-    await expect(editor.layoutTemplate.create({
+    await expect(prod.layoutTemplate.create({
       name: 'Missing', sourceFormat: 'LATEX', targetEngine: 'LATEX',
       sourceMinioKey: `templates/${fx.tenantId}/sources/${Date.now()}_never.cls`,
     })).rejects.toMatchObject({ code: 'BAD_REQUEST', message: /not uploaded/ })
   })
 
   it('keeps one default per engine: a Scribus default does not unset the LaTeX one', async () => {
-    const latex = await editor.layoutTemplate.create({
+    const latex = await prod.layoutTemplate.create({
       name: 'LaTeX layout', sourceFormat: 'LATEX', targetEngine: 'LATEX',
       sourceMinioKey: await uploaded('a.cls'), publicationId: fx.publicationId, isDefault: true,
     })
-    const scribus = await editor.layoutTemplate.create({
+    const scribus = await prod.layoutTemplate.create({
       name: 'Scribus layout', sourceFormat: 'IDML', targetEngine: 'SCRIBUS',
       sourceMinioKey: await uploaded('b.idml'), publicationId: fx.publicationId, isDefault: true,
     })
-    const latex2 = await editor.layoutTemplate.create({
+    const latex2 = await prod.layoutTemplate.create({
       name: 'LaTeX layout 2', sourceFormat: 'LATEX', targetEngine: 'LATEX',
       sourceMinioKey: await uploaded('c.cls'), publicationId: fx.publicationId,
     })
@@ -192,12 +202,12 @@ describe('layout templates', () => {
     expect(await isDefault(latex.id)).toBe(true)
     expect(await isDefault(scribus.id)).toBe(true)
 
-    await editor.layoutTemplate.update({ id: latex2.id, isDefault: true })
+    await prod.layoutTemplate.update({ id: latex2.id, isDefault: true })
     expect(await isDefault(latex2.id)).toBe(true)
     expect(await isDefault(latex.id)).toBe(false)
     expect(await isDefault(scribus.id)).toBe(true)
 
-    const outsider = makeCaller({ id: fx.outsiderEditorId, tenantId: fx.outsiderTenantId, role: 'SECTION_EDITOR' })
+    const outsider = makeCaller({ id: fx.outsiderEditorId, tenantId: fx.outsiderTenantId, role: 'PRODUCTION_EDITOR' })
     await expect(outsider.layoutTemplate.update({ id: latex.id, isDefault: true })).rejects.toMatchObject({ code: 'NOT_FOUND' })
   })
 })

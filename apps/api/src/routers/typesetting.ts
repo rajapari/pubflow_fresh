@@ -2,13 +2,14 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES, normalizeTemplateClassName } from '@pubflow/types'
+import { defaultLayoutTemplate } from '../lib/production-scope.js'
 
 const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'] as const
 // editorProcedure requires rank >= SECTION_EDITOR (60), which excludes
 // TYPESETTER (50) — but this whole page/queue exists FOR typesetters. Using
 // protectedProcedure + this explicit list instead of editorProcedure lets
 // the role actually named after the stage use its own dedicated queue.
-const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN']
+const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR']
 
 // Typesetting never produces DOCX (see triggerJob's outputFormat enum).
 // DOCX outputs are leftovers from the retired upload "normalisation" job,
@@ -133,16 +134,8 @@ export const typeSettingRouter = router({
         if (template.status !== 'READY' || !template.generatedMinioKey)
           throw new TRPCError({ code: 'BAD_REQUEST', message: `Template is ${template.status}, not READY` })
       } else if (input.engine !== 'PANDOC') {
-        template = await prisma.layoutTemplate.findFirst({
-          where: {
-            tenantId: user.tenantId,
-            targetEngine: input.engine,
-            status: 'READY',
-            isDefault: true,
-            OR: [{ publicationId: sub.publication.id }, { publicationId: null }],
-          },
-          orderBy: { publicationId: { sort: 'desc', nulls: 'last' } },
-        })
+        // Journal default, else its publisher's, else organisation-wide.
+        template = await defaultLayoutTemplate(prisma, user.tenantId, sub.publication.id, input.engine)
       }
       if (template && template.targetEngine !== input.engine)
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Template targets ${template.targetEngine}, not ${input.engine}` })

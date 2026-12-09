@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, publicProcedure, protectedProcedure, chiefEditorProcedure, adminProcedure } from '../trpc/procedures.js'
+import { router, publicProcedure, protectedProcedure, chiefEditorProcedure, adminProcedure, setupProcedure } from '../trpc/procedures.js'
+import { assertScope } from '../lib/production-scope.js'
 import { QUEUES } from '@pubflow/types'
 import { createKeycloakUser } from '../lib/keycloak-admin.js'
 
@@ -39,7 +40,10 @@ export const publicationRouter = router({
     .query(async ({ ctx, input }) => {
       const pub = await ctx.prisma.publication.findFirst({
         where: { id: input.id, tenantId: ctx.user.tenantId },
-        include: { _count: { select: { submissions: true } } },
+        include: {
+          _count:    { select: { submissions: true } },
+          publisher: { select: { id: true, name: true } },
+        },
       })
       if (!pub) throw new TRPCError({ code: 'NOT_FOUND' })
       return pub
@@ -52,6 +56,7 @@ export const publicationRouter = router({
       issn:           z.string().optional(),
       isbn:           z.string().optional(),
       description:    z.string().optional(),
+      publisherId:    z.string().uuid().optional(),
       // Article Processing Charge, in whole currency units (dollars, not
       // cents) for a friendlier API surface — converted to cents for storage.
       apcAmount:      z.number().min(0).optional(),
@@ -59,6 +64,7 @@ export const publicationRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const { apcAmount, apcCurrency, ...rest } = input
+      if (input.publisherId) await assertScope(ctx.prisma, ctx.user.tenantId, { publisherId: input.publisherId })
       return ctx.prisma.publication.create({
         data: {
           tenantId: ctx.user.tenantId,
@@ -103,6 +109,23 @@ export const publicationRouter = router({
       })
     }),
 
+  // Author guidelines are production setup too — production editors may
+  // edit them, without the editorial settings (APC, double-blind review,
+  // reviewer instructions) that publication.update also covers.
+  updateGuidelines: setupProcedure
+    .input(z.object({
+      id:                   z.string().uuid(),
+      submissionGuidelines: z.string().max(20000),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      await assertScope(ctx.prisma, ctx.user.tenantId, { publicationId: input.id })
+      return ctx.prisma.publication.update({
+        where: { id: input.id },
+        data:  { submissionGuidelines: input.submissionGuidelines },
+        select: { id: true, submissionGuidelines: true },
+      })
+    }),
+
   archive: chiefEditorProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
@@ -117,9 +140,9 @@ export const publicationRouter = router({
     }),
 })
 
-const ALL_ROLES = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','COPY_EDITOR',
+const ALL_ROLES = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR','COPY_EDITOR',
   'ARTWORK_EDITOR','TYPESETTER','PROOF_READER','PEER_REVIEWER','AUTHOR','READER'] as const
-const INVITABLE_ROLES = ['SECTION_EDITOR','COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER',
+const INVITABLE_ROLES = ['SECTION_EDITOR','PRODUCTION_EDITOR','COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER',
   'PROOF_READER','PEER_REVIEWER','AUTHOR'] as const
 
 export const tenantRouter = router({

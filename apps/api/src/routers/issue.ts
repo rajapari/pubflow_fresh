@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, protectedProcedure, editorProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
+import { router, protectedProcedure, productionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { depositToCrossRef, type CrossRefArticle } from '../lib/crossref.js'
 import { depositToPubMed } from '../lib/pubmed.js'
@@ -13,7 +13,7 @@ export const issueRouter = router({
 
   // Set the reading order of articles inside an issue. Pass the full ordered
   // list of submission ids; each gets issueOrder = its position (1-based).
-  setArticleOrder: editorProcedure
+  setArticleOrder: productionProcedure
     .input(z.object({
       issueId: z.string().uuid(),
       submissionIds: z.array(z.string().uuid()).min(1),
@@ -40,7 +40,7 @@ export const issueRouter = router({
     }),
 
   // Queue the Issue Assembler bot: ToC + article PDFs → one issue PDF.
-  assemble: editorProcedure
+  assemble: productionProcedure
     .input(z.object({
       issueId: z.string().uuid(),
       pdfFormat: z.enum(['PDF_WEB', 'PDF_PRINT']).default('PDF_WEB'),
@@ -121,7 +121,7 @@ export const issueRouter = router({
       return issue
     }),
 
-  create: editorProcedure
+  create: productionProcedure
     .input(z.object({
       publicationId: z.string().uuid(),
       volume:        z.number().int().positive().optional(),
@@ -138,7 +138,7 @@ export const issueRouter = router({
       return ctx.prisma.issue.create({ data: input })
     }),
 
-  update: editorProcedure
+  update: productionProcedure
     .input(z.object({
       id:     z.string().uuid(),
       volume: z.number().int().positive().optional(),
@@ -159,7 +159,7 @@ export const issueRouter = router({
       return ctx.prisma.issue.update({ where: { id }, data })
     }),
 
-  assignSubmission: editorProcedure
+  assignSubmission: productionProcedure
     .input(z.object({
       issueId:      z.string().uuid(),
       submissionId: z.string().uuid(),
@@ -185,7 +185,7 @@ export const issueRouter = router({
       })
     }),
 
-  removeSubmission: editorProcedure
+  removeSubmission: productionProcedure
     .input(z.object({
       issueId:      z.string().uuid(),
       submissionId: z.string().uuid(),
@@ -427,7 +427,7 @@ export const issueRouter = router({
     }),
 
   // Candidate submissions (APPROVED or PROOF_REVIEW, unassigned or in this issue)
-  candidates: editorProcedure
+  candidates: productionProcedure
     .input(z.object({
       issueId:       z.string().uuid(),
       publicationId: z.string().uuid(),
