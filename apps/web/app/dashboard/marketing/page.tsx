@@ -67,8 +67,16 @@ function JournalDescription({ j, onSaved }: { j: { id: string; title: string; de
   )
 }
 
+// Declared rather than inferred: the promoKit Json column makes the inferred
+// row type too deep for tsc (TS2589).
+interface Article {
+  id: string; title: string; doi: string | null; promoKit: unknown
+  publication: { title: string }; author: { firstName: string | null; lastName: string | null }
+}
+
 export default function MarketingPage() {
   const articlesQ = trpc.marketing.published.useQuery({})
+  const articles = (articlesQ.data ?? []) as unknown as Article[]
   const journalsQ = trpc.marketing.journals.useQuery()
   const [open, setOpen] = useState<string | null>(null)
 
@@ -82,9 +90,9 @@ export default function MarketingPage() {
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
         <div className="px-5 py-3 border-b border-gray-100"><h2 className="text-sm font-semibold text-gray-800">Published articles</h2></div>
         {articlesQ.isLoading ? <p className="py-10 text-center text-sm text-gray-400">Loading…</p>
-          : !articlesQ.data?.length ? <p className="py-10 text-center text-sm text-gray-400">Nothing published yet.</p> : (
+          : !articles.length ? <p className="py-10 text-center text-sm text-gray-400">Nothing published yet.</p> : (
           <ul className="divide-y divide-gray-50">
-            {articlesQ.data.map(a => (
+            {articles.map(a => (
               <li key={a.id}>
                 <button onClick={() => setOpen(open === a.id ? null : a.id)} className="w-full px-5 py-3 text-left hover:bg-gray-50">
                   <p className="text-sm font-medium text-gray-900">{a.title}</p>
