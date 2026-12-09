@@ -344,6 +344,8 @@ jobs:
             --set-string secrets.luluClientSecret="${{ secrets.LULU_CLIENT_SECRET }}" \
             --set-string secrets.pmcFtpUsername="${{ secrets.PMC_FTP_USERNAME }}" \
             --set-string secrets.pmcFtpPassword="${{ secrets.PMC_FTP_PASSWORD }}" \
+            --set-string secrets.copyleaksEmail="${{ secrets.COPYLEAKS_EMAIL }}" \
+            --set-string secrets.copyleaksApiKey="${{ secrets.COPYLEAKS_API_KEY }}" \
             --set-string secrets.sentryDsn="${{ secrets.SENTRY_DSN }}" \
             --set-string secrets.smtpUser="${{ secrets.SMTP_USER }}" \
             --set-string secrets.smtpPassword="${{ secrets.SMTP_PASSWORD }}" \
@@ -360,4 +362,5 @@ jobs:
           kubectl rollout status deployment/pubflow-preflight -n pubflow
           kubectl rollout status deployment/pubflow-image    -n pubflow
           kubectl rollout status deployment/pubflow-idml     -n pubflow
+          kubectl rollout status deployment/pubflow-xmlvalidate -n pubflow
           kubectl rollout status deployment/pubflow-languagetool -n pubflow

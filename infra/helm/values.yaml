@@ -161,6 +161,20 @@ config:
   # ── Print-on-demand ────────────────────────────────────
   luluPodPackageId: "0600X0900BWSTDSS060UW444MXX"
 
+  # ── PubMed Central deposit (credentials in secrets.pmcFtp*) ─────────────
+  pmcFtpHost: ""
+  pmcFtpPath: ""
+
+  # ── Similarity (Copyleaks; credentials in secrets.copyleaks*) ───────────
+  # "true" until real scans are verified, like crossrefTestMode.
+  copyleaksSandbox: "true"
+
+  # ── Subscription plans (Stripe price ids, e.g. price_123) ───────────────
+  stripePriceProfessional: ""
+  stripePriceEnterprise: ""
+
+  sentryEnvironment: "production"
+
   # ── Bot-pipeline microservices (Phase 2) ────────────────────────────────
   # In-cluster DNS names — must match templates/microservices.yaml's Service
   # names exactly (pubflow-<name>, the same prefix convention every other
@@ -198,6 +212,8 @@ secrets: {}
 #   anthropicApiKey: ""                    # PROD key only — becomes ANTHROPIC_API_KEY_PROD
 #   stripeSecretKey: ""
 #   stripeWebhookSecret: ""
+#   copyleaksEmail: ""
+#   copyleaksApiKey: ""
 #   crossrefLoginId: ""
 #   crossrefLoginPassword: ""
 #   luluClientKey: ""

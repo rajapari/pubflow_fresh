@@ -45,6 +45,15 @@ data:
 
   LULU_POD_PACKAGE_ID: {{ .Values.config.luluPodPackageId | quote }}
 
+  # Optional integrations whose non-secret half was never passed through:
+  # setting them here used to have no effect in a deployed pod.
+  PMC_FTP_HOST: {{ .Values.config.pmcFtpHost | default "" | quote }}
+  PMC_FTP_PATH: {{ .Values.config.pmcFtpPath | default "" | quote }}
+  COPYLEAKS_SANDBOX: {{ .Values.config.copyleaksSandbox | default "true" | quote }}
+  STRIPE_PRICE_PROFESSIONAL: {{ .Values.config.stripePriceProfessional | default "" | quote }}
+  STRIPE_PRICE_ENTERPRISE: {{ .Values.config.stripePriceEnterprise | default "" | quote }}
+  SENTRY_ENVIRONMENT: {{ .Values.config.sentryEnvironment | default "production" | quote }}
+
   PANDOC_SERVICE_URL: {{ .Values.config.pandocServiceUrl | quote }}
   LATEX_SERVICE_URL: {{ .Values.config.latexServiceUrl | quote }}
   SCRIBUS_SERVICE_URL: {{ .Values.config.scribusServiceUrl | quote }}
