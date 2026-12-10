@@ -61,7 +61,7 @@ export const NotificationJobSchema = z.object({
     'SUBMISSION_RECEIVED','REVIEW_INVITED','REVIEW_SUBMITTED','REVIEW_REMINDER',
     'DECISION_MADE','REVISION_REQUESTED','PROOF_READY','PUBLISHED',
     'COPY_EDIT_ASSIGNED','USER_INVITED','COMPLETENESS_REPORT',
-    'ARTWORK_READY','SUBMISSION_WITHDRAWN','AUTHORSHIP_CONFIRMATION','COAUTHOR_ACCESS','OUTPUT_VALIDATION_ISSUES',
+    'ARTWORK_READY','SUBMISSION_WITHDRAWN','AUTHORSHIP_CONFIRMATION','COAUTHOR_ACCESS','OUTPUT_VALIDATION_ISSUES','AUTHOR_QUERIES','AUTHOR_QUERIES_ANSWERED',
   ]),
   data: z.record(z.unknown()),
 })
@@ -147,6 +147,22 @@ export const CopyEditJobSchema = z.object({
   applyAi: z.boolean().default(true),
 })
 export type CopyEditJob = z.infer<typeof CopyEditJobSchema>
+
+// Sets the reference list in the journal's style (CopyEdit.referenceStyle).
+export const ReferenceStyleJobSchema = z.object({
+  type: z.literal('REFERENCE_STYLE'),
+  submissionId: z.string().uuid(),
+  copyEditId: z.string().uuid(),
+  inputMinioKey: z.string(),
+  inputFormat: z.enum(['docx','markdown','latex','odt']),
+  cslStyle: z.string(),
+})
+// Suggests questions for the author (AuthorQuery rows).
+export const AuthorQueriesJobSchema = z.object({
+  type: z.literal('AUTHOR_QUERIES'),
+  submissionId: z.string().uuid(),
+  copyEditId: z.string().uuid(),
+})
 
 // ── Typesetting: publisher template porting ──────────────
 // Recreates a publisher's InDesign (IDML) / LaTeX layout as a reusable

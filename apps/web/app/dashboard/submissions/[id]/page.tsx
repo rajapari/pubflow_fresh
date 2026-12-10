@@ -11,6 +11,7 @@ import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { BlindCopyPanel } from '@/components/ui/BlindCopyPanel'
 import { IntegrityFindings } from '@/components/ui/IntegrityFindings'
+import { AuthorQueries } from '@/components/ui/AuthorQueries'
 import { ExtractedDetails } from '@/components/ui/ExtractedDetails'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -426,6 +427,8 @@ export default function SubmissionDetailPage() {
         </div>
 
         {isAuthor && <ExtractedDetails sub={sub} />}
+
+        {sub.status !== 'DRAFT' && (isAuthor || myAccess || isEditorial) && <AuthorQueries submissionId={sub.id} />}
 
         <div className="bg-white rounded-lg p-6 shadow">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Manuscript Versions</h2>

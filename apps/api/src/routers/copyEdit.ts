@@ -377,6 +377,35 @@ export const copyEditRouter = router({
       return { queued: true }
     }),
 
+  // Set the reference list in the journal's style, from the copy editor's
+  // file if there is one.
+  styleReferences: protectedProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const { user, prisma, queues } = ctx
+      const ce = await prisma.copyEdit.findUnique({
+        where: { id: input.id },
+        include: { submission: { select: { tenantId: true, publicationId: true, manuscripts: { where: { isLatest: true }, take: 1 } } } },
+      })
+      if (!ce) throw new TRPCError({ code: 'NOT_FOUND' })
+      if (ce.submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
+      if (ce.editorId !== user.id && (user.role === 'COPY_EDITOR' || !COPY_EDITOR_ROLES.includes(user.role as typeof COPY_EDITOR_ROLES[number])))
+        throw new TRPCError({ code: 'FORBIDDEN' })
+      const manuscript = ce.submission.manuscripts[0]
+      const minioKey = ce.editedKey ?? manuscript?.minioKey
+      const format = ce.editedKey
+        ? EDITED_TYPES[ce.editedKey.split('.').pop()?.toLowerCase() ?? '']?.format
+        : manuscript?.format
+      if (!minioKey || !format || !['DOCX', 'ODT', 'LATEX', 'MARKDOWN'].includes(format))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: "The references can't be read from this kind of file" })
+      const profile = await defaultStyleProfile(prisma, user.tenantId, ce.submission.publicationId)
+      await queues[QUEUES.COPYEDIT].add('reference-style', {
+        type: 'REFERENCE_STYLE', submissionId: ce.submissionId, copyEditId: ce.id,
+        inputMinioKey: minioKey, inputFormat: format.toLowerCase(), cslStyle: profile?.cslStyle ?? 'apa',
+      })
+      return { queued: true }
+    }),
+
   approve: productionProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {

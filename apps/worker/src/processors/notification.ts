@@ -128,6 +128,19 @@ ${warnings.length ? `<p><strong>Warnings</strong>${d['warningsBlock'] ? ' (this 
 <p><a href="${APP}/dashboard/typesetting">Open Typesetting →</a></p>`,
     }
   },
+  AUTHOR_QUERIES: (d) => {
+    const n = Number(d['count']) || 1
+    return {
+      subject: `${d['reminder'] ? 'Reminder: ' : ''}${n === 1 ? 'a question' : `${n} questions`} about your article "${d['title']}"`,
+      html: `<h2>The copy editor has ${n === 1 ? 'a question' : `${n} questions`} for you</h2>
+<p>Your article <strong>${escapeHtml(d['title'])}</strong> is being copyedited, and it can't move on until ${n === 1 ? 'this is' : 'these are'} answered.</p>
+<p><a href="${APP}/dashboard/submissions/${escapeHtml(d['submissionId'])}#queries">Answer now →</a></p>`,
+    }
+  },
+  AUTHOR_QUERIES_ANSWERED: (d) => ({
+    subject: `Author has answered: ${d['title']}`,
+    html: `<h2>All your questions have been answered</h2><p><strong>${escapeHtml(d['title'])}</strong></p><p><a href="${APP}/dashboard/copyediting">Open copyediting →</a></p>`,
+  }),
   USER_INVITED: (d) => ({
     subject: 'You have been invited to PubFlow',
     html: `<h2>Welcome to PubFlow${d['firstName'] ? `, ${escapeHtml(d['firstName'])}` : ''}!</h2>

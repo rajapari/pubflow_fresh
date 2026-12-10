@@ -15,14 +15,14 @@ const teardownSharedConnections = registerTestFileForCleanup()
 
 // Pull the most recent waiting job for a queue and remove it, so tests
 // don't leak jobs into the real worker's backlog.
-async function drainLatestJob(queueName: string) {
+async function drainLatestJob(queueName: string, type?: string) {
   const queue = queues[queueName as keyof typeof queues]
   const jobs = await queue.getJobs(['waiting', 'delayed', 'prioritized'], 0, 50)
   const mine = jobs
     .filter((j) => (j.data as { submissionId?: string }).submissionId === fx.submissionId)
     .sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))
   for (const j of mine) await j.remove()
-  return mine[0] ?? null
+  return mine.filter((j) => !type || (j.data as { type?: string }).type === type)[0] ?? null
 }
 
 beforeAll(async () => { fx = await createProofFixture('dispatch') })
@@ -140,7 +140,7 @@ describe('dispatchCopyEditStyleBot', () => {
       },
     })
     await dispatchCopyEditStyleBot(prisma, queues, params())
-    expect(await drainLatestJob(QUEUES.COPYEDIT)).toBeNull()
+    expect(await drainLatestJob(QUEUES.COPYEDIT, 'COPYEDIT')).toBeNull()
     await prisma.manuscript.deleteMany({ where: { submissionId: fx.submissionId } })
   })
 
@@ -167,7 +167,7 @@ describe('dispatchCopyEditStyleBot', () => {
 
     await dispatchCopyEditStyleBot(prisma, queues, params())
 
-    const job = await drainLatestJob(QUEUES.COPYEDIT)
+    const job = await drainLatestJob(QUEUES.COPYEDIT, 'COPYEDIT')
     expect(job).not.toBeNull()
     const data = job!.data as Record<string, unknown>
     expect(data.type).toBe('COPYEDIT')
@@ -189,7 +189,7 @@ describe('dispatchCopyEditStyleBot', () => {
       },
     })
     await dispatchCopyEditStyleBot(prisma, queues, params())
-    const job = await drainLatestJob(QUEUES.COPYEDIT)
+    const job = await drainLatestJob(QUEUES.COPYEDIT, 'COPYEDIT')
     expect(job).not.toBeNull()
     expect((job!.data as Record<string, unknown>).styleManual).toBe('INHOUSE')
     expect((job!.data as Record<string, unknown>).inputFormat).toBe('latex')

@@ -6,6 +6,8 @@ import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { StyleReport } from '@/components/ui/StyleReport'
+import { StyledReferences } from '@/components/ui/StyledReferences'
+import { AuthorQueries } from '@/components/ui/AuthorQueries'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { Upload, CheckCircle, ArrowLeft, Download, RefreshCw } from 'lucide-react'
@@ -20,9 +22,10 @@ export default function CopyEditTaskPage() {
   const { user } = useAuth()
   const isEditor = !!user && isProductionManager(user.role as UserRole)
 
+  const [refRun, setRefRun] = React.useState<{ previous?: string } | null>(null)
   // While a style check runs, look for its report (give up after 3 minutes).
   const [styleRun, setStyleRun] = React.useState<{ previous?: string; until: number } | null>(null)
-  const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id }, { refetchInterval: styleRun ? 4000 : false })
+  const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id }, { refetchInterval: styleRun || refRun ? 4000 : false })
   // Through `any`: inferring the Json column here exceeds tsc's depth limit (TS2589).
   const styleReport: unknown = (ce as any)?.botReport
   const styleRanAt = (styleReport as { ranAt?: string } | null | undefined)?.ranAt
@@ -34,6 +37,15 @@ export default function CopyEditTaskPage() {
     const t = setTimeout(() => setStyleRun(null), Math.max(0, styleRun.until - Date.now()))
     return () => clearTimeout(t)
   }, [styleRun])
+
+  const referenceStyle: unknown = (ce as any)?.referenceStyle
+  const refRanAt = (referenceStyle as { ranAt?: string } | null | undefined)?.ranAt
+  React.useEffect(() => {
+    if (!refRun) return
+    if (refRanAt !== refRun.previous) { setRefRun(null); return }
+    const t = setTimeout(() => setRefRun(null), 180_000)
+    return () => clearTimeout(t)
+  }, [refRun, refRanAt])
 
   const [file, setFile]           = React.useState<File | null>(null)
   const [comments, setComments]   = React.useState('')
@@ -207,6 +219,16 @@ export default function CopyEditTaskPage() {
         waiting={!!styleRun}
         onQueued={() => setStyleRun({ previous: styleRanAt, until: Date.now() + 180_000 })}
       />
+
+      <StyledReferences
+        copyEditId={id}
+        report={referenceStyle}
+        canRun={ce.status !== 'APPROVED' && (isEditor || ce.editorId === user?.id)}
+        waiting={!!refRun}
+        onQueued={() => setRefRun({ previous: refRanAt })}
+      />
+
+      <AuthorQueries submissionId={ce.submissionId} copyEditId={ce.status !== 'APPROVED' ? id : undefined} />
 
       {/* The copy editor's own submitted file — previously only the editor's
           review panel listed it, so after submitting it vanished from here. */}

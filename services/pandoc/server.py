@@ -1,6 +1,8 @@
 import base64, io, json, os, re, subprocess, tempfile, zipfile
 from flask import Flask, request, jsonify
 
+from references import format_references
+
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB
 
@@ -142,6 +144,21 @@ def convert():
             return jsonify({'content': base64.b64encode(result).decode(), 'format': out_fmt,
                             'media': media, 'warnings': [w for w in r.stderr.splitlines() if w.strip()]})
 
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Timed out'}), 504
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/references', methods=['POST'])
+def references():
+    d = request.get_json(silent=True) or {}
+    items = d.get('items')
+    if not isinstance(items, list) or not items:
+        return jsonify({'error': 'items must be a non-empty list'}), 400
+    try:
+        return jsonify({'entries': format_references(str(d.get('style') or ''), items)})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     except subprocess.TimeoutExpired:
         return jsonify({'error': 'Timed out'}), 504
     except Exception as e:

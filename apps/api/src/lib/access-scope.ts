@@ -64,7 +64,7 @@ export async function accessScopeFor(prisma: PrismaClient, user: AuthUser): Prom
 // Models whose rows belong to one submission via a `submission` relation.
 const VIA_SUBMISSION = new Set([
   'Manuscript', 'Review', 'EditorialDecision', 'ProofReview', 'CopyEdit', 'Asset', 'Output',
-  'WorkflowLog', 'AuthorshipConfirmation', 'ArticleNotice',
+  'WorkflowLog', 'AuthorshipConfirmation', 'ArticleNotice', 'AuthorQuery',
 ])
 // Editorial-side records a vendor never gets, even for papers in production.
 const EDITORIAL_ONLY = new Set(['Review', 'EditorialDecision', 'AuthorshipConfirmation', 'ArticleNotice'])

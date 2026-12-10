@@ -22,6 +22,7 @@ import { vendorRouter } from './vendor.js'
 import { coauthorRouter } from './coauthor.js'
 import { integrityRouter } from './integrity.js'
 import { financeRouter } from './finance.js'
+import { authorQueryRouter } from './authorQuery.js'
 import { marketingRouter } from './marketing.js'
 
 export const appRouter = router({
@@ -49,6 +50,7 @@ export const appRouter = router({
   integrity: integrityRouter,
   finance: financeRouter,
   marketing: marketingRouter,
+  authorQuery: authorQueryRouter,
 })
 
 export type AppRouter = typeof appRouter

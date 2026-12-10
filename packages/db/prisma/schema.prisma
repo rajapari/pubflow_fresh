@@ -391,6 +391,7 @@ model User {
 
   proofReviews ProofReview[]
   copyEdits    CopyEdit[]    @relation("CopyEditorAssignment")
+  sentQueries  AuthorQuery[]
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -562,6 +563,7 @@ model Submission {
   reviews                 Review[]
   proofReviews            ProofReview[]
   copyEdits               CopyEdit[]
+  authorQueries           AuthorQuery[]
   assets                  Asset[]
   outputs                 Output[]
   decisions               EditorialDecision[]
@@ -920,6 +922,8 @@ model CopyEdit {
   styleManual    StyleManual?
   // Output of the automated style/language bot: counts + suggestions report.
   botReport      Json?
+  // Reference list set in the journal's style, for the copy editor to use.
+  referenceStyle Json?
   assignedAt     DateTime       @default(now())
   submittedAt    DateTime?
   approvedAt     DateTime?
@@ -932,6 +936,43 @@ model CopyEdit {
   @@index([submissionId])
   @@index([editorId])
   @@map("copy_edits")
+}
+
+// A question from the copy editor to the author. The bot suggests some
+// (askedById null); only OPEN and later are visible to the author.
+enum AuthorQueryStatus {
+  SUGGESTED
+  OPEN
+  ANSWERED
+  RESOLVED
+  DISMISSED
+}
+
+model AuthorQuery {
+  id                 String            @id @default(uuid())
+  submissionId       String
+  copyEditId         String?
+  // 1, 2, 3… given when sent.
+  number             Int?
+  question           String
+  context            String?
+  status             AuthorQueryStatus @default(SUGGESTED)
+  askedById          String?
+  sentById           String?
+  sentAt             DateTime?
+  lastReminderSentAt DateTime?
+  answer             String?
+  answeredById       String?
+  answeredAt         DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  sentBy     User?      @relation(fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@index([submissionId])
+  @@index([status, sentAt])
+  @@map("author_queries")
 }
 
 model Asset {

@@ -109,7 +109,7 @@ async function doiExists(doi: string): Promise<boolean> {
 export type ReferenceResult = 'ok' | 'retracted' | 'bad-doi' | 'mismatch' | 'doi-found' | 'not-found' | 'unchecked'
 export interface CheckedReference extends Reference { result: ReferenceResult; note?: string; suggestedDoi?: string }
 
-async function checkReference(ref: Reference): Promise<CheckedReference> {
+export async function checkReference(ref: Reference): Promise<CheckedReference> {
   try {
     if (ref.doi) {
       const work = await ask<Work>(`/works/${encodeURIComponent(ref.doi)}`)

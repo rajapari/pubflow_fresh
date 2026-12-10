@@ -91,3 +91,37 @@ def test_epub_cover_and_accessibility(client):
     assert 'schema:accessibilitySummary' in opf
     assert 'cover-image' in opf
     assert res.get_json()['media'] == {}  # the cover/metadata temp files aren't returned as media
+
+
+REF = {'id': 'r1', 'type': 'article-journal', 'title': 'Notes on <i>E. coli</i>',
+       'author': [{'family': 'Smith', 'given': 'Anna B.'}, {'family': 'Jones', 'given': 'C.'}],
+       'container-title': 'Journal of Tests', 'volume': '3', 'page': '1-9', 'issued': {'date-parts': [[2001]]}}
+
+
+def test_unknown_reference_style(client):
+    for style in ('nope', '../server', ''):
+        assert client.post('/references', json={'style': style, 'items': [REF]}).status_code == 400
+    assert client.post('/references', json={'style': 'apa', 'items': []}).status_code == 400
+
+
+@needs_pandoc
+@pytest.mark.parametrize('style,start,numbered', [
+    ('apa', 'Smith, A. B., & Jones, C. (2001).', False),
+    ('vancouver', 'Smith AB, Jones C.', True),
+    ('american-medical-association', 'Smith AB, Jones C.', True),
+    ('ieee', 'A. B. Smith and C. Jones,', True),
+    ('nature', 'Smith, A. B. & Jones, C.', True),
+    ('council-of-science-editors', 'Smith AB, Jones C. 2001.', False),
+    ('harvard-cite-them-right', 'Smith, A.B. and Jones, C. (2001)', False),
+    ('modern-language-association', 'Smith, Anna B., and C. Jones.', False),
+    ('chicago-author-date', 'Smith, Anna B., and C. Jones. 2001.', False),
+    ('chicago-note-bibliography', 'Smith, Anna B., and C. Jones.', False),
+])
+def test_reference_styles(client, style, start, numbered):
+    res = client.post('/references', json={'style': style, 'items': [REF]})
+    assert res.status_code == 200, res.get_json()
+    entry = res.get_json()['entries'][0]
+    text = ''.join(r['text'] for r in entry['runs'])
+    assert text.startswith(start), text
+    assert 'Journal of Tests' in text
+    assert entry['numbered'] is numbered and entry['id'] == 'r1'

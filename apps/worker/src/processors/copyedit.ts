@@ -9,10 +9,12 @@
 // The combined result is stored on CopyEdit.botReport for the UI.
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
-import { CopyEditJobSchema } from '@pubflow/types'
+import { AuthorQueriesJobSchema, CopyEditJobSchema, ReferenceStyleJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
+import { runReferenceStyle } from './reference-style.js'
+import { runAuthorQueries } from './author-queries.js'
 import { getStyleManual } from '../lib/style-manuals.js'
 
 const PANDOC_URL = process.env.PANDOC_SERVICE_URL ?? 'http://localhost:5005'
@@ -119,6 +121,11 @@ async function runAiCopyedit(
 }
 
 export async function copyeditProcessor(job: Job) {
+  if (job.data?.type === 'REFERENCE_STYLE') return runReferenceStyle(ReferenceStyleJobSchema.parse(job.data))
+  if (job.data?.type === 'AUTHOR_QUERIES') {
+    const q = AuthorQueriesJobSchema.parse(job.data)
+    return runAuthorQueries(q.submissionId, q.copyEditId)
+  }
   const d = CopyEditJobSchema.parse(job.data)
 
   // Resolve the effective profile: explicit StyleProfile row wins over the

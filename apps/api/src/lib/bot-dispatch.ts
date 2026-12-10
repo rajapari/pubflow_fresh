@@ -248,6 +248,7 @@ export async function dispatchCopyEditStyleBot(
     })
     if (!manuscript) return
 
+
     const FORMAT_MAP: Record<string, 'docx' | 'markdown' | 'latex' | 'odt'> = {
       DOCX: 'docx', LATEX: 'latex', MARKDOWN: 'markdown', ODT: 'odt',
     }
@@ -267,6 +268,17 @@ export async function dispatchCopyEditStyleBot(
       cslStyle: profile?.cslStyle ?? 'apa',
       houseRules: [],
       applyAi: true,
+    })
+    await queues[QUEUES.COPYEDIT].add('reference-style', {
+      type: 'REFERENCE_STYLE',
+      submissionId: params.submissionId,
+      copyEditId: params.copyEditId,
+      inputMinioKey: manuscript.minioKey,
+      inputFormat,
+      cslStyle: profile?.cslStyle ?? 'apa',
+    })
+    await queues[QUEUES.COPYEDIT].add('author-queries', {
+      type: 'AUTHOR_QUERIES', submissionId: params.submissionId, copyEditId: params.copyEditId,
     })
   } catch (err) {
     console.error(`[bot-dispatch] Copyedit style bot failed for ${params.copyEditId}:`, err)
