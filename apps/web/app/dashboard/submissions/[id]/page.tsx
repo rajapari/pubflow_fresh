@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { isEditorialStaff } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, type UserRole } from '@pubflow/types'
 
 function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: ReturnType<typeof useRouter> }) {
   const downloadQ = trpc.submission.getManuscriptDownloadUrl.useQuery(
@@ -241,9 +241,9 @@ export default function SubmissionDetailPage() {
   const sub = submissionQ.data
   const isAuthor = !!user && sub.authorId === user.id
   const isDraft = sub.status === 'DRAFT'
-  // Same rule as submission.withdraw: before acceptance, by the author or an editor.
+  // Same rule as submission.withdraw: before acceptance, by the author or the editor-in-chief.
   const canWithdraw = WITHDRAWABLE.includes(sub.status)
-    && (isAuthor || isEditorialStaff(user?.role))
+    && (isAuthor || (!!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')))
   const isEditorial = isEditorialStaff(user?.role)
   // Vendor staff work on production only: no reviews, decisions or reports.
   const isVendor = !!user?.vendorId

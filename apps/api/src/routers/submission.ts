@@ -7,7 +7,7 @@ import { CreateSubmissionSchema, EditorialDecisionSchema,
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
 import {
-  QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff,
+  QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff, hasMinRole,
   type LicenseTypeValue,
 } from '@pubflow/types'
 import { journalProductionSettings } from '../lib/production-scope.js'
@@ -385,8 +385,9 @@ export const submissionRouter = router({
       return updated
     }),
 
-  // Withdraw a submission before acceptance — by its author, or by an editor
-  // on the author's behalf. The status existed but nothing could set it.
+  // Withdraw a submission before acceptance — by its author, or by the
+  // editor-in-chief on their behalf (as final as a rejection, so not for
+  // editors who can't record decisions). The status existed but nothing could set it.
   // Open peer reviews are cancelled (so reviewers stop being reminded and
   // can't submit), and editors/reviewers are told.
   withdraw: protectedProcedure
@@ -399,8 +400,8 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       const byAuthor = sub.authorId === user.id
-      if (!byAuthor && !isEditorialStaff(user.role))
-        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the author or an editor can withdraw this submission' })
+      if (!byAuthor && !hasMinRole(user.role, 'EDITOR_IN_CHIEF'))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the author or the editor-in-chief can withdraw this submission' })
       if (!isValidTransition(sub.status, 'WITHDRAWN')) {
         throw new TRPCError({
           code: 'BAD_REQUEST',

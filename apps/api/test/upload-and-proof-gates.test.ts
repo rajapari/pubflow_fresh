@@ -310,9 +310,19 @@ describe('withdrawing a submission', () => {
 
   it('is refused once the paper is accepted, and for anyone but the author or an editor', async () => {
     const other = makeCaller({ id: fx.copyEditorId, tenantId: fx.tenantId, role: 'COPY_EDITOR' })
-    await expect(other.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/Only the author or an editor/)
+    await expect(other.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/Only the author or the editor-in-chief/)
     await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'ACCEPTED' } })
     await expect(author.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/in production/)
+  })
+
+  it('of the editors, only the editor-in-chief can withdraw a paper', async () => {
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'PEER_REVIEW' } })
+    for (const role of ['MANAGING_EDITOR', 'SECTION_EDITOR', 'PRODUCTION_EDITOR'] as const) {
+      const other = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role })
+      await expect(other.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/editor-in-chief/)
+    }
+    const chief = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'EDITOR_IN_CHIEF' })
+    expect((await chief.submission.withdraw({ id: fx.submissionId })).status).toBe('WITHDRAWN')
   })
 
   it('the generic status change can no longer withdraw or publish', async () => {
