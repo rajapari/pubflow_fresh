@@ -92,8 +92,8 @@ export default function UploadManuscriptPage() {
   }
 
   const handleAssetComplete = () => {
+    // AssetUpload already says what was uploaded.
     setAssetCount(c => c + 1)
-    toast.success(`Artwork uploaded (${assetCount + 1} file${assetCount + 1 > 1 ? 's' : ''} added)`)
   }
 
   const handleSubmit = async () => {
@@ -119,6 +119,7 @@ export default function UploadManuscriptPage() {
         dataAvailabilityStatement: compliance.dataAvailabilityStatement || undefined,
       })
       await submitM.mutateAsync({ id: submissionId })
+      await submissionQ.refetch()
       toast.success('Submission sent to editorial team!')
       router.push(`/dashboard/submissions/${submissionId}`)
     } catch (err) {

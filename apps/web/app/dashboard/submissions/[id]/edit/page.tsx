@@ -113,6 +113,7 @@ export default function EditSubmissionPage() {
   const onSubmit = async ({ coAuthors, ...data }: any) => {
     try {
       await updateMutation.mutateAsync({ id: submissionId, ...data, ...(isCoAuthor ? {} : { coAuthors }) })
+      await utils.submission.byId.invalidate({ id: submissionId })
       toast.success('Submission updated!')
       router.push(`/dashboard/submissions/${submissionId}`)
     } catch (err) {
@@ -171,6 +172,7 @@ export default function EditSubmissionPage() {
         dataAvailabilityStatement: compliance.dataAvailabilityStatement || undefined,
       })
       await submitM.mutateAsync({ id: submissionId })
+      await utils.submission.byId.invalidate({ id: submissionId })
       toast.success('Manuscript submitted for review!')
       router.push(`/dashboard/submissions/${submissionId}`)
     } catch (err) {

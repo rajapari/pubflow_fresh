@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { httpBatchLink, TRPCClientError } from '@trpc/client'
 import { createTRPCReact } from '@trpc/react-query'
 import type { AppRouter } from '../lib/trpc-types'
@@ -19,6 +19,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         if (error instanceof TRPCClientError && error.data?.httpStatus === 401)
           void qc.invalidateQueries({ queryKey: ['auth-session'] })
       },
+    }),
+    // Any saved change makes what's cached out of date, so the next page the
+    // user opens loads fresh data instead of what it showed up to a minute
+    // ago. Pages refetch what's on screen themselves ('none' = not now).
+    mutationCache: new MutationCache({
+      onSuccess: () => { void qc.invalidateQueries({ refetchType: 'none' }) },
     }),
     defaultOptions: {
       queries: {

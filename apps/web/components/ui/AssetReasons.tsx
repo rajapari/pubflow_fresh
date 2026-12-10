@@ -41,8 +41,8 @@ export function AltText({ asset }: { asset: { altText?: string | null; metadata?
   const draft = (asset.metadata as { altTextDraft?: { needsReview?: boolean } } | null)?.altTextDraft?.needsReview
   return (
     <p className="text-xs text-gray-600">
-      <strong>Alt text:</strong> {asset.altText}
-      {draft && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">AI draft, please check</span>}
+      <strong>Alt text:</strong> {asset.altText}{' '}
+      {draft && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">AI draft, please check</span>}
     </p>
   )
 }

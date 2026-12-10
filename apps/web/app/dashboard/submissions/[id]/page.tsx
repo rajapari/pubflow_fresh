@@ -230,8 +230,7 @@ export default function SubmissionDetailPage() {
     try {
       await submitMutation.mutateAsync({ id: submissionId })
       toast.success('Submission sent for editorial review')
-      await submissionQ.refetch()
-      await reviewsQ.refetch()
+      await Promise.all([submissionQ.refetch(), reviewsQ.refetch(), workflowQ.refetch()])
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to submit'
       toast.error(message)
