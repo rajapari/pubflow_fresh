@@ -277,7 +277,7 @@ Assign this reviewer anyway?`,
                         <Link href={`/dashboard/submissions/${sub.id}`} className="font-medium text-gray-900 hover:text-brand-600 truncate block">
                           {sub.title}
                         </Link>
-                        <p className="text-xs text-gray-400">{sub._count?.reviews ?? 0} review{(sub._count?.reviews ?? 0) === 1 ? '' : 's'}</p>
+                        {!user?.vendorId && <p className="text-xs text-gray-400">{sub._count?.reviews ?? 0} review{(sub._count?.reviews ?? 0) === 1 ? '' : 's'}</p>}
                       </td>
                       <td className="px-4 py-3 text-gray-600 text-xs">
                         {sub.author?.firstName} {sub.author?.lastName}
@@ -324,7 +324,7 @@ Assign this reviewer anyway?`,
                               publish flow lives on the journal's own page
                               (New Issue → Assign → Publish), which nothing
                               here used to point to at all. */}
-                          {sub.status === 'APPROVED' && sub.publication?.id && (
+                          {!user?.vendorId && sub.status === 'APPROVED' && sub.publication?.id && (
                             <Link href={`/dashboard/publications/${sub.publication.id}`}
                               className="flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 transition-colors">
                               <ArrowRight size={12} />

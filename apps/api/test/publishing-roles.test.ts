@@ -164,6 +164,88 @@ describe('vendor staff', () => {
     expect(ids(pubs as { id: string }[])).toEqual([pubA])
   })
 
+  it('see only papers in production', async () => {
+    for (const who of ['vendorPm', 'vendorCopy']) {
+      const { submissions, total } = await call(who).submission.list({ limit: 100 })
+      expect(ids(submissions)).toEqual([s['acceptedA']])
+      expect(total).toBe(1)
+      expect((await call(who).submission.stats()).total).toBe(1)
+      for (const label of ['special', 'regularA']) {
+        await expect(call(who).submission.byId({ id: s[label]! })).rejects.toThrow(/NOT_FOUND|not found/i)
+        await expect(call(who).submission.getManuscriptVersions({ submissionId: s[label]! })).rejects.toThrow(/NOT_FOUND|not found/i)
+        await expect(call(who).submission.getWorkflowHistory({ id: s[label]! })).rejects.toThrow(/NOT_FOUND|not found/i)
+      }
+    }
+    await prisma.submission.update({ where: { id: s['acceptedA']! }, data: { status: 'PUBLISHED' } })
+    await expect(call('vendorPm').submission.byId({ id: s['acceptedA']! })).rejects.toThrow(/NOT_FOUND|not found/i)
+    await prisma.submission.update({ where: { id: s['acceptedA']! }, data: { status: 'ACCEPTED' } })
+  })
+
+  it('never get reviews, decisions, reports or editorial history', async () => {
+    const id = s['acceptedA']!
+    const SECRET = `secret-${tag}`
+    const report = { status: 'done', reason: SECRET }
+    await prisma.submission.update({
+      where: { id },
+      data: {
+        screeningReport: report, similarityReport: report, rebuttalReport: report, complianceReport: report,
+        dataAvailabilityReport: report, licenseReport: report, apcReport: report, apcWaiverReason: SECRET,
+        promoKit: report, archivalReport: report,
+      },
+    })
+    const review = await prisma.review.create({
+      data: { submissionId: id, reviewerId: u['reviewer']!.id, status: 'SUBMITTED', comments: SECRET, confidentialNotes: SECRET },
+    })
+    await prisma.editorialDecision.create({ data: { submissionId: id, editorId: u['chief']!.id, decision: 'ACCEPT', notes: SECRET } })
+    const ms = await prisma.manuscript.create({
+      data: { submissionId: id, format: 'DOCX', minioPath: 'm', minioKey: 'k.docx', fileSizeBytes: 1, anonymizedKey: SECRET, anonymization: report },
+    })
+    const ce = await prisma.copyEdit.create({ data: { submissionId: id, editorId: u['vendorCopy']!.id } })
+    const proof = await prisma.proofReview.create({ data: { submissionId: id, reviewerId: u['section']!.id } })
+    const log = (fromStatus: string | null, toStatus: string, performedBy: string, note: string, metadata: object = {}) =>
+      prisma.workflowLog.create({ data: { submissionId: id, fromStatus: fromStatus as never, toStatus: toStatus as never, performedBy, note, metadata } })
+    await log('PEER_REVIEW', 'ACCEPTED', u['chief']!.id, SECRET)
+    await log(null, 'COPY_EDITING', 'SYSTEM', `Similarity ${SECRET}`, report)
+    await log(null, 'COPY_EDITING', 'SYSTEM', `APC invoice sent ${SECRET}`)
+    await log(null, 'TYPESETTING', 'SYSTEM', 'LaTeX xelatex compilation', report)
+
+    for (const who of ['vendorPm', 'vendorCopy']) {
+      const v = call(who)
+      const sub = await v.submission.byId({ id })
+      expect(sub.reviews).toEqual([])
+      expect(sub.decisions).toEqual([])
+      expect(sub.workflowLogs.map(l => l.note)).toEqual(['LaTeX xelatex compilation'])
+      expect(await v.review.listForSubmission({ submissionId: id })).toEqual([])
+      await expect(v.review.byId({ id: review.id })).rejects.toThrow(/NOT_FOUND|FORBIDDEN/i)
+      const history = await v.submission.getWorkflowHistory({ id })
+      expect(history.map(l => l.note)).toEqual(['LaTeX xelatex compilation'])
+      const everything = [
+        sub, history,
+        await v.submission.list({}),
+        await v.submission.getManuscriptVersions({ submissionId: id }),
+        await v.copyEdit.list({}), await v.copyEdit.listForSubmission({ submissionId: id }), await v.copyEdit.byId({ id: ce.id }),
+      ]
+      expect(JSON.stringify(everything)).not.toContain(SECRET)
+      await expect(v.issue.list({ publicationId: pubA })).rejects.toThrow(/FORBIDDEN/i)
+      await expect(v.issue.byId({ id: specialIssueId })).rejects.toThrow(/FORBIDDEN/i)
+    }
+    const pm = call('vendorPm')
+    expect(JSON.stringify([await pm.proofReview.byId({ id: proof.id }), await pm.typesetting.listSubmissions({})])).not.toContain(SECRET)
+
+    // The publisher still sees it all; the author and in-house production
+    // staff don't get the confidential notes (they used to, via byId).
+    const chief = await call('chief').submission.byId({ id })
+    expect(chief.reviews[0]?.confidentialNotes).toBe(SECRET)
+    expect(chief.decisions).toHaveLength(1)
+    const own = await call('author').submission.byId({ id })
+    expect(own.reviews[0]).toMatchObject({ reviewer: null, reviewerId: null, confidentialNotes: null, comments: SECRET })
+    expect((await call('production').submission.byId({ id })).reviews).toEqual([])
+
+    await prisma.review.delete({ where: { id: review.id } })
+    await prisma.copyEdit.delete({ where: { id: ce.id } })
+    await prisma.manuscript.delete({ where: { id: ms.id } })
+  })
+
   it('user.list shows a vendor only its own people', async () => {
     const people = await call('vendorPm').user.list({ role: 'COPY_EDITOR' })
     expect(ids(people)).toEqual([u['vendorCopy']!.id])

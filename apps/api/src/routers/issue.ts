@@ -8,13 +8,13 @@ import { submitToLulu } from '../lib/printod.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { publishValidationProblems } from '../lib/proof-gates.js'
 
-// Issue contents (titles, authors, manuscripts of every article) are for the
-// journal's in-house and vendor staff. Authors, reviewers and guest editors
+// Issue contents (titles, authors, manuscripts of every article, published
+// ones included) are for the publisher's own staff, not vendors. Authors, reviewers and guest editors
 // (whose access is limited to their own special issue) are kept out; guest
 // editors use myGuestIssues instead.
 const NO_ISSUE_CONTENTS = new Set<string>([...NO_SUBMISSION_LIST_ROLES, 'AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'GUEST_EDITOR'])
-function assertIssueReader(role: string) {
-  if (NO_ISSUE_CONTENTS.has(role)) throw new TRPCError({ code: 'FORBIDDEN' })
+function assertIssueReader(user: { role: string; vendorId?: string | null }) {
+  if (user.vendorId || NO_ISSUE_CONTENTS.has(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
 }
 
 const SpecialFields = {
@@ -83,6 +83,7 @@ export const issueRouter = router({
   getCompiledPdf: protectedProcedure
     .input(z.object({ issueId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
+      assertIssueReader(ctx.user)
       const issue = await ctx.prisma.issue.findFirst({
         where: { id: input.issueId, publication: { tenantId: ctx.user.tenantId } },
         select: { compiledPdfKey: true, compiledAt: true, compileError: true },
@@ -98,7 +99,7 @@ export const issueRouter = router({
   list: protectedProcedure
     .input(z.object({ publicationId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
-      assertIssueReader(ctx.user.role)
+      assertIssueReader(ctx.user)
       const pub = await ctx.prisma.publication.findFirst({
         where: { id: input.publicationId, tenantId: ctx.user.tenantId },
       })
@@ -121,7 +122,7 @@ export const issueRouter = router({
   byId: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
-      assertIssueReader(ctx.user.role)
+      assertIssueReader(ctx.user)
       const issue = await ctx.prisma.issue.findUnique({
         where: { id: input.id },
         include: {

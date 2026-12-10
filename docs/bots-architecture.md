@@ -436,7 +436,7 @@ lists the co-author.
 | Managing Editor | Everything in peer review: screen, move SUBMITTED → DESK_REVIEW → PEER_REVIEW, assign and remind reviewers, read reviews, journal statistics | Record decisions (EIC only), production moves |
 | Guest Editor | Same as a section editor, but only for manuscripts submitted to their special issue(s), and never their own or co-authored papers | Decisions, issue contents, other papers |
 | Production Editor | Production from acceptance to publication, publisher/journal setup | Peer review, decisions |
-| Vendor staff (PM, copy editor, typesetter, QC) | Production work on the journals assigned to their vendor; the PM assigns their own vendor's people | Other journals, issues and publishing, in-house staff |
+| Vendor staff (PM, copy editor, typesetter, QC) | Papers in production (Accepted to Approved) in the journals assigned to their vendor; the PM assigns their own vendor's people | Other journals, papers before acceptance or after publication, reviews, decisions, editorial and APC reports, issues and publishing, in-house staff |
 | Research Integrity Officer | Screening and similarity reports across all journals; correction, expression of concern and retraction notices on published articles (shown on the public page, never deleted) | Workflow moves |
 | Co-author | See papers listing their email, download the manuscript, confirm or decline authorship | Anything else |
 | Finance / APC Manager | Invoice state, waive APCs, institutional agreements (domain discount, applied at invoicing), journal APC prices | Submissions, manuscripts, reviews |

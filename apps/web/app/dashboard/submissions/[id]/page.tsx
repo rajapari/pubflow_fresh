@@ -178,7 +178,7 @@ export default function SubmissionDetailPage() {
 
   const submissionQ = trpc.submission.byId.useQuery({ id: submissionId }) as any
   const versionsQ = trpc.submission.getManuscriptVersions.useQuery({ submissionId }, { enabled: !!submissionId }) as any
-  const reviewsQ = trpc.review.listForSubmission.useQuery({ submissionId }, { enabled: !!submissionId }) as any
+  const reviewsQ = trpc.review.listForSubmission.useQuery({ submissionId }, { enabled: !!submissionId && !!user && !user.vendorId }) as any
   const workflowQ = trpc.submission.getWorkflowHistory.useQuery({ id: submissionId }, { enabled: !!submissionId }) as any
 
   const submitMutation = trpc.submission.submit.useMutation()
@@ -247,6 +247,8 @@ export default function SubmissionDetailPage() {
   const canWithdraw = WITHDRAWABLE.includes(sub.status)
     && (isAuthor || isEditorialStaff(user?.role))
   const isEditorial = isEditorialStaff(user?.role)
+  // Vendor staff work on production only: no reviews, decisions or reports.
+  const isVendor = !!user?.vendorId
 
   return (
     <div className="max-w-6xl mx-auto py-8 grid grid-cols-3 gap-6">
@@ -315,7 +317,7 @@ export default function SubmissionDetailPage() {
           <BlindCopyPanel manuscript={latestVersion} onChange={() => { void versionsQ.refetch() }} />
         )}
 
-        <div className="bg-white rounded-lg p-6 shadow">
+        {!isVendor && <div className="bg-white rounded-lg p-6 shadow">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Peer Reviews</h2>
 
           {reviewsQ.isLoading ? (
@@ -358,7 +360,7 @@ export default function SubmissionDetailPage() {
           ) : (
             <div className="p-4 text-sm text-gray-600">No reviews available.</div>
           )}
-        </div>
+        </div>}
 
         {sub.status === 'REVISION_REQUIRED' && isAuthor && (
           <div className="bg-white rounded-lg p-6 shadow">
@@ -377,7 +379,7 @@ export default function SubmissionDetailPage() {
           <h3 className="text-sm text-gray-600 mb-2">Status</h3>
           <div className="flex items-center justify-between">
             <StatusBadge status={sub.status} />
-            <div className="text-sm text-gray-500">{sub.reviews?.length ?? 0} review{(sub.reviews?.length ?? 0) === 1 ? '' : 's'}</div>
+            {!isVendor && <div className="text-sm text-gray-500">{sub.reviews?.length ?? 0} review{(sub.reviews?.length ?? 0) === 1 ? '' : 's'}</div>}
           </div>
         </div>
 
@@ -389,7 +391,7 @@ export default function SubmissionDetailPage() {
           ) : <div className="text-sm text-gray-500">No workflow history yet.</div>}
         </div>
 
-        <div className="bg-white rounded-lg p-6 shadow">
+        {!isVendor && <div className="bg-white rounded-lg p-6 shadow">
           <h3 className="text-sm text-gray-600 mb-3">Decisions</h3>
           {sub.decisions && sub.decisions.length > 0 ? (
             <div className="space-y-3 text-sm">
@@ -404,12 +406,12 @@ export default function SubmissionDetailPage() {
           ) : (
             <div className="text-sm text-gray-500">No decisions yet.</div>
           )}
-        </div>
+        </div>}
 
         {/* Advisory AI/bot output — editorial and production staff only.
             Not the author (pre-decision assessment) and not a reviewer
             (same blind-review confidentiality as the decisions card above). */}
-        {!isAuthor && user?.role !== 'PEER_REVIEWER' &&
+        {!isAuthor && !isVendor && user?.role !== 'PEER_REVIEWER' &&
           (sub.screeningReport || sub.similarityReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-sm text-gray-600 mb-3">Bot Checks</h3>
@@ -423,7 +425,7 @@ export default function SubmissionDetailPage() {
           </div>
         )}
 
-        {sub.apcReport && (sub.apcReport as { status?: string }).status !== 'skipped' && (
+        {!isVendor && sub.apcReport && (sub.apcReport as { status?: string }).status !== 'skipped' && (
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-sm text-gray-600 mb-3">Article Processing Charge</h3>
             {(() => {

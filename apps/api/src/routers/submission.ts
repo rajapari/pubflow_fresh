@@ -285,9 +285,18 @@ export const submissionRouter = router({
       if (user.role === 'PEER_REVIEWER') {
         return sub.publication.doubleBlindReview
           ? redactForBlindReviewer(sub, user.id)
-          : { ...sub, decisions: [] }
+          : { ...sub, decisions: [], reviews: sub.reviews.filter(r => r.reviewerId === user.id) }
       }
-      return sub
+      // Same rule as review.listForSubmission: full reviews (names and
+      // confidential notes) are for the editorial office and integrity
+      // officers. Authors get finished, anonymous ones after the decision;
+      // production staff get none.
+      if (isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER') return sub
+      const reviews = sub.authorId === user.id && sub.status !== 'PEER_REVIEW'
+        ? sub.reviews.filter(r => r.status === 'SUBMITTED')
+            .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null }))
+        : []
+      return { ...sub, reviews }
     }),
 
   create: protectedProcedure

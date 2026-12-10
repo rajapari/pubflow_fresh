@@ -3,6 +3,7 @@ import fp from 'fastify-plugin'
 import { createHmac, timingSafeEqual } from 'crypto'
 import type { AuthUser } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
+import { prismaFor } from '../lib/access-scope.js'
 import { requireEnv } from '../lib/env.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
 import { isBlindReviewer } from '../lib/blind-review.js'
@@ -50,6 +51,8 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
         return reply.code(401).send({ error: 'Unauthorized' })
       }
       const authUser = req.user as unknown as AuthUser
+      // Vendor staff and guest editors: same limits as the tRPC API.
+      const db = await prismaFor(prisma, authUser)
 
       const parts = (req.params as { key: string }).key.split('/')
       if (parts.length < 4) return reply.code(404).send({ error: 'Invalid key format' })
@@ -58,7 +61,7 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
       const filename = rest.join('/')
 
       try {
-        const manuscript = await prisma.manuscript.findUnique({
+        const manuscript = await db.manuscript.findUnique({
           where: { id: manuscriptId },
           include: { submission: true },
         })
@@ -107,12 +110,14 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
         return reply.code(401).send({ error: 'Unauthorized' })
       }
       const authUser = req.user as unknown as AuthUser
+      // Vendor staff and guest editors: same limits as the tRPC API.
+      const db = await prismaFor(prisma, authUser)
 
       const parts = (req.params as { key: string }).key.split('/')
       const manuscriptId = parts[2]
 
       try {
-        const manuscript = await prisma.manuscript.findUnique({
+        const manuscript = await db.manuscript.findUnique({
           where: { id: manuscriptId },
           include: { submission: true },
         })
@@ -150,6 +155,8 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
         return reply.code(401).send({ error: 'Unauthorized' })
       }
       const authUser = req.user as unknown as AuthUser
+      // Vendor staff and guest editors: same limits as the tRPC API.
+      const db = await prismaFor(prisma, authUser)
 
       const parts = (req.params as { key: string }).key.split('/')
       // The path's submissionId is caller-supplied and untrusted — writes
@@ -158,7 +165,7 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
       const manuscriptId = parts[2]
 
       try {
-        const manuscript = await prisma.manuscript.findUnique({
+        const manuscript = await db.manuscript.findUnique({
           where: { id: manuscriptId },
           include: { submission: true },
         })
@@ -271,10 +278,17 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
 
           const fileBuffer = Buffer.from(await res.arrayBuffer())
 
-          const manuscript = await prisma.manuscript.findFirst({
-            where: { submissionId, isLatest: true },
-            orderBy: { uploadedAt: 'desc' },
+          // Save into the version that was actually open (the document key is
+          // its id without dashes). Saving into the latest version let a tab
+          // left open from before a copy edit was approved overwrite the
+          // copyedited manuscript with the old text.
+          const versions = await prisma.manuscript.findMany({
+            where: { submissionId },
+            orderBy: [{ isLatest: 'desc' }, { uploadedAt: 'desc' }],
           })
+          const manuscript = body.key
+            ? versions.find(m => m.id.replace(/-/g, '') === body.key)
+            : versions[0]
 
           if (!manuscript) {
             app.log.warn({ submissionId }, 'Callback: no manuscript found, skipping save')

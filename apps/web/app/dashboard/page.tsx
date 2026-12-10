@@ -19,7 +19,17 @@ export default function DashboardPage() {
   const accepted = (sc['ACCEPTED'] ?? 0) + (sc['COPY_EDITING'] ?? 0) + (sc['ARTWORK_PROCESSING'] ?? 0) + (sc['TYPESETTING'] ?? 0) + (sc['PROOF_REVIEW'] ?? 0) + (sc['APPROVED'] ?? 0)
   const published = sc['PUBLISHED'] ?? 0
 
-  const stats = [
+  const count = (...statuses: string[]) =>
+    statsQuery.isLoading ? '—' : statuses.reduce((n, st) => n + (sc[st] ?? 0), 0)
+
+  // A vendor only has papers in production, so "In Review" and "Published"
+  // would always be empty: show where the production work stands instead.
+  const stats = user?.vendorId ? [
+    { label: 'In Production',         value: statsQuery.isLoading ? '—' : accepted,      icon: FileText, color: 'text-blue-600   bg-blue-50'   },
+    { label: 'Copy Editing',          value: count('ACCEPTED', 'COPY_EDITING'),          icon: BookOpen, color: 'text-yellow-600 bg-yellow-50' },
+    { label: 'Artwork & Typesetting', value: count('ARTWORK_PROCESSING', 'TYPESETTING'), icon: Type,     color: 'text-green-600  bg-green-50'  },
+    { label: 'Proofing',              value: count('PROOF_REVIEW', 'APPROVED'),          icon: Eye,      color: 'text-purple-600 bg-purple-50' },
+  ] : [
     { label: 'Total Submissions', value: statsQuery.data?.total ?? '—',  icon: FileText,    color: 'text-blue-600   bg-blue-50'   },
     { label: 'In Review',         value: statsQuery.isLoading ? '—' : inReview, icon: Clock,       color: 'text-yellow-600 bg-yellow-50' },
     { label: 'In Production',     value: statsQuery.isLoading ? '—' : accepted, icon: CheckCircle, color: 'text-green-600  bg-green-50'  },
@@ -29,7 +39,7 @@ export default function DashboardPage() {
   // Mirrors Sidebar.tsx's per-item role lists — an author has no business in
   // any of these editorial-production areas and would only find 403s there.
   const quickLinksAll = [
-    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER'] },
+    { label: 'Editorial',   href: '/dashboard/editorial',   icon: BookOpen, desc: user?.vendorId ? 'Assign copy editors and move papers along' : 'Manage incoming submissions and reviews',  roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER'] },
     { label: 'Co-authored papers', href: '/dashboard/coauthor', icon: UserCheck, desc: 'Confirm or decline your authorship', roles: ['AUTHOR','CO_AUTHOR'] },
     { label: 'Artwork',     href: '/dashboard/artwork',     icon: Image,    desc: 'Review and approve figures & assets',      roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER','ARTWORK_EDITOR'] },
     { label: 'Typesetting', href: '/dashboard/typesetting', icon: Type,     desc: 'Trigger PDF generation and monitor outputs', roles: ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER','TYPESETTER'] },
@@ -129,7 +139,7 @@ export default function DashboardPage() {
           ) : !recentQuery.data?.submissions.length ? (
             <div className="flex flex-col items-center py-10">
               <p className="text-sm text-gray-500">No submissions yet</p>
-              <Link href="/dashboard/submissions/new" className="mt-2 text-sm text-brand-600 hover:underline">Create your first submission →</Link>
+              {!user?.vendorId && <Link href="/dashboard/submissions/new" className="mt-2 text-sm text-brand-600 hover:underline">Create your first submission →</Link>}
             </div>
           ) : (
             <ul className="divide-y divide-gray-100">

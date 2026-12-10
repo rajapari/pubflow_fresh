@@ -1,6 +1,8 @@
 // Row-level scoping for users whose access is limited to part of a tenant:
 //
-//   * vendor staff (User.vendorId)  → only journals assigned to their vendor
+//   * vendor staff (User.vendorId)  → only papers in production, in journals
+//                                     assigned to their vendor; no reviews,
+//                                     decisions or editorial/APC reports
 //   * GUEST_EDITOR                  → only papers submitted to the special
 //                                     issues they guest-edit, never ones they
 //                                     wrote or are listed on as co-author
@@ -12,7 +14,7 @@
 // so lookups come back NOT_FOUND. Everyone else gets the plain client.
 import { TRPCError } from '@trpc/server'
 import type { PrismaClient, Prisma } from '@pubflow/db'
-import type { AuthUser } from '@pubflow/types'
+import { PRODUCTION_STATUSES, type AuthUser } from '@pubflow/types'
 
 /** Submissions (in a tenant) that list this email as a co-author. */
 export async function coAuthoredSubmissionIds(prisma: PrismaClient, tenantId: string, email: string): Promise<string[]> {
@@ -30,13 +32,19 @@ export async function coAuthoredSubmissionIds(prisma: PrismaClient, tenantId: st
 export type AccessScope = {
   submission: Prisma.SubmissionWhereInput
   publication: Prisma.PublicationWhereInput | null
+  /** Vendor staff: hide everything from the editorial side of a paper. */
+  productionOnly?: boolean
 }
 
 export async function accessScopeFor(prisma: PrismaClient, user: AuthUser): Promise<AccessScope | null> {
   if (user.vendorId) {
     return {
-      submission: { publication: { vendorId: user.vendorId } },
+      submission: {
+        publication: { vendorId: user.vendorId },
+        status: { in: [...PRODUCTION_STATUSES] },
+      },
       publication: { vendorId: user.vendorId },
+      productionOnly: true,
     }
   }
   if (user.role === 'GUEST_EDITOR') {
@@ -58,6 +66,8 @@ const VIA_SUBMISSION = new Set([
   'Manuscript', 'Review', 'EditorialDecision', 'ProofReview', 'CopyEdit', 'Asset', 'Output',
   'WorkflowLog', 'AuthorshipConfirmation', 'ArticleNotice',
 ])
+// Editorial-side records a vendor never gets, even for papers in production.
+const EDITORIAL_ONLY = new Set(['Review', 'EditorialDecision', 'AuthorshipConfirmation', 'ArticleNotice'])
 const VIA_PROOF_REVIEW = new Set(['ProofQuery', 'ProofCorrection'])
 const FILTERED_OPS = new Set([
   'findUnique', 'findUniqueOrThrow', 'findFirst', 'findFirstOrThrow', 'findMany', 'count',
@@ -65,6 +75,7 @@ const FILTERED_OPS = new Set([
 ])
 
 function extraWhere(model: string, scope: AccessScope): object | null {
+  if (scope.productionOnly && EDITORIAL_ONLY.has(model)) return { id: { in: [] } }
   if (model === 'Submission') return scope.submission
   if (VIA_SUBMISSION.has(model)) return { submission: scope.submission }
   if (VIA_PROOF_REVIEW.has(model)) return { proofReview: { submission: scope.submission } }
@@ -73,19 +84,66 @@ function extraWhere(model: string, scope: AccessScope): object | null {
   return null
 }
 
+// ── Vendor redaction ─────────────────────────────────────
+// The filters above only reach the model a query starts from, not relations
+// it includes or the columns of a row. So for vendors every result is also
+// stripped of editorial data, whichever query produced it.
+const HIDDEN_LISTS = new Set(['reviews', 'assignedReviews', 'decisions', 'authorshipConfirmations', 'notices'])
+const HIDDEN_FIELDS = new Set([
+  'screeningReport', 'similarityReport', 'rebuttalReport', 'complianceReport', 'dataAvailabilityReport',
+  'licenseReport', 'apcReport', 'apcWaivedAt', 'apcWaiverReason', 'apcWaivedById', 'apcWaivedBy',
+  'promoKit', 'archivalReport', 'anonymizedKey', 'anonymization',
+])
+// Bots also log editorial reports against whatever status the paper is in.
+const PRODUCTION_BOT_NOTE = /^(Style bot|Correction bot|LaTeX|Pandoc|Scribus|Preflight|JATS|EPUB|XML)/i
+
+type LogRow = { fromStatus?: string | null; toStatus?: string; performedBy?: string | null; note?: string | null }
+/** A history entry about production work (not screening, decisions, APC…). */
+function isProductionLog(l: LogRow): boolean {
+  const production = (st: string) => (PRODUCTION_STATUSES as readonly string[]).includes(st)
+  if (!l.toStatus || !production(l.toStatus) || l.toStatus === 'ACCEPTED') return false
+  if (l.fromStatus && !production(l.fromStatus)) return false
+  if (l.performedBy === 'SYSTEM') return PRODUCTION_BOT_NOTE.test(l.note ?? '')
+  // Same-status entries are side notes (co-author replies, integrity notices).
+  return l.fromStatus !== l.toStatus && !/^Blind-review/i.test(l.note ?? '')
+}
+const productionLogs = (rows: LogRow[]) => rows.filter(isProductionLog).map(l => ({ ...l, metadata: null }))
+
+function redactForVendor(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactForVendor)
+  if (!value || typeof value !== 'object' || value instanceof Date || Buffer.isBuffer(value)) return value
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value)) {
+    if (HIDDEN_FIELDS.has(k)) out[k] = null
+    else if (HIDDEN_LISTS.has(k)) out[k] = Array.isArray(v) ? [] : typeof v === 'number' ? 0 : null
+    else if (k === 'workflowLogs' && Array.isArray(v)) out[k] = productionLogs(v as LogRow[])
+    else out[k] = redactForVendor(v)
+  }
+  return out
+}
+
+function redactResult(model: string, operation: string, result: unknown): unknown {
+  if (model === 'WorkflowLog' && operation === 'findMany') return productionLogs(result as LogRow[])
+  return redactForVendor(result)
+}
+
 export function scopedPrisma(prisma: PrismaClient, scope: AccessScope): PrismaClient {
   return prisma.$extends({
     query: {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {
+          const run = async (a: typeof args) => {
+            const result = await query(a)
+            return (scope.productionOnly ? redactResult(model, operation, result) : result) as typeof result
+          }
           const extra = FILTERED_OPS.has(operation) ? extraWhere(model, scope) : null
-          if (!extra) return query(args)
+          if (!extra) return run(args)
           const a = args as { where?: Record<string, unknown> }
           const where = a.where ?? {}
           const and = where.AND === undefined ? [] : Array.isArray(where.AND) ? where.AND : [where.AND]
           // Unique fields stay at the top level (extended whereUnique), so
           // findUnique/update/delete keep working.
-          return query({ ...a, where: { ...where, AND: [...and, extra] } } as typeof args)
+          return run({ ...a, where: { ...where, AND: [...and, extra] } } as typeof args)
         },
       },
     },
