@@ -33,7 +33,14 @@ function escapeHtml(v: unknown): string {
     .replace(/'/g, '&#39;')
 }
 
-const TEMPLATES: Record<string, (d: Record<string,unknown>) => { subject: string; html: string }> = {
+const alertLink = (token: unknown, action: 'confirm' | 'unsubscribe') =>
+  `${APP}/alerts?action=${action}&token=${encodeURIComponent(String(token))}`
+
+const NOTICE_NAME: Record<string, string> = {
+  CORRECTION: 'Correction', EXPRESSION_OF_CONCERN: 'Expression of concern', RETRACTION: 'Retraction',
+}
+
+const TEMPLATES: Record<string, (d: Record<string,unknown>) => { subject: string; html: string; headers?: Record<string, string> }> = {
   SUBMISSION_RECEIVED: (d) => ({
     subject: `New Submission: ${d['title']}`,
     html: `<h2>New Submission Received</h2><p><strong>${escapeHtml(d['title'])}</strong></p><p><a href="${APP}/dashboard/submissions/${escapeHtml(d['submissionId'])}">View →</a></p>`,
@@ -141,6 +148,38 @@ ${warnings.length ? `<p><strong>Warnings</strong>${d['warningsBlock'] ? ' (this 
     subject: `Author has answered: ${d['title']}`,
     html: `<h2>All your questions have been answered</h2><p><strong>${escapeHtml(d['title'])}</strong></p><p><a href="${APP}/dashboard/copyediting">Open copyediting →</a></p>`,
   }),
+  NOTICE_PUBLISHED: (d) => {
+    const kind = NOTICE_NAME[String(d['noticeType'])] ?? 'Notice'
+    return {
+      subject: `${kind}: ${d['articleTitle']}`,
+      html: `<h2>${escapeHtml(kind)} published</h2>
+<p>${escapeHtml(d['journal'])} has published this notice about <strong>${escapeHtml(d['articleTitle'])}</strong>:</p>
+<blockquote><strong>${escapeHtml(d['title'])}</strong><br>${escapeHtml(d['body']).replace(/\r?\n/g, '<br>')}</blockquote>
+${d['url'] ? `<p><a href="${escapeHtml(d['url'])}">View the article →</a></p>` : ''}`,
+    }
+  },
+  ALERT_CONFIRM: (d) => ({
+    subject: `Confirm: new articles from ${d['journal']}`,
+    html: `<h2>Confirm your article alerts</h2>
+<p>Someone asked for new articles from <strong>${escapeHtml(d['journal'])}</strong> to be sent to this address.</p>
+<p><a href="${escapeHtml(alertLink(d['token'], 'confirm'))}">Yes, send them →</a></p>
+<p>If it wasn't you, ignore this email and you won't hear from us again.</p>`,
+  }),
+  ARTICLE_ALERT: (d) => {
+    const articles = (Array.isArray(d['articles']) ? d['articles'] : []) as { title: string; authors: string; url: string }[]
+    const notices = (Array.isArray(d['notices']) ? d['notices'] : []) as { type: string; title: string; article: string; url: string }[]
+    const more = Number(d['more']) || 0
+    const leave = alertLink(d['token'], 'unsubscribe')
+    return {
+      subject: articles.length ? `New in ${d['journal']}: ${articles[0]!.title}` : `Updates from ${d['journal']}`,
+      headers: { 'List-Unsubscribe': `<${leave}>` },
+      html: `<h2>${escapeHtml(d['journal'])}</h2>
+${articles.length ? `<h3>New articles</h3><ul>${articles.map(a => `<li><a href="${escapeHtml(a.url)}">${escapeHtml(a.title)}</a><br>${escapeHtml(a.authors)}</li>`).join('')}</ul>` : ''}
+${more ? `<p>and ${more} more.</p>` : ''}
+${notices.length ? `<h3>Corrections and retractions</h3><ul>${notices.map(n => `<li>${escapeHtml(NOTICE_NAME[n.type] ?? 'Notice')}: <a href="${escapeHtml(n.url)}">${escapeHtml(n.article)}</a></li>`).join('')}</ul>` : ''}
+<p style="font-size:12px">You asked for these emails. <a href="${escapeHtml(leave)}">Stop them</a>.</p>`,
+    }
+  },
   USER_INVITED: (d) => ({
     subject: 'You have been invited to PubFlow',
     html: `<h2>Welcome to PubFlow${d['firstName'] ? `, ${escapeHtml(d['firstName'])}` : ''}!</h2>
@@ -250,14 +289,14 @@ export async function notificationProcessor(job: Job) {
   const tpl = TEMPLATES[d.template]
   if (!tpl) { console.warn(`Unknown template: ${d.template}`); return }
 
-  const { subject, html } = tpl(d.data as Record<string,unknown>)
+  const { subject, html, headers } = tpl(d.data as Record<string,unknown>)
 
   // allSettled, not all: one bad recipient must not blow up the whole batch.
   // On partial failure we narrow the job's own `to` list to just the
   // failures before throwing, so BullMQ's retry re-sends only to those
   // recipients instead of duplicating mail to everyone who already got it.
   const results = await Promise.allSettled(recipients.map((to) =>
-    transport.sendMail({ from: process.env.SMTP_FROM ?? 'noreply@pubflow.local', to, subject, html })
+    transport.sendMail({ from: process.env.SMTP_FROM ?? 'noreply@pubflow.local', to, subject, html, ...(headers ? { headers } : {}) })
   ))
   const failed = recipients.filter((_, i) => results[i]?.status === 'rejected')
 

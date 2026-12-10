@@ -5,6 +5,8 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { Prisma } from '@pubflow/db'
+import { QUEUES } from '@pubflow/types'
+import { announceNotice, depositNotice } from '../lib/notices.js'
 import { router, integrityProcedure } from '../trpc/procedures.js'
 
 const FLAG_STATUSES = new Set(['flagged', 'warning', 'warn', 'fail', 'failed', 'concern', 'high'])
@@ -36,7 +38,7 @@ export const integrityRouter = router({
           screeningReport: true, similarityReport: true, referenceReport: true, integrityReport: true,
           publication: { select: { id: true, title: true } },
           author:      { select: { firstName: true, lastName: true, affiliation: true } },
-          notices:     { select: { id: true, type: true, title: true, publishedAt: true }, orderBy: { publishedAt: 'desc' } },
+          notices:     { select: { id: true, type: true, title: true, publishedAt: true, crossref: true }, orderBy: { publishedAt: 'desc' } },
         },
         orderBy: { submittedAt: 'desc' },
         take: 300,
@@ -100,6 +102,10 @@ export const integrityRouter = router({
           metadata: { noticeId: notice.id, noticeType: input.type },
         },
       })
+      // The notice is out; neither of these failing may undo that.
+      await announceNotice(ctx.prisma, ctx.queues[QUEUES.NOTIFICATION], notice.id)
+        .catch(err => console.error('[notice] Could not email about it:', err))
+      depositNotice(ctx.prisma, notice.id).catch(err => console.error('[notice] Crossref:', err))
       return notice
     }),
 })

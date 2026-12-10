@@ -1,6 +1,6 @@
 # PubFlow — Action Items
 
-**As of 2026-12-10.** Replaces the 2026-07-19 list. Since then, the workflow has been through several rounds of browser testing and fixes: login/SSO, uploads, versioning, artwork QA, proof review, labels, and citation tags. The fixes are pushed to master and CI is green.
+**As of 2026-12-11.** Replaces the 2026-07-19 list. Since then, the workflow has been through several rounds of browser testing and fixes: login/SSO, uploads, versioning, artwork QA, proof review, labels, and citation tags. The fixes are pushed to master and CI is green.
 
 Status key: ✅ done · 🟡 partly done · ⏳ open · ⏸ on hold by decision · ❓ needs your confirmation
 
@@ -48,7 +48,7 @@ Found by reading the code against the workflow; none of these is fixed yet.
 | ✅ Fixed 2026-12-09 | ~~**The public journal pages leaked private data.**~~ The unauthenticated portal returned the whole tenant settings row (Crossref, PMC and Lulu credentials) and the Stripe customer id. Article pages returned whole submission rows, including screening, similarity, rebuttal and APC reports and co-authors' email addresses. Every portal query now selects only public fields. | | |
 | ✅ Fixed 2026-12-09 | ~~PDF preflight never recognised RGB images whose colour space is an indirect reference (how PyMuPDF and many tools write them).~~ | | |
 | ✅ Fixed 2026-12-08 | ~~Artwork editors are emailed using the **copy-edit assignment** template.~~ They now get their own "Artwork ready for review" email. | | |
-| Medium | SVG and EPS figures get **no quality check at all**, because the image service (Pillow) can't read them. They wait for manual approval, but nothing checks size, fonts or conversion. | Vector figures reach typesetting unchecked. | Vector Converter in §4 |
+| ✅ Fixed 2026-12-11 | ~~SVG and EPS figures got no quality check.~~ They are now checked and converted to PDF. | | |
 | ✅ Fixed 2026-12-10 | ~~**Login tokens kept in `localStorage`.**~~ Tokens are now in cookies that page scripts can't read. Sign-in, renewal and sign-out run on the web server, and the browser reaches the API through `/api/trpc`. Everyone has to sign in once more after the update. | | |
 | ✅ Fixed 2026-12-10 | ~~**API errors returned stack traces.**~~ Never sent now, in any environment, and unexpected failures show a plain message. The full error goes to the server log. All three Docker images set `NODE_ENV=production`. | | |
 | ✅ Fixed 2026-12-10 | ~~**Authors could get the bot reports.**~~ Screening, similarity, rebuttal and compliance reports, and bot entries in the paper's history, no longer reach authors or reviewers, or an editor on their own paper. Authors still see their APC invoice. | | |
@@ -90,7 +90,7 @@ Found by reading the code against the workflow; none of these is fixed yet.
 
 ## 4. Scope items not yet built
 
-Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `docs/bots-architecture.md`. Items marked 🔜 there and confirmed absent in the code:
+Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `docs/bots-architecture.md`. The bots are all built; the product-spec items are still open.
 
 ### From the product spec
 | Item | Spec section | Status |
@@ -104,22 +104,22 @@ Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `
 ### From the bot catalog
 | Stage | Bot | Value | Status |
 |---|---|---|---|
-| Intake | Metadata Extraction (GROBID) | Auto-fill title/authors/refs | ⏳ |
-| Intake | Reference Validator (Crossref lookups) | Catch broken/fake references | ⏳ |
+| Intake | Metadata Extraction (GROBID) | Auto-fill title/authors/refs | ✅ Built 2026-12-11. Reads the manuscript directly and offers the result to the author; no GROBID server needed. |
+| Intake | Reference Validator (Crossref lookups) | Catch broken/fake references | ✅ Built 2026-12-11. On the submission page. Also finds retracted references. |
 | Peer review | Anonymizer | Real double-blind review | ✅ Built 2026-12-09 |
-| Peer review | Review Quality | Flag thin reviews | ⏳ |
-| Copyedit | Reference Styler (CSL) | Re-format references to journal style | ⏳ |
-| Copyedit | Author Query bot | Structured queries at copyedit (proof stage already has them) | ⏳ |
-| Artwork | **Vector Converter** (EPS/SVG) | Closes the unchecked-vector gap in §2 | ⏳ |
-| Artwork | Figure Permissions Checker | Third-party figure rights | ⏳ |
-| Typesetting | Pagination QA (overfull boxes, widows) | Catch layout faults before proof | ⏳ |
-| POD | Cover/Spine bot | Spine width from page count | ⏳ |
-| Marketing | Newsletter/alerts | Email new articles to subscribers | ⏳ |
-| Marketing | Lay summary + social drafts | — | 🟡 Built inside the promo kit; the doc still says 🔜 |
+| Peer review | Review Quality | Flag thin reviews | ✅ Built 2026-12-11. Editors only. |
+| Copyedit | Reference Styler (CSL) | Re-format references to journal style | ✅ Built 2026-12-11. On the copyediting page. |
+| Copyedit | Author Query bot | Structured queries at copyedit (proof stage already has them) | ✅ Built 2026-12-11. Author answers in the app, with reminders. |
+| Artwork | **Vector Converter** (EPS/SVG) | Closes the unchecked-vector gap in §2 | ✅ Built 2026-12-11. |
+| Artwork | Figure Permissions Checker | Third-party figure rights | ✅ Built 2026-12-11. |
+| Typesetting | Pagination QA (overfull boxes, widows) | Catch layout faults before proof | ✅ Built 2026-12-11. On Typesetting. Advice only. |
+| POD | Cover/Spine bot | Spine width from page count | ✅ Built 2026-12-11. Open an issue on the journal page. The cover is not sent to Lulu automatically. |
+| Marketing | Newsletter/alerts | Email new articles to subscribers | ✅ Built 2026-12-11. Sign-up on the public journal and article pages. Needs real SMTP (4.5). |
+| Marketing | Lay summary + social drafts | — | ✅ Inside the promo kit. |
 | Marketing | SEO/Scholar meta | — | ✅ Portal citation tags complete (2026-12-08) |
-| Integrity | AI-content & image-manipulation checks | Research-integrity screening | ⏳ |
-| Post-publication | Errata, retractions, Crossmark | Needed once articles are live | ⏳ |
-| Accessibility | WCAG / PDF-UA checks | Accessibility compliance of outputs | ⏳ |
+| Integrity | AI-content & image-manipulation checks | Research-integrity screening | ✅ Built 2026-12-11. Image and text checks. Nothing guesses whether AI wrote a paper: such detectors are unreliable. |
+| Post-publication | Errata, retractions, Crossmark | Needed once articles are live | ✅ Built 2026-12-11. Notices email the authors and chief editors. Sending them to Crossref needs its login (4.1) and `CROSSMARK_POLICY_DOI`. |
+| Accessibility | WCAG / PDF-UA checks | Accessibility compliance of outputs | ✅ Built 2026-12-11. On Typesetting: the machine-checkable part, advice only. |
 
 ---
 
@@ -131,4 +131,4 @@ Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `
 3a. ~~**Publisher production setup** (item 6.5)~~ — built 2026-12-09; creating publishers and entering their specs is yours.
 4. **Staging environment** (item 8): running locally since 2026-12-10. Putting it on a server also lets you verify Copyleaks (item 2) and Stripe test mode (4.4).
 5. **Go-live credentials and deployment** (items 4 and 5).
-6. Remaining scope bots, in the order your first journals need them. Post-publication (errata/retractions) and accessibility are usually needed soonest after launch.
+6. ~~Remaining scope bots~~ — all built 2026-12-11.

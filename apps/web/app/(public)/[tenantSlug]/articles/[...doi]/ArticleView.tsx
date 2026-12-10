@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { AlertSignup } from '@/components/ui/AlertSignup'
 import { Download, ExternalLink, FileText, RefreshCw } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { isValidOrcid } from '@pubflow/types'
@@ -141,7 +142,7 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
         {art.notices.length > 0 && (
           <div className="mb-5 space-y-3">
             {art.notices.map((n: { id: string; type: string; title: string; body: string; publishedAt: string }) => (
-              <div key={n.id} role="note" className={`rounded-lg border px-4 py-3 ${
+              <div key={n.id} id={`notice-${n.id}`} role="note" className={`rounded-lg border px-4 py-3 ${
                 n.type === 'RETRACTION' ? 'border-red-300 bg-red-50 text-red-900'
                   : n.type === 'EXPRESSION_OF_CONCERN' ? 'border-amber-300 bg-amber-50 text-amber-900'
                   : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
@@ -265,6 +266,10 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
           </section>
         )}
       </article>
+
+      <div className="mt-12">
+        <AlertSignup tenantSlug={tenantSlug} journals={[art.publication]} />
+      </div>
 
       <div className="mt-12 pt-6 border-t border-gray-100">
         <Link href={`/${tenantSlug}/articles`} className="text-sm text-brand-600 hover:underline">

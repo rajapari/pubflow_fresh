@@ -60,7 +60,7 @@ describe('dispatchStageBots', () => {
     expect(data.files.every((f) => Boolean(f.assetId))).toBe(true)
   })
 
-  it('SUBMITTED enqueues all three compliance jobs (ethics, data availability, license)', async () => {
+  it('SUBMITTED enqueues every compliance job', async () => {
     const complianceQueue = queues[QUEUES.COMPLIANCE]
     const forThisSubmission = async () => {
       const jobs = await complianceQueue.getJobs(['waiting', 'delayed', 'prioritized'], 0, 100)
@@ -74,7 +74,7 @@ describe('dispatchStageBots', () => {
 
     const mine = await forThisSubmission()
     expect(mine.map((j) => (j.data as { type: string }).type).sort()).toEqual(
-      ['DATA_AVAILABILITY', 'ETHICS', 'LICENSE'],
+      ['DATA_AVAILABILITY', 'ETHICS', 'LICENSE', 'PERMISSIONS'],
     )
     for (const j of mine) await j.remove()
     await drainLatestJob(QUEUES.INTAKE) // drain the completeness-check job too

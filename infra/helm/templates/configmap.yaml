@@ -44,6 +44,7 @@ data:
   SMTP_SECURE: {{ .Values.config.smtpSecure | quote }}
 
   CROSSREF_TEST_MODE: {{ .Values.config.crossrefTestMode | quote }}
+  CROSSMARK_POLICY_DOI: {{ .Values.config.crossmarkPolicyDoi | default "" | quote }}
   CROSSREF_DEPOSITOR_EMAIL: {{ .Values.config.crossrefDepositorEmail | quote }}
 
   LULU_POD_PACKAGE_ID: {{ .Values.config.luluPodPackageId | quote }}

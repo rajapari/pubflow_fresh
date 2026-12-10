@@ -2,6 +2,7 @@ import type { Job } from 'bullmq'
 import { Queue } from 'bullmq'
 import { QUEUES } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
+import { sendArticleAlerts } from './article-alerts.js'
 
 // Send a reminder if due within this many days
 const REMIND_BEFORE_DAYS = 3
@@ -62,6 +63,7 @@ export async function remindAuthors(now = new Date()) {
 export async function schedulerProcessor(_job: Job) {
   // One kind of reminder failing must not stop the other.
   try { await remindAuthors() } catch (err) { console.error('[scheduler] author reminders failed:', err) }
+  try { await sendArticleAlerts(notifQueue) } catch (err) { console.error('[scheduler] article alerts failed:', err) }
   return remindReviewers()
 }
 

@@ -38,7 +38,7 @@ function NoticeForm({ onDone }: { onDone: () => void }) {
     const article = publishedQ.data?.find(a => a.id === submissionId)
     if (!(await confirm({
       title: `Publish this ${labelFor(type).toLowerCase()}?`,
-      message: `"${title.trim()}" will appear on the public page of "${article?.title ?? 'this article'}". A notice is permanent: it can't be edited or removed.`,
+      message: `"${title.trim()}" will appear on the public page of "${article?.title ?? 'this article'}". A notice is permanent: it can't be edited or removed. The authors and chief editors are emailed.`,
       confirmLabel: 'Publish notice',
       danger: true,
     }))) return
@@ -162,9 +162,11 @@ export default function IntegrityPage() {
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-wrap gap-1">
-                        {r.notices.map((n: { id: string; type: string; title: string }) => (
+                        {r.notices.map((n: { id: string; type: string; title: string; crossref: string | null }) => (
                           <span key={n.id} title={n.title} className={`rounded-full px-2 py-0.5 text-xs font-medium ${NOTICE_STYLE[n.type]}`}>
                             {labelFor(n.type)}
+                            {n.crossref === 'FAILED' && ' (Crossref failed)'}
+                            {n.crossref === 'NOT_SET_UP' && ' (Crossref not set up)'}
                           </span>
                         ))}
                       </div>

@@ -393,10 +393,27 @@ All new endpoints are tenant-scoped and role-checked (author vs production staff
 |---|---|---|
 | **A — Foundations + 4 flagship bots** | Queues, schema, AI client, intake classifier, style-manual engine, template porting, proof workbench, orchestrator | ✅ **Done (2026-07-05)** |
 | **B — Close the production loop** | ✅ Correction Applier (Stage 10) · ✅ revision-round governance (max 3, per-round version snapshots) · ✅ stage-transition dispatch for COPY_EDITING/ARTWORK/TYPESETTING/PROOF_REVIEW · ✅ production-role seed users · ✅ Preflight Bot + PROOF_REVIEW gate (2026-07-09) · ✅ XML/EPUB Validator + PUBLISH gate wiring pending · ✅ Issue Assembler (2026-07-19) | ✅ **Done (2026-07-19)** |
-| **C — Editorial intelligence** | ✅ Format & Completeness Checker · ✅ Revision Diff Bot · 🔜 similarity check, reviewer matcher, AI screening, rebuttal coverage, decision letters | ⏳ started (2026-07-06) |
-| **D — Reach & compliance** | Alt-text, marketing/social/newsletter, SEO meta, DOAJ/archival, APC/dunning, ethics/data-availability/integrity, accessibility | 🔜 |
+| **C — Editorial intelligence** | Completeness checker, revision diff, screening, similarity, reviewer matching, rebuttal coverage, decision letters | ✅ **Done (2026-07-19)** |
+| **D — Reach & compliance** | Alt text, promo kit and SEO, archival seam, APC invoicing, ethics/data/licence checks | ✅ **Done** |
+| **E — Remaining scope** | The 13 bots below | ✅ **Done (2026-12-11)** |
 
-**Recommended next step:** XML/EPUB Validator (Stage 11) — with Preflight now gating the print path, the JATS/EPUB output path has no equivalent pre-publish validation gate.
+Phase E, in workflow order. All are advice: none moves a paper or holds it back.
+
+| Bot | Runs on | Code | Result |
+|---|---|---|---|
+| Metadata extraction | Manuscript upload | worker `metadata.ts` | `Submission.extractedMetadata` |
+| Reference checking | Submission | worker `references.ts` | `Submission.referenceReport` |
+| Integrity screening | Submission | worker `integrity.ts`, image `/inspect` | `Submission.integrityReport` |
+| Review quality | Review submitted | worker `review-quality.ts` | `Review.qualityReport` |
+| Reference styling | Copyedit assigned | worker `reference-style.ts`, pandoc `/references` | `CopyEdit.referenceStyle` |
+| Author queries | Copyedit assigned | worker `author-queries.ts` | `AuthorQuery` |
+| Vector figures | Artwork upload | worker `image.ts`, image `/vector` | `Asset.metadata` |
+| Figure permissions | Submission | worker `permissions.ts` | `Submission.permissionsReport` |
+| Page layout | PDF typeset | worker `output-checks.ts`, preflight `/layout` | `Output.layoutReport` |
+| Accessibility | PDF, HTML or EPUB made | worker `output-checks.ts`, preflight `/accessibility` | `Output.accessibilityReport` |
+| Print cover | Button on the issue | worker `cover.ts`, preflight `/cover` | `Issue.coverReport` |
+| Post-publication | Notice published | api `lib/notices.ts` | Emails; `ArticleNotice.doi`, `.crossref` |
+| Article alerts | Daily scheduler | worker `article-alerts.ts`, api `alerts.ts` | `AlertSubscription` |
 
 ### Seeded workflow accounts (demo-journal tenant)
 

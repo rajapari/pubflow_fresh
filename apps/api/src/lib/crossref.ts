@@ -9,6 +9,8 @@ export interface CrossRefArticle {
   coAuthors: Array<{ name: string; orcid?: string | null }>
   resourceUrl: string
   pubDate:   Date
+  /** A correction or retraction: the DOI it changes (shown by Crossmark). */
+  updates?:  { type: 'correction' | 'expression_of_concern' | 'retraction'; doi: string; policyDoi: string }
 }
 
 export interface CrossRefIssue {
@@ -111,12 +113,21 @@ export function buildDepositXml(
       ? `    <contributors>\n${people.map((p, i) => personName(p, i === 0 ? 'first' : 'additional')).join('\n')}\n    </contributors>\n`
       : ''
 
+    const crossmarkEl = art.updates
+      ? `    <crossmark>
+      <crossmark_policy>${esc(art.updates.policyDoi)}</crossmark_policy>
+      <updates>
+        <update type="${art.updates.type}" date="${pubD.getFullYear()}-${pad2(pubD.getMonth() + 1)}-${pad2(pubD.getDate())}">${esc(art.updates.doi)}</update>
+      </updates>
+    </crossmark>\n`
+      : ''
+
     return `  <journal_article publication_type="full_text">
     <titles>
       <title>${esc(art.title)}</title>
     </titles>
 ${contributorsEl}    <publication_date media_type="online">${dateParts(pubD)}</publication_date>
-    <doi_data>
+${crossmarkEl}    <doi_data>
       <doi>${esc(art.doi)}</doi>
       <resource>${esc(art.resourceUrl)}</resource>
     </doi_data>

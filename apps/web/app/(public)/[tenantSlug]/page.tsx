@@ -2,6 +2,7 @@
 
 import { AlertTriangle, BookOpen, ExternalLink, Rss } from 'lucide-react'
 import Link from 'next/link'
+import { AlertSignup } from '@/components/ui/AlertSignup'
 import { trpc } from '@/components/providers'
 
 export default function JournalHomePage({ params }: { params: { tenantSlug: string } }) {
@@ -84,6 +85,10 @@ export default function JournalHomePage({ params }: { params: { tenantSlug: stri
             </p>
           </Link>
         ))}
+      </div>
+
+      <div className="mx-auto mt-12 max-w-3xl">
+        <AlertSignup tenantSlug={tenantSlug} journals={tenant.publications as { id: string; title: string }[]} />
       </div>
 
       {/* RSS links */}
