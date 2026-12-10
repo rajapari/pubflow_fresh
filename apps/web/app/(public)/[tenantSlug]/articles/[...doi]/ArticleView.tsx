@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Download, ExternalLink, FileText, RefreshCw } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { isValidOrcid } from '@pubflow/types'
+import { formatLongDate } from '@/lib/utils'
 
 const FORMAT_LABEL: Record<string, string> = {
   PDF_PRINT: 'PDF (Print)',
@@ -146,7 +147,7 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
                   : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
                 <p className="text-xs font-semibold uppercase tracking-wide">
                   {n.type === 'RETRACTION' ? 'Retracted' : n.type === 'EXPRESSION_OF_CONCERN' ? 'Expression of concern' : 'Correction'}
-                  {' · '}{new Date(n.publishedAt).toLocaleDateString()}
+                  {' · '}{formatLongDate(n.publishedAt)}
                 </p>
                 <p className="mt-1 text-sm font-medium">{n.title}</p>
                 <p className="mt-1 whitespace-pre-line text-sm">{n.body}</p>
@@ -191,7 +192,7 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
         {/* Published date + DOI */}
         <div className="mt-3 flex flex-wrap gap-4 text-xs text-gray-400">
           {art.publishedAt && (
-            <span>Published {new Date(art.publishedAt).toLocaleDateString('en-GB', { year:'numeric', month:'long', day:'numeric' })}</span>
+            <span>Published {formatLongDate(art.publishedAt)}</span>
           )}
           {art.doi && (
             <a href={`https://doi.org/${art.doi}`} target="_blank" rel="noopener noreferrer"

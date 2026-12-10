@@ -65,6 +65,7 @@ export default function SubmitReviewPage() {
 
   const review = trpc.review.byId.useQuery({ id: reviewId })
   const submitMutation = trpc.review.submit.useMutation()
+  const utils = trpc.useUtils()
 
   const {
     register,
@@ -81,6 +82,8 @@ export default function SubmitReviewPage() {
         ...data,
       })
       toast.success('Review submitted successfully!')
+      // Otherwise the list still says "In Progress" from its cached copy.
+      await utils.review.invalidate()
       router.push('/dashboard/reviews')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to submit review'

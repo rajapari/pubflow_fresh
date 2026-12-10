@@ -4,6 +4,7 @@ import React from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { StyleReport } from '@/components/ui/StyleReport'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
@@ -15,6 +16,7 @@ import { formatDate } from '@/lib/utils'
 export default function CopyEditTaskPage() {
   const { id } = useParams<{ id: string }>()
   const router  = useRouter()
+  const { confirm, ConfirmDialog } = useConfirm()
   const { user } = useAuth()
   const isEditor = !!user && isProductionManager(user.role as UserRole)
 
@@ -78,6 +80,11 @@ export default function CopyEditTaskPage() {
   }
 
   const handleApprove = async () => {
+    if (!(await confirm({
+      title: 'Approve this copy edit?',
+      message: 'The edited file becomes the next manuscript version and the paper moves to Artwork Processing.',
+      confirmLabel: 'Approve',
+    }))) return
     try {
       const { version } = await approveM.mutateAsync({ id })
       toast.success(`Copy edit approved as manuscript v${version} — submission moved to Artwork Processing`)
@@ -110,6 +117,7 @@ export default function CopyEditTaskPage() {
 
   return (
     <div className="max-w-3xl space-y-6">
+      {ConfirmDialog}
       {/* Header */}
       <div>
         <button onClick={() => router.back()} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 mb-3">

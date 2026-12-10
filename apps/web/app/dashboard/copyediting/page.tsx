@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
 import { toast } from 'sonner'
 import { PenLine, CheckCircle, Clock, RefreshCw } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
@@ -29,7 +30,7 @@ export default function CopyEditingPage() {
   const isEditor = !!user && isProductionManager(user.role as UserRole)
   const { locked, guard } = useActionLock()
 
-  const { data, isLoading, refetch } = trpc.copyEdit.list.useQuery({ page: 1, limit: 50 })
+  const { data, isLoading, refetch, error } = trpc.copyEdit.list.useQuery({ page: 1, limit: 50 })
   const startM = trpc.copyEdit.start.useMutation()
 
   const handleStart = async (id: string) => {
@@ -56,6 +57,8 @@ export default function CopyEditingPage() {
     if (status === 'REVISION_REQUESTED') return <RefreshCw   size={14} className="text-orange-500" aria-hidden="true" />
     return <Clock size={14} className="text-gray-400" aria-hidden="true" />
   }
+
+  if (isForbidden(error)) return <NoAccess />
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -121,8 +124,8 @@ export default function CopyEditingPage() {
                   <p className="mt-0.5 text-xs text-gray-500">
                     {ce.submission?.publication?.title}
                     {isEditor && ce.editor && (
-                      <span className="ml-3">
-                        Assigned to: {ce.editor.firstName} {ce.editor.lastName}
+                      <span>
+                        {' · '}Assigned to: {ce.editor.firstName} {ce.editor.lastName}
                       </span>
                     )}
                   </p>

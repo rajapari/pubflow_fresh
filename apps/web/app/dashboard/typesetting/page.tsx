@@ -7,7 +7,8 @@ import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
-import { formatDate, engineLabel } from '@/lib/utils'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
+import { formatDate, formatLabel, engineLabel } from '@/lib/utils'
 
 const STATUS_TABS = [
   { key: undefined,      label: 'All Production' },
@@ -22,17 +23,6 @@ const JOB_STATUS_COLOR: Record<string, string> = {
   COMPLETED:  'bg-green-100 text-green-700',
   FAILED:     'bg-red-100 text-red-700',
   RETRYING:   'bg-orange-100 text-orange-700',
-}
-
-const FORMAT_LABEL: Record<string, string> = {
-  PDF_PRINT: 'PDF (Print)',
-  PDF_WEB:   'PDF (Web)',
-  EPUB:      'EPUB',
-  HTML:      'HTML',
-  JATS_XML:  'JATS XML',
-  DOCX:      'DOCX',
-  BIBTEX:    'BibTeX',
-  JSON_LD:   'JSON-LD',
 }
 
 // Formats supported by each engine (for UI validation) — must match the
@@ -162,7 +152,7 @@ export default function TypesettingPage() {
         engine:       effectiveEngine,
         outputFormat,
       })
-      toast.success(`${effectiveEngine} job queued for ${FORMAT_LABEL[outputFormat] ?? outputFormat}`)
+      toast.success(`${formatLabel(outputFormat)} is being generated with ${engineLabel(effectiveEngine)}`)
       setTriggerModal(null)
       submissionsQ.refetch()
       utils.typesetting.listOutputs.invalidate({ submissionId: triggerModal.submissionId })
@@ -172,6 +162,8 @@ export default function TypesettingPage() {
   }
 
   const pages = Math.ceil((submissionsQ.data?.total ?? 0) / 20)
+
+  if (isForbidden(submissionsQ.error)) return <NoAccess />
 
   return (
     <div className="space-y-5">
@@ -227,12 +219,13 @@ export default function TypesettingPage() {
                     </div>
                   </div>
                   <div className="flex shrink-0 gap-2">
-                    <button
+                    {/* A published article's files are part of the record. */}
+                    {sub.status !== 'PUBLISHED' && <button
                       onClick={() => setTriggerModal({ submissionId: sub.id, title: sub.title })}
                       className="flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-100 transition-colors"
                     >
                       <Play size={12} /> Generate Output
-                    </button>
+                    </button>}
                     <button
                       onClick={() => setExpandedId(expandedId === sub.id ? null : sub.id)}
                       className="flex items-center gap-1.5 rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-200 transition-colors"
@@ -251,7 +244,7 @@ export default function TypesettingPage() {
                       </div>
                     ) : !outputsQ.data?.length ? (
                       <p className="text-sm text-gray-400">
-                        No outputs generated yet. Click &ldquo;Generate Output&rdquo; to start.
+                        No outputs generated yet.{sub.status !== 'PUBLISHED' && <> Click &ldquo;Generate Output&rdquo; to start.</>}
                       </p>
                     ) : (
                       <div className="space-y-2">
@@ -263,7 +256,7 @@ export default function TypesettingPage() {
                                 {out.status}
                               </span>
                               <span className="text-sm font-medium text-gray-700">
-                                {FORMAT_LABEL[out.format] ?? out.format}
+                                {formatLabel(out.format)}
                               </span>
                               <span className="text-xs text-gray-400">via {engineLabel(out.engine)}</span>
                             </div>

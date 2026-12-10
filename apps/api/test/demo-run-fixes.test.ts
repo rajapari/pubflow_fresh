@@ -55,6 +55,8 @@ beforeAll(async () => {
   await mkUser('SECTION_EDITOR', 'section')
   await mkUser('AUTHOR', 'author')
   await mkUser('PEER_REVIEWER', 'reviewer')
+  await mkUser('CO_AUTHOR', 'coauthor')
+  await mkUser('MANAGING_EDITOR', 'managing')
   await mkUser('VENDOR_MANAGER', 'vendorPm', vendor.id)
   await mkUser('PROOF_READER', 'vendorProof', vendor.id)
   await mkUser('PROOF_READER', 'houseProof')
@@ -219,6 +221,37 @@ describe('publishing an issue in rounds', () => {
     const article = await makeCaller(null).portal.article({ tenantSlug, doi })
     expect(article.publishedAt).toEqual(new Date('2026-06-01'))
     expect(article.copyright).toContain('2026')
+  })
+})
+
+describe('lists and queues', () => {
+  it("a co-author's submissions list holds only papers they can open", async () => {
+    const own = await mkSub('SUBMITTED', { authorId: u['coauthor']!.id })
+    const listed = await mkSub('SUBMITTED')
+    await prisma.submission.update({ where: { id: listed.id }, data: { coAuthors: [{ name: 'C', email: u['coauthor']!.email! }] } })
+    const c = call('coauthor')
+    expect((await c.submission.list({})).submissions.map(x => x.id)).toEqual([own.id])
+    expect((await c.coauthor.mine()).map(x => x.id)).toEqual([listed.id])
+  })
+
+  it('artwork waiting on finished papers is out of the way, but still listed under All', async () => {
+    const live = await mkAsset((await mkSub('ARTWORK_PROCESSING')).id)
+    const done = await mkAsset((await mkSub('PUBLISHED')).id)
+    const find = async (inProgressOnly: boolean) =>
+      (await call('section').asset.listAll({ statuses: ['PENDING'], inProgressOnly, limit: 100 })).assets.map(a => a.id)
+    expect(await find(true)).toContain(live.id)
+    expect(await find(true)).not.toContain(done.id)
+    expect(await find(false)).toContain(done.id)
+  })
+
+  it("a published article's files can't be regenerated", async () => {
+    const sub = await mkSub('PUBLISHED')
+    await expect(call('section').typesetting.triggerJob({ submissionId: sub.id, engine: 'LATEX', outputFormat: 'PDF_PRINT' }))
+      .rejects.toThrow(/published/i)
+  })
+
+  it('the managing editor is refused the typesetting queue (the page says "No access")', async () => {
+    await expect(call('managing').typesetting.listSubmissions({})).rejects.toMatchObject({ code: 'FORBIDDEN' })
   })
 })
 

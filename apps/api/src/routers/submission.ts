@@ -10,7 +10,6 @@ import {
   QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff,
   type LicenseTypeValue,
 } from '@pubflow/types'
-import { coAuthoredSubmissionIds } from '../lib/access-scope.js'
 import { journalProductionSettings } from '../lib/production-scope.js'
 
 // Authors may only choose a licence the journal offers (production setup ›
@@ -221,11 +220,9 @@ export const submissionRouter = router({
       // Finance, marketing, board and readers have their own pages and
       // never browse unpublished submissions.
       if (noList(user.role)) return { submissions: [], total: 0, page: input.page, limit: input.limit }
-      if (user.role === 'AUTHOR')       where['authorId'] = user.id
-      if (user.role === 'CO_AUTHOR') {
-        const ids = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
-        where['OR'] = [{ authorId: user.id }, { id: { in: ids } }]
-      }
+      // Own papers only: co-authored ones have their own page (coauthor.mine),
+      // and submission.byId refuses them.
+      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role)) where['authorId'] = user.id
       // A reviewer only ever sees the papers they were actually assigned to
       // review — not the whole tenant's submission list, which would also
       // leak other reviewers' identities and every submission's status.

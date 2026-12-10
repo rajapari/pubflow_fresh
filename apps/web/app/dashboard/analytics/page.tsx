@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
 import { trpc } from '@/lib/trpc-client'
 import { labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
@@ -161,6 +162,8 @@ export default function AnalyticsPage() {
       color: 'bg-indigo-50 text-indigo-600',
     },
   ]
+
+  if (isForbidden(overviewQ.error)) return <NoAccess />
 
   return (
     <div className="max-w-6xl space-y-6">

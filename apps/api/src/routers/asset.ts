@@ -340,6 +340,8 @@ export const assetRouter = router({
       status: z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'NEEDS_REVISION']).optional(),
       statuses: z.array(z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'NEEDS_REVISION'])).optional(),
       assetType: z.enum(['FIGURE', 'TABLE', 'SUPPLEMENTARY', 'GRAPHICAL_ABSTRACT', 'COVER']).optional(),
+      // Leave out drafts and papers that are finished (published, rejected, withdrawn).
+      inProgressOnly: z.boolean().optional(),
       page: z.number().min(1).default(1),
       limit: z.number().min(1).max(100).default(20),
     }))
@@ -348,7 +350,10 @@ export const assetRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only editors can list all assets' })
 
       const where: Record<string, unknown> = {
-        submission: { tenantId: ctx.user.tenantId },
+        submission: {
+          tenantId: ctx.user.tenantId,
+          ...(input.inProgressOnly ? { status: { notIn: ['DRAFT', 'PUBLISHED', 'REJECTED', 'WITHDRAWN'] } } : {}),
+        },
       }
       if (input.status) where['status'] = input.status
       else if (input.statuses?.length) where['status'] = { in: input.statuses }

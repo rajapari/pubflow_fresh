@@ -19,6 +19,22 @@ export function assetReasons(metadata: unknown, status?: string): { tone: keyof 
   return out
 }
 
+/** Problems the automatic checks found, for a warning before approving anyway. */
+export const qaProblems = (metadata: unknown): string[] =>
+  (metadata as { validation?: { issues?: string[] } } | null)?.validation?.issues ?? []
+
+/** What to ask before approving a file with problems; null if it has none. */
+export function approveWarning(asset: { filename: string; metadata?: unknown }) {
+  const problems = qaProblems(asset.metadata)
+  if (!problems.length) return null
+  return {
+    title: 'Approve despite the warning?',
+    message: `${asset.filename}: ${problems.join(' ')}`,
+    confirmLabel: 'Approve anyway',
+    danger: true,
+  }
+}
+
 /** Alt text, marked when a bot drafted it and nobody has checked it yet. */
 export function AltText({ asset }: { asset: { altText?: string | null; metadata?: unknown } }) {
   if (!asset.altText) return null

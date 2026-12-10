@@ -2,7 +2,9 @@
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Plus, Search } from 'lucide-react'
+import Link from 'next/link'
 import { trpc } from '@/components/providers'
+import { useAuth } from '@/hooks/useAuth'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { formatDate, labelFor } from '@/lib/utils'
 import { SubmissionStatusSchema, type SubmissionStatus } from '@pubflow/types'
@@ -11,6 +13,7 @@ const FILTERS = ['All','DRAFT','SUBMITTED','PEER_REVIEW','ACCEPTED','TYPESETTING
 
 export default function SubmissionsPage() {
   const searchParams = useSearchParams()
+  const { user } = useAuth()
   // The dashboard's pipeline breakdown links here with any status in the
   // full enum (e.g. DESK_REVIEW, PROOF_REVIEW), not just the pill shortcuts
   // below — validate against the full schema, not the narrower FILTERS list.
@@ -63,6 +66,12 @@ export default function SubmissionsPage() {
         ) : !data?.submissions.length ? (
           <div className="flex flex-col items-center py-16">
             <p className="text-sm text-gray-500">No submissions found</p>
+            {user?.role === 'CO_AUTHOR' && (
+              <p className="mt-2 text-sm text-gray-500">
+                Papers that list you as a co-author are under{' '}
+                <Link href="/dashboard/coauthor" className="text-brand-600 hover:underline">Co-authored</Link>.
+              </p>
+            )}
           </div>
         ) : (
           <>

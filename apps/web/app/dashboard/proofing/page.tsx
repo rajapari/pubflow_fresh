@@ -5,7 +5,8 @@ import Link from 'next/link'
 import { Eye, CheckCircle, XCircle, Clock } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { formatDate, labelFor } from '@/lib/utils'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
+import { formatDate, formatLabel, labelFor } from '@/lib/utils'
 
 // A decided review's status is its decision now; SUBMITTED only survives
 // on older rows, so it's no longer a useful filter.
@@ -37,6 +38,8 @@ export default function ProofingPage() {
   })
 
   const pages = Math.ceil((reviewsQ.data?.total ?? 0) / 20)
+
+  if (isForbidden(reviewsQ.error)) return <NoAccess />
 
   return (
     <div className="space-y-5">
@@ -99,7 +102,7 @@ export default function ProofingPage() {
                     <td className="px-4 py-3 text-xs text-gray-500">Round {r.round}</td>
                     <td className="px-4 py-3 text-xs text-gray-500">
                       {r.output ? (
-                        <span className="rounded bg-gray-100 px-1.5 py-0.5">{r.output.format}</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5">{formatLabel(r.output.format)}</span>
                       ) : '—'}
                     </td>
                     <td className="px-4 py-3">

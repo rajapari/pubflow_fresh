@@ -371,9 +371,9 @@ export default function UploadManuscriptPage() {
 
             {assetCount > 0 && (
               <p className="text-xs text-gray-500 text-center">
-                {assetCount} artwork file{assetCount > 1 ? 's' : ''} added.{' '}
+                {assetCount} file{assetCount > 1 ? 's' : ''} added.{' '}
                 <Link href={`/dashboard/submissions/${submissionId}/assets`} className="text-brand-600 underline hover:no-underline">
-                  Manage all artwork →
+                  Manage all files →
                 </Link>
               </p>
             )}

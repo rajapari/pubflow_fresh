@@ -9,6 +9,9 @@ import { toast } from 'sonner'
 import { trpc } from '@/lib/trpc-client'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
+import { reportState } from '@/lib/bot-report'
 import { formatDate, labelFor } from '@/lib/utils'
 
 type NoticeType = 'CORRECTION' | 'EXPRESSION_OF_CONCERN' | 'RETRACTION'
@@ -18,7 +21,6 @@ const NOTICE_STYLE: Record<string, string> = {
   RETRACTION: 'bg-red-100 text-red-700',
 }
 
-const status = (r: unknown) => (r && typeof r === 'object' ? String((r as { status?: unknown }).status ?? '') : '')
 const similarity = (r: any) => r?.score?.aggregatedScore
 
 function NoticeForm({ onDone }: { onDone: () => void }) {
@@ -29,9 +31,17 @@ function NoticeForm({ onDone }: { onDone: () => void }) {
   const [body, setBody] = useState('')
   const publishedQ = trpc.integrity.published.useQuery({ search: search || undefined })
   const createM = trpc.integrity.createNotice.useMutation()
+  const { confirm, ConfirmDialog } = useConfirm()
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    const article = publishedQ.data?.find(a => a.id === submissionId)
+    if (!(await confirm({
+      title: `Publish this ${labelFor(type).toLowerCase()}?`,
+      message: `"${title.trim()}" will appear on the public page of "${article?.title ?? 'this article'}". A notice is permanent: it can't be edited or removed.`,
+      confirmLabel: 'Publish notice',
+      danger: true,
+    }))) return
     try {
       await createM.mutateAsync({ submissionId, type, title: title.trim(), body: body.trim() })
       toast.success('Notice published on the article page')
@@ -42,6 +52,9 @@ function NoticeForm({ onDone }: { onDone: () => void }) {
 
   const input = 'w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500'
   return (
+    <>
+    {/* Outside the form: its buttons must not submit it. */}
+    {ConfirmDialog}
     <form onSubmit={submit} className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
       <h2 className="text-sm font-semibold text-gray-800">Publish a notice</h2>
       <p className="text-xs text-gray-500">Notices are permanent: they stay on the article as part of the scholarly record.</p>
@@ -80,6 +93,7 @@ function NoticeForm({ onDone }: { onDone: () => void }) {
       </div>
       <Button type="submit" loading={createM.isPending}>Publish notice</Button>
     </form>
+    </>
   )
 }
 
@@ -88,6 +102,8 @@ export default function IntegrityPage() {
   const overviewQ = trpc.integrity.overview.useQuery({ flaggedOnly })
   // Loosely typed: the Json report columns make the inferred row type too deep for tsc.
   const rows = (overviewQ.data ?? []) as any[]
+
+  if (isForbidden(overviewQ.error)) return <NoAccess />
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -128,13 +144,13 @@ export default function IntegrityPage() {
                     <td className="px-4 py-2.5 text-xs text-gray-500">{r.publication.title}</td>
                     <td className="px-4 py-2.5"><StatusBadge status={r.status} /></td>
                     <td className="px-4 py-2.5 text-xs text-gray-600">
-                      {status(screening) || '—'}
+                      {reportState(screening)?.label ?? '—'}
                       {screening?.integrityFlags?.length > 0 && (
                         <p className="text-red-600">{screening.integrityFlags.join('; ')}</p>
                       )}
                     </td>
                     <td className="px-4 py-2.5 text-xs text-gray-600">
-                      {similarity(r.similarityReport) != null ? `${similarity(r.similarityReport)}%` : status(r.similarityReport) || '—'}
+                      {similarity(r.similarityReport) != null ? `${similarity(r.similarityReport)}%` : reportState(r.similarityReport)?.label ?? '—'}
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-wrap gap-1">

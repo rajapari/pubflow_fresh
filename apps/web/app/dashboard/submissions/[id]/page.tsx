@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import { reportState, type ReportState } from '@/lib/bot-report'
 import { trpc } from '@/lib/trpc-client'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { WorkflowTimeline } from '@/components/ui/WorkflowTimeline'
@@ -47,34 +48,31 @@ function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: 
 // written by apps/worker's editorial/compliance processors — see those for
 // the authoritative field list per report. All of them carry `status` and
 // `ranAt`; this is just the color for whichever status string shows up.
-const REPORT_STATUS_COLOR: Record<string, string> = {
-  done: 'green', pass: 'green',
-  warn: 'amber', pending: 'amber',
-  fail: 'red', error: 'red',
-  skipped: 'gray',
-}
+// Written out in full: Tailwind can't see class names built at run time.
+const REPORT_TONE = {
+  green: 'bg-green-100 text-green-700', amber: 'bg-amber-100 text-amber-700',
+  red: 'bg-red-100 text-red-700', gray: 'bg-gray-100 text-gray-700',
+} as const
 
-function ReportStatusPill({ status }: { status: string }) {
-  const color = REPORT_STATUS_COLOR[status] ?? 'gray'
+function ReportStatusPill({ state }: { state: ReportState }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium bg-${color}-100 text-${color}-700`}>
-      {status}
+    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${REPORT_TONE[state.tone]}`}>
+      {state.label}
     </span>
   )
 }
 
 function BotReportSection({ title, report }: { title: string; report: any }) {
   if (!report) return null
-  const { status, ranAt, reason, error, ...rest } = report
+  const { ranAt, ...rest } = report
+  const state = reportState(report)!
   return (
     <div className="border-t border-gray-100 pt-3 first:border-t-0 first:pt-0">
       <div className="flex items-center justify-between">
         <h4 className="text-xs font-semibold text-gray-700">{title}</h4>
-        <ReportStatusPill status={status ?? 'unknown'} />
+        <ReportStatusPill state={state} />
       </div>
-      {(reason || error) && (
-        <p className="mt-1 text-xs text-gray-500">{reason ?? error}</p>
-      )}
+      {state.reason && <p className="mt-1 text-xs text-gray-500">{state.reason}</p>}
 
       {/* Screening triage */}
       {rest.scopeFit && (

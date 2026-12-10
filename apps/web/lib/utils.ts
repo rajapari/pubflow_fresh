@@ -7,6 +7,11 @@ export function formatDate(d: Date | string) {
   return new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'short', year:'numeric' }).format(new Date(d))
 }
 
+/** "10 December 2026": for public pages. */
+export function formatLongDate(d: Date | string) {
+  return new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'long', year:'numeric' }).format(new Date(d))
+}
+
 export function formatBytes(bytes: number) {
   if (!bytes) return '0 B'
   const k = 1024, s = ['B','KB','MB','GB']
@@ -38,6 +43,13 @@ export const DECISION_LABELS: Record<string, string> = {
   ACCEPT:'Accept', MINOR_REVISION:'Minor revision', MAJOR_REVISION:'Major revision',
   REJECT:'Reject', DESK_REJECT:'Desk reject',
 }
+
+/** Output file formats as readers know them. */
+export const FORMAT_LABELS: Record<string, string> = {
+  PDF_PRINT: 'PDF (Print)', PDF_WEB: 'PDF (Web)', EPUB: 'EPUB', HTML: 'HTML', JATS_XML: 'JATS XML',
+  DOCX: 'DOCX', BIBTEX: 'BibTeX', JSON_LD: 'JSON-LD',
+}
+export const formatLabel = (code: string): string => FORMAT_LABELS[code] ?? labelFor(code)
 
 /** Typesetting engines as their own names are written. */
 export const ENGINE_LABELS: Record<string, string> = {

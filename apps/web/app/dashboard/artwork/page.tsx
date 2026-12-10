@@ -7,7 +7,9 @@ import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
-import { AltText, AssetReasons } from '@/components/ui/AssetReasons'
+import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
+import { AltText, AssetReasons, approveWarning } from '@/components/ui/AssetReasons'
 import { formatDate, formatBytes, labelFor } from '@/lib/utils'
 
 type AssetStatus = 'PENDING' | 'PROCESSING' | 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED'
@@ -38,6 +40,8 @@ export default function ArtworkPage() {
   const active = FILTERS.find(f => f.key === filter)!
   const assetsQ  = trpc.asset.listAll.useQuery({
     statuses: active.statuses,
+    // Nothing to do for files of published, rejected or draft papers.
+    inProgressOnly: filter === 'attention',
     page,
     limit: 20,
   })
@@ -45,9 +49,13 @@ export default function ArtworkPage() {
   const approveM = trpc.asset.approve.useMutation()
   const rejectM  = trpc.asset.reject.useMutation()
 
-  async function handleApprove(id: string) {
+  const { confirm, ConfirmDialog } = useConfirm()
+
+  async function handleApprove(asset: { id: string; filename: string; metadata?: unknown }) {
+    const warning = approveWarning(asset)
+    if (warning && !(await confirm(warning))) return
     try {
-      await approveM.mutateAsync({ id })
+      await approveM.mutateAsync({ id: asset.id })
       toast.success('Asset approved')
       assetsQ.refetch()
     } catch (err: any) {
@@ -70,8 +78,11 @@ export default function ArtworkPage() {
 
   const pages = Math.ceil((assetsQ.data?.total ?? 0) / 20)
 
+  if (isForbidden(assetsQ.error)) return <NoAccess />
+
   return (
     <div className="space-y-5">
+      {ConfirmDialog}
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Artwork Review</h1>
         <p className="mt-1 text-sm text-gray-500">Review and approve figures, tables, and supplementary materials</p>
@@ -101,7 +112,7 @@ export default function ArtworkPage() {
         <div className="flex flex-col items-center rounded-xl border border-dashed border-gray-300 py-16">
           <ImageIcon size={40} className="text-gray-300 mb-3" aria-hidden="true" />
           <p className="text-sm text-gray-500">
-            {filter === 'attention' ? 'Nothing needs attention — every file is approved.' : 'No assets found for this filter'}
+            {filter === 'attention' ? 'Nothing needs attention.' : 'No assets found for this filter'}
           </p>
         </div>
       ) : (
@@ -150,7 +161,7 @@ export default function ArtworkPage() {
                   {asset.status !== 'APPROVED' && asset.status !== 'PROCESSING' && (
                     <div className="flex shrink-0 gap-2">
                       <button
-                        onClick={() => handleApprove(asset.id)}
+                        onClick={() => handleApprove(asset)}
                         disabled={approveM.isPending}
                         className="flex items-center gap-1.5 rounded-lg bg-green-50 px-3 py-1.5 text-xs font-medium text-green-700 hover:bg-green-100 transition-colors"
                       >

@@ -116,6 +116,9 @@ export const typeSettingRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (!TYPESETTING_STATUSES.includes(sub.status as typeof TYPESETTING_STATUSES[number]))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Submission must be in a production stage (currently ${sub.status})` })
+      // New outputs go straight onto the public page, unproofed.
+      if (sub.status === 'PUBLISHED')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This article is published, so its files can no longer be regenerated' })
       if (!sub.manuscripts[0])
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'No manuscript uploaded yet' })
       // LaTeX and Scribus only ever produce PDF. Without this, a stale

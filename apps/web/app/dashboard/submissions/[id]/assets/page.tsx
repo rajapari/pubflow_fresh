@@ -6,7 +6,7 @@ import { trpc } from '@/lib/trpc-client'
 import { AssetUpload } from '@/components/ui/AssetUpload'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { AltText, AssetReasons } from '@/components/ui/AssetReasons'
+import { AltText, AssetReasons, approveWarning } from '@/components/ui/AssetReasons'
 import { Loader, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
@@ -31,9 +31,11 @@ export default function AssetsPage() {
   const rejectMutation = trpc.asset.reject.useMutation()
   const deleteMutation = trpc.asset.delete.useMutation()
 
-  const handleApprove = async (assetId: string) => {
+  const handleApprove = async (asset: { id: string; filename: string; metadata?: unknown }) => {
+    const warning = approveWarning(asset)
+    if (warning && !(await confirm(warning))) return
     try {
-      await approveMutation.mutateAsync({ id: assetId })
+      await approveMutation.mutateAsync({ id: asset.id })
       assetsQuery.refetch()
     } catch (err) {
       console.error('Failed to approve asset:', err)
@@ -181,7 +183,7 @@ export default function AssetsPage() {
                     <div className="flex gap-2">
                       {isAssetEditor && (
                         <>
-                          <Button onClick={() => handleApprove(asset.id)} variant="outline" size="sm">
+                          <Button onClick={() => handleApprove(asset)} variant="outline" size="sm">
                             <CheckCircle className="h-4 w-4 mr-1" />
                             Approve
                           </Button>

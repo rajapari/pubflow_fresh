@@ -4,6 +4,7 @@
 // drafts, SEO tags) and the journals' public descriptions.
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 
@@ -79,6 +80,8 @@ export default function MarketingPage() {
   const articles = (articlesQ.data ?? []) as unknown as Article[]
   const journalsQ = trpc.marketing.journals.useQuery()
   const [open, setOpen] = useState<string | null>(null)
+
+  if (isForbidden(articlesQ.error)) return <NoAccess />
 
   return (
     <div className="space-y-6 max-w-5xl">
