@@ -16,7 +16,7 @@ import { EditorialJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
 import { downloadFromMinio } from '../lib/storage.js'
-import { copyleaksEnabled, submitScan } from '../lib/copyleaks.js'
+import { copyleaksEnabled, isPublicUrl, submitScan } from '../lib/copyleaks.js'
 import { runAnonymize } from './anonymize.js'
 
 type Report = Record<string, unknown>
@@ -168,6 +168,15 @@ async function runSimilarity(submissionId: string): Promise<Report> {
     }
   }
 
+  const apiUrl = process.env.API_URL ?? 'http://localhost:3001'
+  if (!isPublicUrl(apiUrl)) {
+    return {
+      status: 'skipped',
+      reason: 'The similarity service needs a public web address to send results to (API_URL)',
+      provider: 'copyleaks',
+    }
+  }
+
   const manuscript = await prisma.manuscript.findFirst({
     where: { submissionId, isLatest: true },
     orderBy: { uploadedAt: 'desc' },
@@ -193,7 +202,6 @@ async function runSimilarity(submissionId: string): Promise<Report> {
   // submissionId and its own token — so a bare UUID (exactly 36 chars,
   // already unique) is both correct and the simplest fix.
   const scanId = randomUUID()
-  const apiUrl = process.env.API_URL ?? 'http://localhost:3001'
   const webhookBaseUrl = `${apiUrl}/webhooks/copyleaks/${submissionId}/${token}`
 
   try {

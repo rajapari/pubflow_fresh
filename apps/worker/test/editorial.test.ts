@@ -1,6 +1,6 @@
 // Phase C — editorial-intelligence processor: report persistence, graceful
 // degradation without AI, and AI paths via stubbed fetch.
-import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import type { Job } from 'bullmq'
 import { editorialProcessor } from '../src/processors/editorial.js'
 import { prisma } from '../src/lib/prisma.js'
@@ -100,7 +100,11 @@ describe('rebuttal coverage', () => {
 })
 
 describe('similarity adapter', () => {
+  const API_URL = process.env.API_URL
+  beforeEach(() => { process.env.API_URL = 'https://api.example.com' })
   afterEach(() => {
+    if (API_URL === undefined) delete process.env.API_URL
+    else process.env.API_URL = API_URL
     delete process.env.COPYLEAKS_API_KEY
     delete process.env.COPYLEAKS_EMAIL
   })
@@ -113,6 +117,14 @@ describe('similarity adapter', () => {
     const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })
     expect((sub.similarityReport as { reason: string }).reason).toMatch(/No similarity provider/)
   })
+
+  it.each(['http://localhost:3001', 'http://127.0.0.1:3001', 'http://192.168.1.5', 'http://pubflow-api'])(
+    'is skipped, not an error, where results cannot be sent back (%s)', async (url) => {
+      process.env.COPYLEAKS_API_KEY = 'test-key'
+      process.env.COPYLEAKS_EMAIL = 'test@example.com'
+      process.env.API_URL = url
+      expect(await run('SIMILARITY')).toMatchObject({ status: 'skipped', reason: expect.stringMatching(/public web address/) })
+    })
 
   it('skips cleanly when configured but no manuscript uploaded', async () => {
     process.env.COPYLEAKS_API_KEY = 'test-key'

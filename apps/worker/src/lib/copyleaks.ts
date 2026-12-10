@@ -13,6 +13,16 @@ export function copyleaksEnabled(): boolean {
   return Boolean(process.env.COPYLEAKS_API_KEY && process.env.COPYLEAKS_EMAIL)
 }
 
+/** Copyleaks calls back with the result, so it needs our public address and
+ *  refuses a scan whose callback is local ("Cannot be internal ip"). */
+export function isPublicUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+    if (host === '::1' || !host.includes('.')) return false // localhost, docker/cluster service names
+    return !/^(127|10|0|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host) && !/\.(local|localhost|internal)$/.test(host)
+  } catch { return false }
+}
+
 let cachedToken: { token: string; expiresAt: number } | null = null
 
 async function login(): Promise<string> {
