@@ -293,6 +293,105 @@ describe('co-author', () => {
   })
 })
 
+describe('co-author access given by the corresponding author', () => {
+  const draftAbstract = 'An abstract that is comfortably long enough to pass the fifty-character minimum.'
+  const paper = async (status: string) => {
+    const label = `shared-${randomUUID()}`
+    await mkSub(label, { publicationId: pubA, authorId: u['author']!.id, status, coAuthors: [{ name: 'Co', email: u['coauthor']!.email! }] })
+    const id = s[label]!
+    const give = (level: 'NONE' | 'VIEW' | 'EDIT', by = 'author', email = u['coauthor']!.email!) =>
+      call(by).coauthor.setAccess({ submissionId: id, email, level })
+    return { id, give, co: call('coauthor') }
+  }
+  const file = { filename: 'm.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 10 }
+
+  it('only the corresponding author gives it, and only to listed co-authors', async () => {
+    const { id, give } = await paper('DRAFT')
+    for (const who of ['chief', 'coauthor', 'otherAuthor'])
+      await expect(give('EDIT', who)).rejects.toThrow(/corresponding author/)
+    await expect(give('EDIT', 'author', u['otherAuthor']!.email!)).rejects.toThrow(/not listed/)
+    // A grant row alone isn't enough: the paper must still list them.
+    await prisma.coAuthorAccess.create({ data: { submissionId: id, email: u['otherAuthor']!.email!, level: 'EDIT' } })
+    await expect(call('otherAuthor').submission.byId({ id })).rejects.toThrow(/FORBIDDEN/)
+  })
+
+  it('without it they cannot open the submission; view opens it but changes nothing', async () => {
+    const { id, give, co } = await paper('DRAFT')
+    await expect(co.submission.byId({ id })).rejects.toThrow(/FORBIDDEN/)
+    expect(ids(await co.coauthor.mine())).not.toContain(id)
+    await give('VIEW')
+    expect(await co.submission.byId({ id })).toMatchObject({ id, myAccess: 'VIEW' })
+    expect((await co.coauthor.mine()).find(p => p.id === id)?.myAccess).toBe('VIEW')
+    await co.asset.listForSubmission({ submissionId: id })
+    await expect(co.submission.updateDraft({ id, abstract: draftAbstract })).rejects.toThrow(/not found/i)
+    await expect(co.submission.getUploadUrl({ submissionId: id, ...file })).rejects.toThrow(/Not authorized/)
+    await expect(co.submission.createBlankManuscript({ submissionId: id })).rejects.toThrow(/own DRAFT/)
+    await expect(co.asset.getUploadUrl({ submissionId: id, filename: 'f.png', mimeType: 'image/png', assetType: 'FIGURE' })).rejects.toThrow(/Not authorized/)
+  })
+
+  it('edit changes the draft and its files, but not the authors, submission or deletion', async () => {
+    const { id, give, co } = await paper('DRAFT')
+    await give('EDIT')
+    expect((await co.submission.updateDraft({ id, abstract: draftAbstract })).abstract).toBe(draftAbstract)
+    await co.submission.getUploadUrl({ submissionId: id, ...file })
+    await co.asset.getUploadUrl({ submissionId: id, filename: 'f.png', mimeType: 'image/png', assetType: 'FIGURE' })
+    await expect(co.submission.updateDraft({ id, coAuthors: [] })).rejects.toThrow(/corresponding author/)
+    await expect(co.submission.submit({ id })).rejects.toThrow(/NOT_FOUND/)
+    await expect(co.submission.deleteDraft({ id })).rejects.toThrow(/not found/i)
+    await expect(co.submission.withdraw({ id })).rejects.toThrow(/Only the author/)
+  })
+
+  it('edit does not reach a manuscript that is under review', async () => {
+    const { id, give, co } = await paper('PEER_REVIEW')
+    await give('EDIT')
+    await expect(co.submission.getUploadUrl({ submissionId: id, ...file })).rejects.toThrow(/Not authorized/)
+    await prisma.review.create({ data: { submissionId: id, reviewerId: u['reviewer']!.id, status: 'SUBMITTED', confidentialNotes: 'psst' } })
+    expect(await co.review.listForSubmission({ submissionId: id })).toEqual([])
+    await prisma.submission.update({ where: { id }, data: { status: 'REVISION_REQUIRED' } })
+    const [r] = await co.review.listForSubmission({ submissionId: id })
+    expect(r).toMatchObject({ reviewer: null, confidentialNotes: null })
+    await co.submission.getUploadUrl({ submissionId: id, ...file })
+  })
+
+  it('ends when removed, taken off the author list, or authorship is declined', async () => {
+    const a = await paper('DRAFT')
+    await a.give('EDIT'); await a.give('NONE')
+    await expect(a.co.submission.byId({ id: a.id })).rejects.toThrow(/FORBIDDEN/)
+
+    const b = await paper('DRAFT')
+    await b.give('EDIT')
+    await call('author').submission.updateDraft({ id: b.id, coAuthors: [] })
+    await call('author').submission.updateDraft({ id: b.id, coAuthors: [{ name: 'Co', email: u['coauthor']!.email! }] })
+    await expect(b.co.submission.byId({ id: b.id })).rejects.toThrow(/FORBIDDEN/)
+
+    const c = await paper('SUBMITTED')
+    await c.give('EDIT')
+    await c.co.coauthor.respond({ submissionId: c.id, decision: 'DECLINED', note: 'Not me' })
+    await expect(c.co.submission.byId({ id: c.id })).rejects.toThrow(/FORBIDDEN/)
+    await expect(c.give('VIEW')).rejects.toThrow(/not an author/)
+  })
+
+  it('edit makes them assignable as a proof reviewer; view only looks at the proof', async () => {
+    const { id, give, co } = await paper('TYPESETTING')
+    await prisma.output.create({
+      data: { submissionId: id, format: 'PDF_PRINT', engine: 'LATEX', minioKey: 'x.pdf', status: 'COMPLETED', generatedAt: new Date(), preflightReport: { status: 'pass' } },
+    })
+    await give('VIEW')
+    const roles = async () => (await call('section').proofReview.assignableAuthors({ submissionId: id })).map(p => p.role)
+    expect(await roles()).toEqual(['AUTHOR'])
+    await expect(call('section').proofReview.assign({ submissionId: id, reviewerId: u['coauthor']!.id })).rejects.toThrow(/paper's author/)
+    const review = await call('section').proofReview.assign({ submissionId: id, reviewerId: u['author']!.id })
+    const correction = { proofReviewId: review.id, kind: 'COMMENT' as const, note: 'Typo' }
+    expect((await co.proofReview.workbench({ proofReviewId: review.id })).role.isAuthor).toBe(false)
+    await expect(co.proofReview.addCorrection(correction)).rejects.toThrow(/FORBIDDEN/)
+    await give('EDIT')
+    await co.proofReview.addCorrection(correction)
+    expect(await roles()).toEqual(['AUTHOR', 'CO_AUTHOR'])
+    const theirs = await call('section').proofReview.assign({ submissionId: id, reviewerId: u['coauthor']!.id })
+    await co.proofReview.submit({ id: theirs.id, status: 'APPROVED' })
+  })
+})
+
 describe('research integrity', () => {
   it('publishes notices on published articles only, one retraction at most, shown on the portal', async () => {
     await expect(call('integrity').integrity.createNotice({

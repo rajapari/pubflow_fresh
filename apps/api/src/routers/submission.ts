@@ -40,7 +40,7 @@ async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publ
     })
 }
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
-import { canAccessManuscript } from '../lib/submission-access.js'
+import { AUTHOR_EDIT_STATUSES, canAccessManuscript, canCoAuthorEdit, coAuthorAccess } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
@@ -268,8 +268,10 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (noList(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
-      // Co-authors see their papers through coauthor.* (no reviews/decisions).
-      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
+      // Co-authors open the paper here once its author gives them access;
+      // otherwise they only see it through coauthor.* (no reviews/decisions).
+      const myAccess = sub.authorId === user.id ? null : await coAuthorAccess(prisma, user, sub.id)
+      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id && !myAccess) throw new TRPCError({ code: 'FORBIDDEN' })
 
       // Same boundary as submission.list: a reviewer may only open a
       // submission they were actually assigned to review, never any paper
@@ -290,11 +292,12 @@ export const submissionRouter = router({
       // officers. Authors get finished, anonymous ones after the decision;
       // production staff get none.
       if (isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER') return sub
-      const reviews = sub.authorId === user.id && sub.status !== 'PEER_REVIEW'
+      const reviews = (sub.authorId === user.id || myAccess) && sub.status !== 'PEER_REVIEW'
         ? sub.reviews.filter(r => r.status === 'SUBMITTED')
             .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null }))
         : []
-      return { ...sub, reviews }
+      // The APC report is the submitting author's own invoice.
+      return { ...sub, reviews, ...(myAccess ? { myAccess, apcReport: null } : {}) }
     }),
 
   create: protectedProcedure
@@ -643,7 +646,7 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
-      if (!isEditorialRole && sub.authorId !== user.id) {
+      if (!isEditorialRole && sub.authorId !== user.id && !(await canCoAuthorEdit(prisma, user, sub))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload a manuscript for this submission' })
       }
 
@@ -687,7 +690,7 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
       const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
-      if (!isEditorialRole && sub.authorId !== user.id) {
+      if (!isEditorialRole && sub.authorId !== user.id && !(await canCoAuthorEdit(prisma, user, sub))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to confirm an upload for this submission' })
       }
 
@@ -757,7 +760,8 @@ export const submissionRouter = router({
 
       // Authors can only create for their own DRAFT; editors/admins can create for any
       const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
-      if (!isEditorialRole && (sub.authorId !== user.id || sub.status !== 'DRAFT')) {
+      const mayWrite = sub.authorId === user.id || (await canCoAuthorEdit(prisma, user, sub))
+      if (!isEditorialRole && (!mayWrite || sub.status !== 'DRAFT')) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Can only open the editor for your own DRAFT submissions' })
       }
 
@@ -816,9 +820,21 @@ export const submissionRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { user, prisma } = ctx
       const sub = await prisma.submission.findFirst({
-        where: { id: input.id, tenantId: user.tenantId, authorId: user.id, status: 'DRAFT' },
+        where: { id: input.id, tenantId: user.tenantId, status: 'DRAFT' },
       })
-      if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found or not in DRAFT status' })
+      if (!sub || (sub.authorId !== user.id && !(await canCoAuthorEdit(prisma, user, sub))))
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found or not in DRAFT status' })
+      if (input.coAuthors) {
+        // Who the authors are stays with the corresponding author — a
+        // co-author could otherwise let anyone in by adding their email.
+        if (sub.authorId !== user.id)
+          throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the corresponding author can change the list of co-authors' })
+        // Someone taken off the list loses their access for good, rather
+        // than getting it back unnoticed if they are listed again later.
+        await prisma.coAuthorAccess.deleteMany({
+          where: { submissionId: sub.id, email: { notIn: input.coAuthors.map(c => c.email.trim().toLowerCase()) } },
+        })
+      }
 
       return prisma.submission.update({
         where: { id: input.id },
@@ -853,8 +869,8 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (noList(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
-      // Co-authors see their papers through coauthor.* (no reviews/decisions).
-      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
+      if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id
+          && !(await coAuthorAccess(prisma, user, sub.id))) throw new TRPCError({ code: 'FORBIDDEN' })
       // Same boundary as byId: reviewers only see papers assigned to them,
       // and under double-blind not the history (it names the author).
       if (user.role === 'PEER_REVIEWER') {
@@ -913,7 +929,6 @@ export const submissionRouter = router({
 
       // Determine whether the user can edit the document at this workflow stage.
       // Read-only access is always granted to see the document.
-      const AUTHOR_EDIT_STATUSES    = ['DRAFT', 'REVISION_REQUIRED', 'REVISED']
       const COPY_EDITOR_STATUSES    = ['COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW']
       const EDITOR_EDIT_STATUSES    = ['SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISION_REQUIRED',
                                        'REVISED', 'ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING',
@@ -923,6 +938,7 @@ export const submissionRouter = router({
         isAdmin ||
         // Whoever owns the submission edits it at author stages, whatever their role
         (sub.authorId === user.id          && AUTHOR_EDIT_STATUSES.includes(sub.status)) ||
+        (await canCoAuthorEdit(prisma, user, sub)) ||
         (user.role === 'COPY_EDITOR'       && COPY_EDITOR_STATUSES.includes(sub.status)) ||
         (user.role === 'ARTWORK_EDITOR'    && ['ARTWORK_PROCESSING'].includes(sub.status)) ||
         (user.role === 'TYPESETTER'        && ['TYPESETTING', 'PROOF_REVIEW'].includes(sub.status)) ||

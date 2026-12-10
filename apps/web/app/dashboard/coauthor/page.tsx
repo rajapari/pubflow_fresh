@@ -3,6 +3,7 @@
 // Papers that list you as a co-author: read them, download the manuscript,
 // and confirm or decline that you are an author.
 import { useState } from 'react'
+import Link from 'next/link'
 import { toast } from 'sonner'
 import { trpc } from '@/lib/trpc-client'
 import { StatusBadge } from '@/components/ui/StatusBadge'
@@ -13,7 +14,18 @@ const RESPONSE_STYLE: Record<string, string> = {
   CONFIRMED: 'bg-green-100 text-green-700', DECLINED: 'bg-red-100 text-red-700',
 }
 
-function Paper({ id, onChange }: { id: string; onChange: () => void }) {
+type Access = 'VIEW' | 'EDIT' | null
+
+function OpenPaper({ id, access }: { id: string; access: Access }) {
+  if (!access) return null
+  return (
+    <Link href={`/dashboard/submissions/${id}`} className="inline-block text-sm font-medium text-brand-600 hover:underline">
+      {access === 'EDIT' ? 'Open and edit this paper →' : 'Open this paper →'}
+    </Link>
+  )
+}
+
+function Paper({ id, access, onChange }: { id: string; access: Access; onChange: () => void }) {
   const q = trpc.coauthor.byId.useQuery({ submissionId: id })
   const respondM = trpc.coauthor.respond.useMutation()
   const downloadQ = trpc.submission.getManuscriptDownloadUrl.useQuery({ submissionId: id }, { enabled: false })
@@ -40,6 +52,7 @@ function Paper({ id, onChange }: { id: string; onChange: () => void }) {
 
   return (
     <div className="space-y-3 px-5 py-4 bg-gray-50">
+      <OpenPaper id={id} access={access} />
       {p.abstract && <p className="text-sm text-gray-700 whitespace-pre-line">{p.abstract}</p>}
       <p className="text-xs text-gray-500">
         Submitted by {p.author.firstName} {p.author.lastName}{p.author.affiliation ? ` (${p.author.affiliation})` : ''}.
@@ -94,16 +107,22 @@ export default function CoAuthorPage() {
                     <p className="text-xs text-gray-400">
                       {r.publication.title} · {r.author.firstName} {r.author.lastName}
                       {r.submittedAt ? ` · submitted ${formatDate(r.submittedAt)}` : ''}
+                      {r.myAccess ? ` · you can ${r.myAccess === 'EDIT' ? 'edit' : 'view'}` : ''}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <StatusBadge status={r.status} />
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${RESPONSE_STYLE[r.myResponse?.response ?? ''] ?? 'bg-amber-100 text-amber-700'}`}>
-                      {r.myResponse ? labelFor(r.myResponse.response) : 'Please respond'}
-                    </span>
+                    {(r.status !== 'DRAFT' || r.myResponse) && (
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${RESPONSE_STYLE[r.myResponse?.response ?? ''] ?? 'bg-amber-100 text-amber-700'}`}>
+                        {r.myResponse ? labelFor(r.myResponse.response) : 'Please respond'}
+                      </span>
+                    )}
                   </div>
                 </button>
-                {open === r.id && <Paper id={r.id} onChange={() => { void q.refetch() }} />}
+                {open === r.id && r.status === 'DRAFT' && (
+                  <div className="bg-gray-50 px-5 py-4"><OpenPaper id={r.id} access={r.myAccess} /></div>
+                )}
+                {open === r.id && r.status !== 'DRAFT' && <Paper id={r.id} access={r.myAccess} onChange={() => { void q.refetch() }} />}
               </li>
             ))}
           </ul>

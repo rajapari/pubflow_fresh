@@ -105,6 +105,13 @@ ${warns.length ? `<p>Also worth reviewing:</p><ul>${warns.map(w => `<li>${escape
 <p><a href="${APP}/dashboard/coauthor">${APP}/dashboard/coauthor</a></p>
 <p>If you don't have an account yet, reply to the editorial office and they'll invite you with this email address.</p>`,
   }),
+  COAUTHOR_ACCESS: (d) => ({
+    subject: `You can now ${d['level'] === 'EDIT' ? 'edit' : 'view'} a paper — ${d['title']}`,
+    html: `<h2>You have been given access to a paper</h2>
+<p><strong>${escapeHtml(d['authorName'])}</strong> has given you ${d['level'] === 'EDIT' ? 'edit' : 'view'} access to <strong>${escapeHtml(d['title'])}</strong>, which lists you as a co-author.</p>
+<p><a href="${APP}/dashboard/coauthor">Open your co-authored papers →</a></p>
+<p>If you don't have an account yet, reply to the editorial office and they'll invite you with this email address.</p>`,
+  }),
   OUTPUT_VALIDATION_ISSUES: (d) => {
     const issues = Array.isArray(d['issues']) ? d['issues'] as { level: string; message: string }[] : []
     const failed = d['status'] === 'fail'

@@ -159,8 +159,8 @@ describe('the author as proof reviewer', () => {
 
   it.each(['section', 'vendorPm'])('%s can pick and assign them, and they can decide', async (who) => {
     const sub = await ready()
-    const picked = await call(who).proofReview.assignableAuthor({ submissionId: sub.id })
-    expect(picked?.id).toBe(u['author']!.id)
+    const [picked] = await call(who).proofReview.assignableAuthors({ submissionId: sub.id })
+    expect(picked).toMatchObject({ id: u['author']!.id, role: 'AUTHOR' })
     const review = await call(who).proofReview.assign({ submissionId: sub.id, reviewerId: picked!.id })
     await call('author').proofReview.submit({ id: review.id, status: 'NEEDS_REVISION', comments: 'Fix Table 2' })
     const [mine] = await call('author').proofReview.listForSubmission({ submissionId: sub.id })
@@ -171,7 +171,7 @@ describe('the author as proof reviewer', () => {
   it("is only for their own paper, and authors can't use the picker", async () => {
     const sub = await ready(u['reviewer']!.id)
     await expect(call('section').proofReview.assign({ submissionId: sub.id, reviewerId: u['author']!.id })).rejects.toThrow(/paper's author/)
-    await expect(call('author').proofReview.assignableAuthor({ submissionId: sub.id })).rejects.toThrow(/Only editors/)
+    await expect(call('author').proofReview.assignableAuthors({ submissionId: sub.id })).rejects.toThrow(/Only editors/)
   })
 })
 

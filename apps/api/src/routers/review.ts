@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { coAuthorAccess } from '../lib/submission-access.js'
 import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure } from '../trpc/procedures.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
@@ -287,7 +288,7 @@ export const reviewRouter = router({
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
       if (submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
 
-      const isAuthor = submission.authorId === user.id
+      const isAuthor = submission.authorId === user.id || !!(await coAuthorAccess(prisma, user, submission.id))
       // Integrity officers read reviews when investigating review manipulation.
       const isEditor = isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER'
 

@@ -559,6 +559,7 @@ model Submission {
   decisions               EditorialDecision[]
   workflowLogs            WorkflowLog[]
   authorshipConfirmations AuthorshipConfirmation[]
+  coAuthorAccess          CoAuthorAccess[]
   notices                 ArticleNotice[]
 
   // Also serves the public, unauthenticated article-by-DOI portal lookup
@@ -622,6 +623,26 @@ model AuthorshipConfirmation {
 
   @@unique([submissionId, email])
   @@map("authorship_confirmations")
+}
+
+enum CoAuthorAccessLevel {
+  VIEW
+  EDIT
+}
+
+// Access the corresponding (submitting) author gave a listed co-author, by
+// lowercased email. No row: they only read the paper and confirm authorship.
+model CoAuthorAccess {
+  id           String              @id @default(uuid())
+  submissionId String
+  email        String
+  level        CoAuthorAccessLevel
+  grantedAt    DateTime            @default(now())
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, email])
+  @@map("coauthor_access")
 }
 
 // Post-publication notice shown on the public article. Never deleted: the

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure } from '../trpc/procedures.js'
+import { coAuthorAccess } from '../lib/submission-access.js'
 import { MinioStorage } from '../plugins/minio.js'
 import {
   acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES, type AssetType,
@@ -36,7 +37,8 @@ export const assetRouter = router({
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
       // Only author and editors can view assets
-      if (submission.authorId !== ctx.user.id && !ASSET_EDITOR_ROLES.includes(ctx.user.role)) {
+      if (submission.authorId !== ctx.user.id && !ASSET_EDITOR_ROLES.includes(ctx.user.role)
+          && !(await coAuthorAccess(ctx.prisma, ctx.user, submission.id))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to view assets for this submission' })
       }
 
@@ -61,7 +63,8 @@ export const assetRouter = router({
       if (!asset) throw new TRPCError({ code: 'NOT_FOUND' })
 
       // Verify access
-      if (asset.submission.authorId !== ctx.user.id && !ASSET_EDITOR_ROLES.includes(ctx.user.role)) {
+      if (asset.submission.authorId !== ctx.user.id && !ASSET_EDITOR_ROLES.includes(ctx.user.role)
+          && !(await coAuthorAccess(ctx.prisma, ctx.user, asset.submissionId))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to view this asset' })
       }
 
@@ -86,7 +89,8 @@ export const assetRouter = router({
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
       // Only author and artwork editor can upload
-      if (submission.authorId !== ctx.user.id && ctx.user.role !== 'ARTWORK_EDITOR' && ctx.user.role !== 'SUPER_ADMIN') {
+      if (submission.authorId !== ctx.user.id && ctx.user.role !== 'ARTWORK_EDITOR' && ctx.user.role !== 'SUPER_ADMIN'
+          && (await coAuthorAccess(ctx.prisma, ctx.user, submission.id)) !== 'EDIT') {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload assets for this submission' })
       }
 
@@ -135,7 +139,8 @@ export const assetRouter = router({
       })
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      if (submission.authorId !== ctx.user.id && ctx.user.role !== 'ARTWORK_EDITOR' && ctx.user.role !== 'SUPER_ADMIN') {
+      if (submission.authorId !== ctx.user.id && ctx.user.role !== 'ARTWORK_EDITOR' && ctx.user.role !== 'SUPER_ADMIN'
+          && (await coAuthorAccess(ctx.prisma, ctx.user, submission.id)) !== 'EDIT') {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to confirm uploads for this submission' })
       }
 
@@ -249,7 +254,8 @@ export const assetRouter = router({
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
       const isEditor = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'ARTWORK_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER'].includes(ctx.user.role)
-      if (submission.authorId !== ctx.user.id && !isEditor) {
+      if (submission.authorId !== ctx.user.id && !isEditor
+          && (await coAuthorAccess(ctx.prisma, ctx.user, submission.id)) !== 'EDIT') {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to classify this submission' })
       }
 

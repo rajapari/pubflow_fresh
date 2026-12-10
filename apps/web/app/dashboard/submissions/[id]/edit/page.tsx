@@ -106,9 +106,13 @@ export default function EditSubmissionPage() {
     }
   }, [submissionId, submissionData, reset])
 
-  const onSubmit = async (data: any) => {
+  // A co-author with edit access: everything but submitting, licensing,
+  // deleting and the author list, which stay with the corresponding author.
+  const isCoAuthor = !!submissionData?.myAccess
+
+  const onSubmit = async ({ coAuthors, ...data }: any) => {
     try {
-      await updateMutation.mutateAsync({ id: submissionId, ...data })
+      await updateMutation.mutateAsync({ id: submissionId, ...data, ...(isCoAuthor ? {} : { coAuthors }) })
       toast.success('Submission updated!')
       router.push(`/dashboard/submissions/${submissionId}`)
     } catch (err) {
@@ -137,7 +141,7 @@ export default function EditSubmissionPage() {
   const hasManuscript = !!editorConfig.data
   // Authors see SUBMITTED docs read-only; offer to reopen for revision.
   // Editors already have edit rights at this stage, so they never see this.
-  const canReopen = isSubmitted && !canEdit && hasManuscript
+  const canReopen = isSubmitted && !canEdit && hasManuscript && !isCoAuthor
 
   const handleDownload = async () => {
     const result = await downloadQ.refetch()
@@ -272,7 +276,7 @@ export default function EditSubmissionPage() {
               <span className="text-xs text-gray-400">{format}</span>
             </div>
             <div className="flex items-center gap-2">
-              {(isDraft || isRevision) && hasManuscript && (
+              {(isDraft || isRevision) && hasManuscript && !isCoAuthor && (
                 <Button size="sm" onClick={handleSubmitForReview} loading={submitM.isPending}>
                   {isRevision ? 'Resubmit Revision' : 'Submit for Review'}
                 </Button>
@@ -333,7 +337,7 @@ export default function EditSubmissionPage() {
               <p className="text-xs text-gray-500 mb-2">Edit keywords directly in this list</p>
             </div>
 
-            <div className="p-4 border border-gray-200 rounded-lg space-y-4">
+            {!isCoAuthor && <div className="p-4 border border-gray-200 rounded-lg space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold text-gray-900">Compliance &amp; Licensing</h3>
                 <span className="text-xs text-gray-400">Required before submitting</span>
@@ -410,9 +414,9 @@ export default function EditSubmissionPage() {
                   />
                 </div>
               )}
-            </div>
+            </div>}
 
-            <div>
+            {!isCoAuthor && <div>
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Co-Authors</h3>
               {coAuthorFields.map((field, idx) => (
                 <div key={field.id} className="p-4 border border-gray-200 rounded-lg space-y-3 mb-4">
@@ -457,16 +461,16 @@ export default function EditSubmissionPage() {
               >
                 + Add Co-Author
               </Button>
-            </div>
+            </div>}
 
             <div className="flex gap-3 pt-6 border-t">
-              <Button type="submit" loading={isSubmitting}>
+              <Button type="submit" loading={isSubmitting} disabled={isCoAuthor && (!isDraft || submissionData?.myAccess !== 'EDIT')}>
                 Save Changes
               </Button>
               <Button type="button" variant="secondary" onClick={() => router.back()}>
                 Cancel
               </Button>
-              <Button
+              {!isCoAuthor && <Button
                 type="button"
                 variant="danger"
                 onClick={handleDelete}
@@ -474,7 +478,7 @@ export default function EditSubmissionPage() {
                 className="ml-auto"
               >
                 Delete Submission
-              </Button>
+              </Button>}
             </div>
           </form>
         </div>

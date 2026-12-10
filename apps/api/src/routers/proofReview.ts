@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { assertAssignable } from '../lib/access-scope.js'
+import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed } from '../lib/proof-gates.js'
@@ -21,7 +22,7 @@ export const proofReviewRouter = router({
       // the reviewer check) feeds the Proofing page's links, so missing it
       // here meant a proof reader got FORBIDDEN and "No proof reviews
       // assigned" on the very page meant to show her her own assignment.
-      const isAuthor = submission.authorId === ctx.user.id
+      const isAuthor = submission.authorId === ctx.user.id || !!(await coAuthorAccess(ctx.prisma, ctx.user, submission.id))
       const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR' || ctx.user.role === 'VENDOR_MANAGER')
       const isAssignedProofReader = ctx.user.role === 'PROOF_READER' && Boolean(
         await ctx.prisma.proofReview.findFirst({
@@ -65,7 +66,7 @@ export const proofReviewRouter = router({
       if (!review) throw new TRPCError({ code: 'NOT_FOUND' })
 
       // Verify access
-      const isAuthor = review.submission.authorId === ctx.user.id
+      const isAuthor = review.submission.authorId === ctx.user.id || !!(await coAuthorAccess(ctx.prisma, ctx.user, review.submissionId))
       const isReviewer = review.reviewerId === ctx.user.id
       const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR' || ctx.user.role === 'VENDOR_MANAGER')
 
@@ -79,20 +80,36 @@ export const proofReviewRouter = router({
       }
     }),
 
-  // The paper's own author, for the Assign Reviewer picker. Separate from
-  // user.list, which is a staff directory (and vendor-only for vendors).
-  assignableAuthor: protectedProcedure
+  // The paper's own author, and co-authors they let edit it, for the Assign
+  // Reviewer picker. Separate from user.list, which is a staff directory
+  // (and vendor-only for vendors).
+  assignableAuthors: protectedProcedure
     .input(z.object({ submissionId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN'].includes(ctx.user.role))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only editors can assign proof reviewers' })
       const submission = await ctx.prisma.submission.findFirst({
         where: { id: input.submissionId, tenantId: ctx.user.tenantId },
-        select: { author: { select: { id: true, firstName: true, lastName: true, status: true } } },
+        select: { id: true, authorId: true, coAuthorAccess: { where: { level: 'EDIT' }, select: { email: true } } },
       })
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
-      const { status, ...author } = submission.author
-      return status === 'ACTIVE' ? author : null
+      const people = await ctx.prisma.user.findMany({
+        where: {
+          tenantId: ctx.user.tenantId, status: 'ACTIVE',
+          OR: [
+            { id: submission.authorId },
+            ...submission.coAuthorAccess.map(g => ({ email: { equals: g.email, mode: 'insensitive' as const } })),
+          ],
+        },
+        select: { id: true, firstName: true, lastName: true, email: true, role: true, tenantId: true },
+      })
+      const result: { id: string; firstName: string | null; lastName: string | null; role: 'AUTHOR' | 'CO_AUTHOR' }[] = []
+      for (const p of people) {
+        const isAuthor = p.id === submission.authorId
+        if (!isAuthor && (await coAuthorAccess(ctx.prisma, p, submission.id)) !== 'EDIT') continue
+        result.push({ id: p.id, firstName: p.firstName, lastName: p.lastName, role: isAuthor ? 'AUTHOR' : 'CO_AUTHOR' })
+      }
+      return result.sort((a, b) => a.role.localeCompare(b.role))
     }),
 
   // Assign a proof reviewer
@@ -125,10 +142,12 @@ export const proofReviewRouter = router({
         where: { id: input.reviewerId, tenantId: ctx.user.tenantId },
       })
       if (!reviewer) throw new TRPCError({ code: 'NOT_FOUND', message: 'Reviewer not found' })
-      // The paper's own author can always check the proof — they work for no
-      // vendor, so the vendor rules don't apply. Other authors can't: the
-      // paper isn't theirs to see.
-      if (reviewer.id !== submission.authorId) {
+      // The paper's own author (or a co-author they let edit it) can always
+      // check the proof — they work for no vendor, so the vendor rules don't
+      // apply. Other authors can't: the paper isn't theirs to see.
+      const ownPaper = reviewer.id === submission.authorId
+        || (await coAuthorAccess(ctx.prisma, reviewer, submission.id)) === 'EDIT'
+      if (!ownPaper) {
         await assertAssignable(ctx.prisma, reviewer, submission.publicationId, ctx.user.vendorId)
 
         if (!['SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF', 'PROOF_READER'].includes(reviewer.role)) {
@@ -396,10 +415,13 @@ export const proofReviewRouter = router({
         },
       })
 
-      const isAuthor   = review.submission.authorId === ctx.user.id
+      const coAuthor   = await coAuthorAccess(ctx.prisma, ctx.user, review.submissionId)
+      // A co-author with edit access works on the proof as the author does;
+      // with view access they only look.
+      const isAuthor   = review.submission.authorId === ctx.user.id || coAuthor === 'EDIT'
       const isReviewer = review.reviewerId === ctx.user.id
       const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'PROOF_READER', 'TYPESETTER'].includes(ctx.user.role)
-      if (!isAuthor && !isReviewer && !isEditor)
+      if (!isAuthor && !isReviewer && !isEditor && !coAuthor)
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this proof' })
       if (review.submission.tenantId !== ctx.user.tenantId)
         throw new TRPCError({ code: 'FORBIDDEN' })
@@ -458,6 +480,7 @@ export const proofReviewRouter = router({
       })
       const sub = query.proofReview.submission
       const isAuthor = sub.authorId === ctx.user.id
+        || (await coAuthorAccess(ctx.prisma, ctx.user, query.submissionId)) === 'EDIT'
       const isEditor = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(ctx.user.role)
       if (!isAuthor && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
       if (sub.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
@@ -509,6 +532,7 @@ export const proofReviewRouter = router({
         include: { submission: { select: { authorId: true, tenantId: true, status: true } } },
       })
       const isAuthor   = review.submission.authorId === ctx.user.id
+        || (await coAuthorAccess(ctx.prisma, ctx.user, review.submissionId)) === 'EDIT'
       const isReviewer = review.reviewerId === ctx.user.id
       const isEditor   = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'PROOF_READER'].includes(ctx.user.role)
       if (!isAuthor && !isReviewer && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
@@ -625,7 +649,7 @@ export const proofReviewRouter = router({
 
       // Same access boundary as listForSubmission — an assigned proof
       // reader needs this to see what output she's actually proofing.
-      const isAuthor = submission.authorId === ctx.user.id
+      const isAuthor = submission.authorId === ctx.user.id || !!(await coAuthorAccess(ctx.prisma, ctx.user, submission.id))
       const isEditor = ctx.user.role === 'EDITOR_IN_CHIEF' || (ctx.user.role === 'SECTION_EDITOR' || ctx.user.role === 'PRODUCTION_EDITOR' || ctx.user.role === 'VENDOR_MANAGER')
       const isAssignedProofReader = ctx.user.role === 'PROOF_READER' && Boolean(
         await ctx.prisma.proofReview.findFirst({

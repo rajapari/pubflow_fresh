@@ -2,6 +2,35 @@ import type { PrismaClient } from '@pubflow/db'
 import { NO_SUBMISSION_LIST_ROLES, type AuthUser } from '@pubflow/types'
 import { coAuthoredSubmissionIds } from './access-scope.js'
 
+export type CoAuthorLevel = 'VIEW' | 'EDIT'
+
+/**
+ * Access the corresponding author gave this user as a co-author, if any.
+ * Counts only while the paper still lists their email. Other roles get null:
+ * staff and reviewers have their own rules, which a grant must not widen.
+ */
+export async function coAuthorAccess(
+  prisma: PrismaClient, user: Pick<AuthUser, 'role' | 'email' | 'tenantId'>, submissionId: string,
+): Promise<CoAuthorLevel | null> {
+  if (!['AUTHOR', 'CO_AUTHOR'].includes(user.role)) return null
+  const grant = await prisma.coAuthorAccess.findUnique({
+    where: { submissionId_email: { submissionId, email: user.email.trim().toLowerCase() } },
+  })
+  if (!grant) return null
+  const ids = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
+  return ids.includes(submissionId) ? grant.level : null
+}
+
+/** Statuses in which the author's side may change the manuscript. */
+export const AUTHOR_EDIT_STATUSES: readonly string[] = ['DRAFT', 'REVISION_REQUIRED', 'REVISED']
+
+/** May this co-author change the manuscript right now? */
+export async function canCoAuthorEdit(
+  prisma: PrismaClient, user: AuthUser, sub: { id: string; status: string },
+): Promise<boolean> {
+  return AUTHOR_EDIT_STATUSES.includes(sub.status) && (await coAuthorAccess(prisma, user, sub.id)) === 'EDIT'
+}
+
 /**
  * Can this user view a submission's manuscript (editor URL, WOPI file
  * endpoints, downloads)? Tenant match is a precondition the caller must

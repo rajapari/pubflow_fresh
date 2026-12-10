@@ -135,22 +135,58 @@ const RESPONSE_STYLE: Record<string, string> = {
 }
 
 // Co-authors confirm or decline authorship from their own dashboard; the
-// author and the editors see where each one stands.
-function AuthorshipPanel({ submissionId }: { submissionId: string }) {
+// author and the editors see where each one stands. The corresponding author
+// also decides here who may open or edit the paper.
+function AuthorshipPanel({ submissionId, canManage, isDraft }: { submissionId: string; canManage: boolean; isDraft: boolean }) {
   const q = trpc.coauthor.statusFor.useQuery({ submissionId }, { retry: false })
+  const setAccessM = trpc.coauthor.setAccess.useMutation()
   if (!q.data || q.data.length === 0) return null
+  const setAccess = async (email: string, level: 'NONE' | 'VIEW' | 'EDIT') => {
+    try {
+      await setAccessM.mutateAsync({ submissionId, email, level })
+      toast.success(level === 'NONE' ? 'Access removed' : level === 'EDIT' ? 'They can now edit this paper' : 'They can now view this paper')
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not change their access') }
+    await q.refetch()
+  }
   return (
     <div className="bg-white rounded-lg p-6 shadow">
-      <h3 className="text-sm text-gray-600 mb-3">Co-author confirmations</h3>
+      <h3 className="text-sm text-gray-600 mb-3">Co-authors</h3>
+      {canManage && (
+        <p className="mb-3 text-xs text-gray-500">
+          Choose who can open this paper. With edit access they can also change the manuscript, upload files and check the proof. Only you can submit or withdraw it.
+        </p>
+      )}
       <ul className="space-y-2">
         {q.data.map(c => (
           <li key={c.email} className="text-sm">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-gray-800">{c.name || c.email}</span>
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${RESPONSE_STYLE[c.response ?? ''] ?? 'bg-gray-100 text-gray-600'}`}>
-                {c.response ? labelFor(c.response) : 'Awaiting'}
-              </span>
+              {/* Nobody is asked to confirm until the paper is submitted. */}
+              {!(isDraft && !c.response) && (
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${RESPONSE_STYLE[c.response ?? ''] ?? 'bg-gray-100 text-gray-600'}`}>
+                  {c.response ? labelFor(c.response) : 'Awaiting'}
+                </span>
+              )}
             </div>
+            {canManage && c.response !== 'DECLINED' && (
+              <select
+                aria-label={`Access for ${c.name || c.email}`}
+                value={c.access ?? 'NONE'}
+                disabled={setAccessM.isPending}
+                onChange={e => { void setAccess(c.email, e.target.value as 'NONE' | 'VIEW' | 'EDIT') }}
+                className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+                <option value="NONE">No access</option>
+                <option value="VIEW">Can view</option>
+                <option value="EDIT">Can edit</option>
+              </select>
+            )}
+            {!canManage && c.access && (
+              <p className="mt-0.5 text-xs text-gray-500">{c.access === 'EDIT' ? 'Can edit' : 'Can view'}</p>
+            )}
+            {canManage && c.access && !c.hasAccount && (
+              <p className="mt-0.5 text-xs text-amber-700">No account with this email yet. Ask the editorial office to invite them.</p>
+            )}
             {c.note && <p className="mt-0.5 text-xs text-gray-500">{c.note}</p>}
           </li>
         ))}
@@ -241,6 +277,9 @@ export default function SubmissionDetailPage() {
   const sub = submissionQ.data
   const isAuthor = !!user && sub.authorId === user.id
   const isDraft = sub.status === 'DRAFT'
+  // What the corresponding author lets this co-author do (null for anyone else).
+  const myAccess = (sub.myAccess ?? null) as 'VIEW' | 'EDIT' | null
+  const coAuthorEdits = myAccess === 'EDIT'
   // Same rule as submission.withdraw: before acceptance, by the author or the editor-in-chief.
   const canWithdraw = WITHDRAWABLE.includes(sub.status)
     && (isAuthor || (!!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')))
@@ -272,6 +311,20 @@ export default function SubmissionDetailPage() {
             </div>
           )}
 
+          {myAccess && (
+            <p className="mt-4 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
+              {coAuthorEdits
+                ? 'You are a co-author with edit access. Only the corresponding author can submit or withdraw this paper.'
+                : 'You are a co-author with view access.'}
+            </p>
+          )}
+
+          {isDraft && coAuthorEdits && latestVersion && (
+            <div className="mt-4">
+              <Button onClick={() => router.push(`/dashboard/submissions/${sub.id}/edit`)}>Edit manuscript</Button>
+            </div>
+          )}
+
           {canWithdraw && (
             <div className="mt-4 border-t border-gray-100 pt-4">
               <button type="button" onClick={handleWithdraw} disabled={withdrawMutation.isPending}
@@ -283,7 +336,7 @@ export default function SubmissionDetailPage() {
 
           {/* Same roles proofReview.listForSubmission allows. */}
           {['TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status)
-            && (isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
+            && (isAuthor || myAccess || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN', 'PROOF_READER'].includes(user?.role ?? '')) && (
             <div className="mt-4">
               <Link href={`/dashboard/submissions/${sub.id}/proof-review`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-violet-50 px-3 py-1.5 text-sm font-medium text-violet-700 hover:bg-violet-100">
@@ -360,17 +413,17 @@ export default function SubmissionDetailPage() {
           )}
         </div>}
 
-        {sub.status === 'REVISION_REQUIRED' && isAuthor && (
+        {((sub.status === 'REVISION_REQUIRED' && (isAuthor || coAuthorEdits)) || (isDraft && coAuthorEdits)) && (
           <div className="bg-white rounded-lg p-6 shadow">
-            <h3 className="text-lg font-semibold mb-4">Upload Revised Manuscript</h3>
+            <h3 className="text-lg font-semibold mb-4">{isDraft ? 'Upload Manuscript' : 'Upload Revised Manuscript'}</h3>
             <FileUpload submissionId={sub.id} onUploadComplete={async () => { await handleUploadComplete() }} />
           </div>
         )}
       </div>
 
       <aside className="col-span-1 space-y-6">
-        {(isAuthor || isEditorial || user?.role === 'RESEARCH_INTEGRITY_OFFICER') && !isDraft && (
-          <AuthorshipPanel submissionId={sub.id} />
+        {(isAuthor || (!isDraft && (isEditorial || user?.role === 'RESEARCH_INTEGRITY_OFFICER'))) && (
+          <AuthorshipPanel submissionId={sub.id} canManage={isAuthor} isDraft={isDraft} />
         )}
 
         <div className="bg-white rounded-lg p-6 shadow">
