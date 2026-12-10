@@ -4,10 +4,52 @@ import { assertAssignable } from '../lib/access-scope.js'
 import { router, protectedProcedure, productionProcedure } from '../trpc/procedures.js'
 import { QUEUES } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
+import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
 import { dispatchCopyEditStyleBot, dispatchStageBots } from '../lib/bot-dispatch.js'
 import { defaultStyleProfile } from '../lib/production-scope.js'
 
 const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER'] as const
+
+// The approved file becomes the manuscript that gets typeset, so only formats
+// typesetting can read are accepted (it can't use .doc, .rtf or PDF).
+const EDITED_TYPES: Record<string, { format: 'DOCX' | 'ODT' | 'LATEX' | 'MARKDOWN' | 'ZIP'; kind: ManuscriptKind; mime: string }> = {
+  docx:     { format: 'DOCX', kind: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  odt:      { format: 'ODT', kind: 'odt', mime: 'application/vnd.oasis.opendocument.text' },
+  tex:      { format: 'LATEX', kind: 'latex', mime: 'application/x-tex' },
+  latex:    { format: 'LATEX', kind: 'latex', mime: 'application/x-tex' },
+  ltx:      { format: 'LATEX', kind: 'latex', mime: 'application/x-tex' },
+  md:       { format: 'MARKDOWN', kind: 'markdown', mime: 'text/markdown' },
+  markdown: { format: 'MARKDOWN', kind: 'markdown', mime: 'text/markdown' },
+  txt:      { format: 'MARKDOWN', kind: 'markdown', mime: 'text/plain' },
+  zip:      { format: 'ZIP', kind: 'zip', mime: 'application/zip' },
+  '7z':     { format: 'ZIP', kind: '7z', mime: 'application/x-7z-compressed' },
+}
+
+/** Checks the copy editor's file really is a manuscript typesetting can use. */
+async function inspectEditedFile(minio: MinioStorage, key: string) {
+  const ext = key.split('.').pop()?.toLowerCase() ?? ''
+  const type = EDITED_TYPES[ext]
+  if (!type)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `The edited manuscript can't be typeset from a .${ext} file. Save it as .docx (or .odt, .tex, .md, .zip) and upload it again.` })
+  let size: number
+  try {
+    size = (await minio.client.statObject(minio.bucket, key)).size
+  } catch {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'The edited file is missing from storage. Please upload it again.' })
+  }
+  const verdict = await checkManuscript(minioReader(minio.client, minio.bucket, key, size), type.kind)
+  if (!verdict.ok) throw new TRPCError({ code: 'BAD_REQUEST', message: verdict.message })
+  return { ...type, ext }
+}
+
+/** The manuscript the copy editor worked from. Approval adds the edited file
+ *  as a newer version (uploadedAt = approvedAt), which is not the original. */
+const originalManuscript = (ce: { submissionId: string; approvedAt: Date | null }) => ({
+  where: ce.approvedAt
+    ? { submissionId: ce.submissionId, uploadedAt: { lt: ce.approvedAt } }
+    : { submissionId: ce.submissionId, isLatest: true },
+  orderBy: { version: 'desc' as const },
+})
 
 export const copyEditRouter = router({
 
@@ -158,7 +200,8 @@ export const copyEditRouter = router({
       if (ce.submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
       if (user.role === 'COPY_EDITOR' && ce.editorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
 
-      return ce
+      const original = ce.approvedAt ? await prisma.manuscript.findFirst(originalManuscript(ce)) : null
+      return original ? { ...ce, submission: { ...ce.submission, manuscripts: [original] } } : ce
     }),
 
   start: protectedProcedure
@@ -214,9 +257,7 @@ export const copyEditRouter = router({
       const { user, prisma, minio } = ctx
       const ce = await prisma.copyEdit.findUnique({
         where: { id: input.id },
-        include: {
-          submission: { include: { manuscripts: { where: { isLatest: true }, take: 1 } } },
-        },
+        include: { submission: true },
       })
       if (!ce) throw new TRPCError({ code: 'NOT_FOUND' })
       if (ce.submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
@@ -225,7 +266,9 @@ export const copyEditRouter = router({
         || COPY_EDITOR_ROLES.includes(user.role as typeof COPY_EDITOR_ROLES[number])
       if (!allowed) throw new TRPCError({ code: 'FORBIDDEN' })
 
-      const key = input.which === 'edited' ? ce.editedKey : ce.submission.manuscripts[0]?.minioKey
+      const key = input.which === 'edited'
+        ? ce.editedKey
+        : (await prisma.manuscript.findFirst(originalManuscript(ce)))?.minioKey
       if (!key) throw new TRPCError({ code: 'NOT_FOUND', message: 'File not available' })
 
       // Download under the name the copy editor uploaded, not the storage name.
@@ -244,7 +287,7 @@ export const copyEditRouter = router({
       comments: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { user, prisma } = ctx
+      const { user, prisma, minio } = ctx
       const ce = await prisma.copyEdit.findUnique({
         where: { id: input.id }, include: { submission: { select: { tenantId: true } } },
       })
@@ -256,6 +299,7 @@ export const copyEditRouter = router({
       // have issued for this submission, not any object in the bucket.
       if (!input.minioKey.startsWith(`${ce.submission.tenantId}/${ce.submissionId}/`))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid upload — please upload the file again.' })
+      await inspectEditedFile(minio, input.minioKey)
 
       return prisma.copyEdit.update({
         where: { id: input.id },
@@ -336,7 +380,7 @@ export const copyEditRouter = router({
   approve: productionProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      const { user, prisma, queues } = ctx
+      const { user, prisma, queues, minio } = ctx
       const ce = await prisma.copyEdit.findUnique({
         where: { id: input.id },
         include: { submission: true },
@@ -346,24 +390,76 @@ export const copyEditRouter = router({
       if (ce.status !== 'SUBMITTED')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Copy edit must be SUBMITTED to approve' })
 
-      await prisma.$transaction([
-        prisma.copyEdit.update({
-          where: { id: input.id },
-          data: { status: 'APPROVED', approvedAt: new Date() },
-        }),
-        prisma.submission.update({
-          where: { id: ce.submissionId },
-          data: {
-            status: 'ARTWORK_PROCESSING',
-            workflowLogs: { create: {
-              fromStatus: 'COPY_EDITING',
-              toStatus: 'ARTWORK_PROCESSING',
-              performedBy: user.id,
-              note: 'Copy edit approved',
-            }},
-          },
-        }),
-      ])
+      if (ce.submission.status !== 'COPY_EDITING')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This paper is no longer in copy editing' })
+      if (!ce.editedKey)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'No edited file was submitted. Request a revision instead.' })
+
+      // The edited file becomes the paper's new manuscript version: artwork,
+      // typesetting and everything after always work from the latest version.
+      // Without this they kept using the author's original.
+      const file = await inspectEditedFile(minio, ce.editedKey)
+      // A separate copy, so later edits to the manuscript (in-browser saves)
+      // don't alter the record of what the copy editor handed in.
+      const newKey = MinioStorage.siblingKey(ce.editedKey, `copyedited.${file.ext}`)
+      const buffer = await minio.download(ce.editedKey)
+      await minio.putObject(newKey, buffer, file.mime)
+
+      const now = new Date()
+      let version: number
+      try {
+        version = await prisma.$transaction(async (tx) => {
+          // Same lock as the correction bot: one new version at a time.
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${ce.submissionId}))`
+
+          // Re-checked inside the transaction: a double click, or a second
+          // copy edit on the same paper, must not approve twice.
+          const claimed = await tx.copyEdit.updateMany({
+            where: { id: ce.id, status: 'SUBMITTED', editedKey: ce.editedKey },
+            data:  { status: 'APPROVED', approvedAt: now },
+          })
+          const moved = await tx.submission.updateMany({
+            where: { id: ce.submissionId, status: 'COPY_EDITING' },
+            data:  { status: 'ARTWORK_PROCESSING' },
+          })
+          if (claimed.count !== 1 || moved.count !== 1)
+            throw new TRPCError({ code: 'CONFLICT', message: 'This copy edit has just changed. Reload and try again.' })
+
+          const { _max } = await tx.manuscript.aggregate({
+            where: { submissionId: ce.submissionId }, _max: { version: true },
+          })
+          const next = (_max.version ?? 0) + 1
+          await tx.manuscript.updateMany({
+            where: { submissionId: ce.submissionId, isLatest: true },
+            data:  { isLatest: false },
+          })
+          await tx.manuscript.create({
+            data: {
+              submissionId:  ce.submissionId,
+              format:        file.format,
+              minioPath:     `s3://${minio.bucket}/${newKey}`,
+              minioKey:      newKey,
+              fileSizeBytes: buffer.length,
+              version:       next,
+              isLatest:      true,
+              uploadedAt:    now,
+            },
+          })
+          await tx.workflowLog.create({
+            data: {
+              submissionId: ce.submissionId,
+              fromStatus:   'COPY_EDITING',
+              toStatus:     'ARTWORK_PROCESSING',
+              performedBy:  user.id,
+              note:         `Copy edit approved as manuscript v${next}`,
+            },
+          })
+          return next
+        })
+      } catch (err) {
+        await minio.delete(newKey).catch(() => {})
+        throw err
+      }
 
       // Orchestrator contract: every transition-performing mutation dispatches
       // stage bots for the target status (was missing here — gap fix; this
@@ -371,7 +467,7 @@ export const copyEditRouter = router({
       // ARTWORK_EDITOR notification that bot-dispatch.ts wires to ARTWORK_PROCESSING).
       await dispatchStageBots(prisma, queues, ce.submissionId, 'ARTWORK_PROCESSING')
 
-      return { success: true }
+      return { success: true, version }
     }),
 
   requestRevision: productionProcedure

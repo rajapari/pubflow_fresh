@@ -189,9 +189,86 @@ describe('copy editor submission', () => {
     const { minioKey } = await copyEditor.copyEdit.getUploadUrl({
       id: ceId, filename: 'Smith-2026 edited.docx', mimeType: DOCX_MIME, size: 10,
     })
+    await expect(copyEditor.copyEdit.submitEdited({ id: ceId, minioKey, filename: 'Smith-2026 edited.docx' }))
+      .rejects.toThrow(/missing from storage/)
+    await getMinio().putObject(minioKey, tinyDocx(), DOCX_MIME)
     const ce = await copyEditor.copyEdit.submitEdited({ id: ceId, minioKey, filename: 'Smith-2026 edited.docx' })
     expect(ce.editedKey).toBe(minioKey)
     expect(ce.editedFilename).toBe('Smith-2026 edited.docx')
+  })
+})
+
+describe('approving a copy edit', () => {
+  let fx: ApiFixture
+  let copyEditor: ReturnType<typeof makeCaller>
+  let editor: ReturnType<typeof makeCaller>
+  let ceId: string
+  const originalKey = () => `${fx.tenantId}/${fx.submissionId}/original.docx`
+
+  beforeEach(async () => {
+    fx = await createProofFixture('ce-approve')
+    copyEditor = makeCaller({ id: fx.copyEditorId, tenantId: fx.tenantId, role: 'COPY_EDITOR' })
+    editor = makeCaller({ id: fx.editorId, tenantId: fx.tenantId, role: 'SECTION_EDITOR' })
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'COPY_EDITING' } })
+    await prisma.manuscript.create({
+      data: { submissionId: fx.submissionId, format: 'LATEX', minioPath: 'm', minioKey: originalKey(), fileSizeBytes: 10 },
+    })
+    ceId = (await prisma.copyEdit.create({
+      data: { submissionId: fx.submissionId, editorId: fx.copyEditorId, status: 'IN_PROGRESS' },
+    })).id
+  })
+  afterEach(async () => { await fx.cleanup() })
+
+  async function submit(body: Buffer, filename: string) {
+    const { minioKey } = await copyEditor.copyEdit.getUploadUrl({ id: ceId, filename, mimeType: DOCX_MIME, size: body.length })
+    await getMinio().putObject(minioKey, body, DOCX_MIME)
+    await copyEditor.copyEdit.submitEdited({ id: ceId, minioKey, filename })
+    return minioKey
+  }
+
+  it('makes the edited file the new manuscript version, and typesetting uses it', async () => {
+    const editedKey = await submit(tinyDocx(), 'edited.docx')
+    expect((await editor.copyEdit.approve({ id: ceId })).version).toBe(2)
+
+    const rows = await prisma.manuscript.findMany({ where: { submissionId: fx.submissionId }, orderBy: { version: 'asc' } })
+    expect(rows.map(m => [m.version, m.isLatest, m.format])).toEqual([[1, false, 'LATEX'], [2, true, 'DOCX']])
+    const v2 = rows[1]!
+    // Its own copy: saving the manuscript in the editor can't change what was handed in.
+    expect(v2.minioKey).not.toBe(editedKey)
+    expect((await getMinio().download(v2.minioKey)).equals(tinyDocx())).toBe(true)
+
+    // "Original" still means what the copy editor started from.
+    const ce = await editor.copyEdit.byId({ id: ceId })
+    expect(ce.submission.manuscripts[0]?.version).toBe(1)
+    expect((await editor.copyEdit.getDownloadUrl({ id: ceId, which: 'original' })).url).toContain('original.docx')
+
+    await editor.submission.advanceStatus({ submissionId: fx.submissionId, toStatus: 'TYPESETTING' })
+    const { outputId } = await editor.typesetting.triggerJob({ submissionId: fx.submissionId, engine: 'LATEX', outputFormat: 'PDF_WEB' })
+    const jobs = await getQueues().latex.getJobs(['waiting', 'delayed', 'active', 'completed', 'failed', 'prioritized'])
+    const job = jobs.find(j => j?.data?.outputId === outputId)
+    expect(job?.data.inputMinioKey).toBe(v2.minioKey)
+    expect(job?.data.inputFormat).toBe('docx')
+    await job?.remove().catch(() => {})
+
+    await expect(editor.copyEdit.approve({ id: ceId })).rejects.toThrow(/SUBMITTED/)
+  })
+
+  it('approves once when clicked twice at the same moment', async () => {
+    await submit(tinyDocx(), 'edited.docx')
+    const results = await Promise.allSettled([editor.copyEdit.approve({ id: ceId }), editor.copyEdit.approve({ id: ceId })])
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+    expect(await prisma.manuscript.count({ where: { submissionId: fx.submissionId } })).toBe(2)
+  })
+
+  it('refuses files typesetting cannot use', async () => {
+    await expect(submit(Buffer.from('%PDF-1.7 %%EOF'), 'edited.pdf')).rejects.toThrow(/can't be typeset/)
+    await expect(submit(Buffer.from('not a word file'), 'edited.docx')).rejects.toThrow()
+  })
+
+  it('cannot pull a paper back once it has left copy editing', async () => {
+    await submit(tinyDocx(), 'edited.docx')
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'PROOF_REVIEW' } })
+    await expect(editor.copyEdit.approve({ id: ceId })).rejects.toThrow(/no longer in copy editing/)
   })
 })
 

@@ -65,8 +65,8 @@ export default function CopyEditTaskPage() {
 
   const handleApprove = async () => {
     try {
-      await approveM.mutateAsync({ id })
-      toast.success('Copy edit approved — submission moved to Artwork Processing')
+      const { version } = await approveM.mutateAsync({ id })
+      toast.success(`Copy edit approved as manuscript v${version} — submission moved to Artwork Processing`)
       refetch()
     } catch (err: any) { toast.error(err.message ?? 'Failed to approve') }
   }
@@ -228,7 +228,7 @@ export default function CopyEditTaskPage() {
             <input
               type="file"
               className="sr-only"
-              accept=".docx,.doc,.odt,.rtf,.tex,.latex,.ltx,.md,.markdown,.txt,.pdf"
+              accept=".docx,.odt,.tex,.latex,.ltx,.md,.markdown,.txt,.zip,.7z"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
           </label>
