@@ -18,6 +18,11 @@ export interface CrossRefIssue {
   volume?:       number | null
   number?:       number | null
   year:          number
+  /** Special issues have a name, and often no volume or number. */
+  title?:        string | null
+  isSpecial?:    boolean
+  /** When the issue first came out. */
+  publishedAt?:  Date | null
   articles:      CrossRefArticle[]
 }
 
@@ -46,13 +51,24 @@ function formatTimestamp(d: Date): string {
          `${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}`
 }
 
-function personName(first: string, last: string, orcid: string | null | undefined, sequence: 'first' | 'additional'): string {
+// Crossref wants month, day, year in exactly that order, and rejects the
+// whole deposit otherwise.
+function dateParts(d: Date): string {
+  return `<month>${pad2(d.getMonth() + 1)}</month><day>${pad2(d.getDate())}</day><year>${d.getFullYear()}</year>`
+}
+
+type Person = { first: string; last: string; orcid?: string | null }
+
+// A surname is required, and an empty given name is invalid.
+function personName({ first, last, orcid }: Person, sequence: 'first' | 'additional'): string {
+  const surname = last.trim() || first.trim()
+  const given   = last.trim() ? first.trim() : ''
   const orcidEl = orcid
     ? `      <ORCID>https://orcid.org/${esc(orcid)}</ORCID>\n`
     : ''
+  const givenEl = given ? `      <given_name>${esc(given)}</given_name>\n` : ''
   return `    <person_name sequence="${sequence}" contributor_role="author">
-      <given_name>${esc(first.trim())}</given_name>
-      <surname>${esc(last.trim())}</surname>
+${givenEl}      <surname>${esc(surname)}</surname>
 ${orcidEl}    </person_name>`
 }
 
@@ -62,39 +78,44 @@ function splitName(full: string): [string, string] {
   return [parts.slice(0, -1).join(' '), parts[parts.length - 1]]
 }
 
-function buildDepositXml(issue: CrossRefIssue, now: Date): string {
-  const batchId = `pubflow-${randomUUID()}`
-  const ts      = formatTimestamp(now)
-  const year    = String(issue.year)
-  const month   = pad2(now.getMonth() + 1)
-  const day     = pad2(now.getDate())
+export function buildDepositXml(
+  issue: CrossRefIssue, now: Date,
+  depositorEmail: string, batchId = `pubflow-${randomUUID()}`,
+): string {
+  const ts = formatTimestamp(now)
+  // A numbered issue keeps its cover year, which can differ from the day it
+  // came out; month and day are then left out. Otherwise (special issues
+  // without a number) the date is simply when it came out.
+  const issueDate = issue.publishedAt ?? now
+  const numbered  = issue.volume != null || issue.number != null
+  const dateEl    = numbered && issue.year !== issueDate.getFullYear()
+    ? `<year>${issue.year}</year>`
+    : dateParts(issueDate)
 
   const issnEl   = issue.issn ? `  <issn media_type="electronic">${esc(issue.issn)}</issn>\n` : ''
   const volumeEl = issue.volume ? `    <journal_volume><volume>${issue.volume}</volume></journal_volume>\n` : ''
+  const titleEl  = issue.title && (issue.isSpecial || !numbered)
+    ? `        <titles><title>${esc(issue.title)}</title></titles>\n` : ''
   const issueEl  = issue.number ? `    <issue>${issue.number}</issue>\n` : ''
 
   const articleEls = issue.articles.map(art => {
     const pubD = art.pubDate
-    const contributors = [
-      personName(art.firstName, art.lastName, art.orcid, 'first'),
+    const people: Person[] = [
+      { first: art.firstName, last: art.lastName, orcid: art.orcid },
       ...art.coAuthors.map(co => {
-        const [givenName, surname] = splitName(co.name)
-        return personName(givenName, surname, co.orcid, 'additional')
+        const [first, last] = splitName(co.name ?? '')
+        return { first, last, orcid: co.orcid }
       }),
-    ].join('\n')
+    ].filter(p => p.first.trim() || p.last.trim())
+    const contributorsEl = people.length
+      ? `    <contributors>\n${people.map((p, i) => personName(p, i === 0 ? 'first' : 'additional')).join('\n')}\n    </contributors>\n`
+      : ''
 
-    return `  <journal_article publication_type="full_text" reference_distribution_opts="any">
+    return `  <journal_article publication_type="full_text">
     <titles>
       <title>${esc(art.title)}</title>
     </titles>
-    <contributors>
-${contributors}
-    </contributors>
-    <publication_date media_type="online">
-      <year>${pubD.getFullYear()}</year>
-      <month>${pad2(pubD.getMonth() + 1)}</month>
-      <day>${pad2(pubD.getDate())}</day>
-    </publication_date>
+${contributorsEl}    <publication_date media_type="online">${dateParts(pubD)}</publication_date>
     <doi_data>
       <doi>${esc(art.doi)}</doi>
       <resource>${esc(art.resourceUrl)}</resource>
@@ -112,7 +133,7 @@ ${contributors}
     <timestamp>${ts}</timestamp>
     <depositor>
       <depositor_name>${esc(issue.journalTitle)}</depositor_name>
-      <email_address>${esc('noreply@pubflow.local')}</email_address>
+      <email_address>${esc(depositorEmail)}</email_address>
     </depositor>
     <registrant>${esc(issue.doiPrefix)}</registrant>
   </head>
@@ -122,11 +143,7 @@ ${contributors}
         <full_title>${esc(issue.journalTitle)}</full_title>
 ${issnEl}      </journal_metadata>
       <journal_issue>
-        <publication_date media_type="online">
-          <year>${year}</year>
-          <month>${month}</month>
-          <day>${day}</day>
-        </publication_date>
+${titleEl}        <publication_date media_type="online">${dateEl}</publication_date>
 ${volumeEl}${issueEl}      </journal_issue>
 ${articleEls}
     </journal>
@@ -139,8 +156,8 @@ export async function depositToCrossRef(
   creds: CrossRefCredentials,
 ): Promise<{ queued: boolean; batchId: string; rawResponse: string }> {
   const now       = new Date()
-  const xml       = buildDepositXml(issue, now)
-  const batchId   = `pubflow-batch-${now.getTime()}`
+  const batchId   = `pubflow-${randomUUID()}`
+  const xml       = buildDepositXml(issue, now, creds.depositorEmail, batchId)
 
   const endpoint  = creds.testMode
     ? 'https://test.crossref.org/servlet/deposit'

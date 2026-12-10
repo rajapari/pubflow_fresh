@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Download, ExternalLink, FileText, RefreshCw } from 'lucide-react'
 import { trpc } from '@/components/providers'
 import { isValidOrcid } from '@pubflow/types'
-import { formatLongDate } from '@/lib/utils'
+import { formatLongDate, issueLabel } from '@/lib/utils'
 
 const FORMAT_LABEL: Record<string, string> = {
   PDF_PRINT: 'PDF (Print)',
@@ -127,7 +127,7 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
             </Link>
             {art.issue && (
               <span className="text-sm text-gray-400">
-                Vol. {art.issue.volume ?? '–'} No. {art.issue.number ?? '–'} ({art.issue.year})
+                {issueLabel(art.issue, art.publishedAt)}
               </span>
             )}
             {art.publication.issn && (

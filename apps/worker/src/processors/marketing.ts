@@ -124,7 +124,7 @@ export function buildSeoTags(sub: {
   abstract: string | null
   keywords: string[]
   doi: string | null
-  submittedAt: Date | null
+  publishedAt: Date | null
   authorNames: string[]
   publicationTitle: string
   issn: string | null
@@ -139,8 +139,8 @@ export function buildSeoTags(sub: {
   if (sub.issn) tags.push({ name: 'citation_issn', content: sub.issn })
   if (sub.doi) tags.push({ name: 'citation_doi', content: sub.doi })
   if (sub.abstract) tags.push({ name: 'description', content: sub.abstract.slice(0, 300) })
-  if (sub.submittedAt) {
-    tags.push({ name: 'citation_publication_date', content: sub.submittedAt.toISOString().slice(0, 10) })
+  if (sub.publishedAt) {
+    tags.push({ name: 'citation_publication_date', content: sub.publishedAt.toISOString().slice(0, 10) })
   }
   return tags
 }
@@ -175,7 +175,7 @@ async function runPromoKit(submissionId: string): Promise<Report> {
   // SEO tags are deterministic and always produced.
   const seoTags = buildSeoTags({
     title: sub.title, abstract: sub.abstract, keywords: sub.keywords,
-    doi: sub.doi, submittedAt: sub.submittedAt, authorNames,
+    doi: sub.doi, publishedAt: sub.publishedAt, authorNames,
     publicationTitle: sub.publication.title, issn: sub.publication.issn,
   })
 

@@ -12,6 +12,21 @@ export function formatLongDate(d: Date | string) {
   return new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'long', year:'numeric' }).format(new Date(d))
 }
 
+/** Where an article appeared, for public pages. A numbered issue keeps its
+ *  cover year: "Vol. 3 No. 2 (2026)". A special issue goes by its name and the
+ *  year the article came out: "Deep Learning Methods (2026)". */
+export function issueLabel(
+  issue: { volume?: number | null; number?: number | null; year: number; title?: string | null; isSpecial?: boolean },
+  publishedAt?: Date | string | null,
+) {
+  const numbers = [issue.volume != null && `Vol. ${issue.volume}`, issue.number != null && `No. ${issue.number}`]
+    .filter(Boolean).join(' ')
+  const byName = issue.isSpecial || !numbers
+  const year = byName && publishedAt ? new Date(publishedAt).getFullYear() : issue.year
+  const name = byName ? [issue.title || (issue.isSpecial ? 'Special issue' : ''), numbers].filter(Boolean).join(', ') : numbers
+  return name ? `${name} (${year})` : String(year)
+}
+
 export function formatBytes(bytes: number) {
   if (!bytes) return '0 B'
   const k = 1024, s = ['B','KB','MB','GB']

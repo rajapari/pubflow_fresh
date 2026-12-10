@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { articleUrl } from '../lib/public-url.js'
 import { prisma } from '../lib/prisma.js'
 
 function esc(s: string | null | undefined): string {
@@ -105,6 +106,7 @@ export async function oaiRoutes(app: FastifyInstance) {
         const articles = await prisma.submission.findMany({
           where,
           include: {
+            tenant:  { select: { slug: true } },
             author:  { select: { firstName: true, lastName: true } },
             publication: { select: { title: true, issn: true } },
             issue:   { select: { publishedAt: true } },
@@ -132,7 +134,7 @@ export async function oaiRoutes(app: FastifyInstance) {
             <dc:source>${esc(a.publication.title)}</dc:source>
             ${a.publication.issn ? `<dc:identifier>ISSN:${esc(a.publication.issn)}</dc:identifier>` : ''}
             ${a.doi ? `<dc:identifier>${esc(a.doi)}</dc:identifier>` : ''}
-            <dc:identifier>${esc(`${appUrl}/articles/${a.id}`)}</dc:identifier>
+            <dc:identifier>${esc(articleUrl(appUrl, a.tenant.slug, a))}</dc:identifier>
             <dc:date>${isoDate(pubDate)}</dc:date>
             <dc:type>article</dc:type>
             <dc:language>en</dc:language>
@@ -176,6 +178,7 @@ export async function oaiRoutes(app: FastifyInstance) {
             OR: [{ doi: id }, { id }],
           },
           include: {
+            tenant:      { select: { slug: true } },
             author:      { select: { firstName: true, lastName: true } },
             publication: { select: { title: true, issn: true } },
             issue:       { select: { publishedAt: true } },
@@ -204,7 +207,7 @@ export async function oaiRoutes(app: FastifyInstance) {
           ${article.abstract ? `<dc:description>${esc(article.abstract)}</dc:description>` : ''}
           <dc:source>${esc(article.publication.title)}</dc:source>
           ${article.doi ? `<dc:identifier>${esc(article.doi)}</dc:identifier>` : ''}
-          <dc:identifier>${esc(`${appUrl}/articles/${article.id}`)}</dc:identifier>
+          <dc:identifier>${esc(articleUrl(appUrl, article.tenant.slug, article))}</dc:identifier>
           <dc:date>${isoDate(pubDate)}</dc:date>
           <dc:type>article</dc:type>
         </oai_dc:dc>

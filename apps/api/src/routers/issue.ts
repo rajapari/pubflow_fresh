@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure, productionProcedure, inHouseProductionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
 import { QUEUES, NO_SUBMISSION_LIST_ROLES } from '@pubflow/types'
+import { articleUrl } from '../lib/public-url.js'
 import { depositToCrossRef, type CrossRefArticle } from '../lib/crossref.js'
 import { depositToPubMed } from '../lib/pubmed.js'
 import { submitToLulu } from '../lib/printod.js'
@@ -373,7 +374,7 @@ export const issueRouter = router({
             fromStatus:  'APPROVED',
             toStatus:    'PUBLISHED',
             performedBy: user.id,
-            note: `Published in issue: ${issue.title ?? `Vol. ${issue.volume} No. ${issue.number}`}`,
+            note: `Published in issue: ${issue.title || [issue.volume && `Vol. ${issue.volume}`, issue.number && `No. ${issue.number}`, issue.year].filter(Boolean).join(' ')}`,
           } })
           done.push(sub)
         }
@@ -408,8 +409,11 @@ export const issueRouter = router({
         const loginId  = settings!.crossrefLoginId    ?? process.env.CROSSREF_LOGIN_ID
         const loginPwd = settings!.crossrefLoginPassword ?? process.env.CROSSREF_LOGIN_PASSWORD
 
-        if (loginId && loginPwd) {
-          const appUrl  = process.env.APP_URL ?? 'https://app.pubflow.io'
+        // A DOI must lead to the article's real page, so never guess the site.
+        const appUrl = process.env.APP_URL
+        const owner  = await prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { slug: true } })
+
+        if (loginId && loginPwd && appUrl && owner) {
           const testMode = process.env.CROSSREF_TEST_MODE !== 'false'
 
           const articles: CrossRefArticle[] = publishable
@@ -421,7 +425,7 @@ export const issueRouter = router({
               lastName:    sub.author.lastName  ?? '',
               orcid:       (sub.author as any).orcid ?? null,
               coAuthors:   (Array.isArray((sub as any).coAuthors) ? (sub as any).coAuthors : []) as Array<{ name: string; orcid?: string }>,
-              resourceUrl: `${appUrl}/articles/${sub.id}`,
+              resourceUrl: articleUrl(appUrl, owner.slug, { id: sub.id, doi: doiMap.get(sub.id) }),
               pubDate:     now,
             }))
 
@@ -433,6 +437,9 @@ export const issueRouter = router({
               volume:       issue.volume,
               number:       issue.number,
               year:         issue.year,
+              title:        issue.title,
+              isSpecial:    issue.isSpecial,
+              publishedAt:  issue.publishedAt ?? now,
               articles,
             },
             {
@@ -452,7 +459,7 @@ export const issueRouter = router({
             })
             .catch(err => console.error('[CrossRef] Deposit error:', err.message))
         } else {
-          console.warn('[CrossRef] DOI registration enabled but no credentials found. Set crossrefLoginId/Password in settings or CROSSREF_LOGIN_ID/CROSSREF_LOGIN_PASSWORD env vars.')
+          console.warn('[CrossRef] DOI registration enabled but not configured. Set crossrefLoginId/Password in settings or CROSSREF_LOGIN_ID/CROSSREF_LOGIN_PASSWORD env vars, and APP_URL.')
         }
       }
 

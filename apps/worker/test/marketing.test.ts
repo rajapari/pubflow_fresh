@@ -43,7 +43,7 @@ describe('buildSeoTags (deterministic)', () => {
   it('emits Highwire + DC tags with authors, doi, issn, keywords', () => {
     const tags = buildSeoTags({
       title: 'T', abstract: 'A'.repeat(400), keywords: ['k1', 'k2'],
-      doi: '10.1234/x', submittedAt: new Date('2026-03-04T10:00:00Z'),
+      doi: '10.1234/x', publishedAt: new Date('2026-03-04T10:00:00Z'),
       authorNames: ['Jane Doe', 'Ko Li'],
       publicationTitle: 'J', issn: '1234-5678',
     })
@@ -59,7 +59,7 @@ describe('buildSeoTags (deterministic)', () => {
   it('omits optional tags when data is absent', () => {
     const tags = buildSeoTags({
       title: 'T', abstract: null, keywords: [], doi: null,
-      submittedAt: null, authorNames: [], publicationTitle: 'J', issn: null,
+      publishedAt: null, authorNames: [], publicationTitle: 'J', issn: null,
     })
     const names = tags.map((t) => t.name)
     expect(names).not.toContain('citation_doi')

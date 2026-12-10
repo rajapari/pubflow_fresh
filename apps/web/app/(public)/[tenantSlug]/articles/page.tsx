@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { FileText, Search, Rss } from 'lucide-react'
 import { trpc } from '@/components/providers'
+import { issueLabel } from '@/lib/utils'
 
 export default function ArticleListPage({ params, searchParams }: {
   params: { tenantSlug: string }
@@ -94,7 +95,7 @@ export default function ArticleListPage({ params, searchParams }: {
                   {((art.coAuthors as any[]) ?? []).map((co: any, i: number) => (
                     <span key={i}>, {co.name}</span>
                   ))}
-                  {art.issue && ` · Vol. ${art.issue.volume ?? '–'} No. ${art.issue.number ?? '–'} (${art.issue.year})`}
+                  {art.issue && ` · ${issueLabel(art.issue, art.publishedAt)}`}
                   {art.publication && ` · ${art.publication.title}`}
                 </p>
                 {art.abstract && (

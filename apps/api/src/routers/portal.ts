@@ -74,10 +74,10 @@ export const portalRouter = router({
         ctx.prisma.submission.findMany({
           where,
           select: {
-            id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, updatedAt: true,
+            id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, updatedAt: true, publishedAt: true,
             author:      { select: { firstName: true, lastName: true } },
             publication: { select: { id: true, title: true, issn: true } },
-            issue:       { select: { id: true, volume: true, number: true, year: true } },
+            issue:       { select: { id: true, volume: true, number: true, year: true, title: true, isSpecial: true } },
             // Retraction / concern flags for listings (the article page shows the text).
             notices:     { select: { type: true }, orderBy: { publishedAt: 'desc' } },
           },
@@ -102,7 +102,8 @@ export const portalRouter = router({
       if (!tenant) throw new TRPCError({ code: 'NOT_FOUND' })
 
       const s = await ctx.prisma.submission.findFirst({
-        where:  { tenantId: tenant.id, doi: input.doi, status: 'PUBLISHED' },
+        // Articles without a DOI are linked by their id.
+        where:  { tenantId: tenant.id, status: 'PUBLISHED', OR: [{ doi: input.doi }, { id: input.doi, doi: null }] },
         select: {
           id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, licenseType: true, publishedAt: true,
           fundingStatement: true, coiStatement: true, dataAvailabilityStatement: true,
@@ -110,7 +111,7 @@ export const portalRouter = router({
           publication: { select: { id: true, title: true, issn: true, setupFiles: imageFiles } },
           issue: {
             select: {
-              id: true, volume: true, number: true, year: true, publishedAt: true,
+              id: true, volume: true, number: true, year: true, title: true, isSpecial: true, publishedAt: true,
               setupFiles: { where: { kind: 'COVER' }, select: { id: true } },
             },
           },

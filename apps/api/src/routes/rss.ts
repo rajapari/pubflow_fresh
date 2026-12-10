@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { articleUrl } from '../lib/public-url.js'
 import { prisma } from '../lib/prisma.js'
 
 function esc(s: string | null | undefined): string {
@@ -44,7 +45,7 @@ export async function rssRoutes(app: FastifyInstance) {
 
     const items = articles.map(a => {
       const pubDate = (a.publishedAt ?? a.issue?.publishedAt ?? a.updatedAt).toUTCString()
-      const link    = a.doi ? `https://doi.org/${a.doi}` : `${appUrl}/${tenantSlug}/articles/${encodeURIComponent(a.doi ?? a.id)}`
+      const link    = a.doi ? `https://doi.org/${a.doi}` : articleUrl(appUrl, tenant.slug, a)
       return `
   <item>
     <title>${esc(a.title)}</title>

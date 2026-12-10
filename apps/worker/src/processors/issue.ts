@@ -165,7 +165,8 @@ export async function issueProcessor(job: Job) {
       publicationTitle: issue.publication.title,
       volume: issue.volume,
       number: issue.number,
-      year: issue.year,
+      // A special issue's planned year may not be the one it came out in.
+      year: issue.isSpecial && issue.publishedAt ? issue.publishedAt.getFullYear() : issue.year,
       issueTitle: issue.title,
     }
     const tocPdf = await renderToc(meta, entries)
