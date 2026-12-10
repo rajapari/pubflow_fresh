@@ -148,6 +148,33 @@ describe('vendor project manager', () => {
   })
 })
 
+describe('the author as proof reviewer', () => {
+  const ready = async (authorId?: string) => {
+    const sub = await mkSub('TYPESETTING', authorId ? { authorId } : {})
+    await prisma.output.create({
+      data: { submissionId: sub.id, format: 'PDF_PRINT', engine: 'LATEX', minioKey: 'x.pdf', status: 'COMPLETED', generatedAt: new Date(), preflightReport: { status: 'pass' } },
+    })
+    return sub
+  }
+
+  it.each(['section', 'vendorPm'])('%s can pick and assign them, and they can decide', async (who) => {
+    const sub = await ready()
+    const picked = await call(who).proofReview.assignableAuthor({ submissionId: sub.id })
+    expect(picked?.id).toBe(u['author']!.id)
+    const review = await call(who).proofReview.assign({ submissionId: sub.id, reviewerId: picked!.id })
+    await call('author').proofReview.submit({ id: review.id, status: 'NEEDS_REVISION', comments: 'Fix Table 2' })
+    const [mine] = await call('author').proofReview.listForSubmission({ submissionId: sub.id })
+    expect(mine).toMatchObject({ status: 'NEEDS_REVISION', comments: 'Fix Table 2' })
+    expect((await prisma.submission.findUniqueOrThrow({ where: { id: sub.id } })).status).toBe('TYPESETTING')
+  })
+
+  it("is only for their own paper, and authors can't use the picker", async () => {
+    const sub = await ready(u['reviewer']!.id)
+    await expect(call('section').proofReview.assign({ submissionId: sub.id, reviewerId: u['author']!.id })).rejects.toThrow(/paper's author/)
+    await expect(call('author').proofReview.assignableAuthor({ submissionId: sub.id })).rejects.toThrow(/Only editors/)
+  })
+})
+
 describe('supplementary files', () => {
   it('only approved ones are public, and only on a published article', async () => {
     const doi = `10.9999/${tag}-supp`

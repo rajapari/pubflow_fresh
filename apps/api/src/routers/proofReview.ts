@@ -44,8 +44,9 @@ export const proofReviewRouter = router({
 
       return reviews.map(r => ({
         ...r,
-        // Authors see minimal info during PROOF_REVIEW status
-        comments: isAuthor ? null : r.comments,
+        // Authors see minimal info during PROOF_REVIEW status — but always
+        // their own comments, when they were asked to check the proof.
+        comments: isAuthor && r.reviewerId !== ctx.user.id ? null : r.comments,
       }))
     }),
 
@@ -74,8 +75,24 @@ export const proofReviewRouter = router({
 
       return {
         ...review,
-        comments: isAuthor ? null : review.comments,
+        comments: isAuthor && !isReviewer ? null : review.comments,
       }
+    }),
+
+  // The paper's own author, for the Assign Reviewer picker. Separate from
+  // user.list, which is a staff directory (and vendor-only for vendors).
+  assignableAuthor: protectedProcedure
+    .input(z.object({ submissionId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      if (!['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN'].includes(ctx.user.role))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only editors can assign proof reviewers' })
+      const submission = await ctx.prisma.submission.findFirst({
+        where: { id: input.submissionId, tenantId: ctx.user.tenantId },
+        select: { author: { select: { id: true, firstName: true, lastName: true, status: true } } },
+      })
+      if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
+      const { status, ...author } = submission.author
+      return status === 'ACTIVE' ? author : null
     }),
 
   // Assign a proof reviewer
@@ -108,10 +125,15 @@ export const proofReviewRouter = router({
         where: { id: input.reviewerId, tenantId: ctx.user.tenantId },
       })
       if (!reviewer) throw new TRPCError({ code: 'NOT_FOUND', message: 'Reviewer not found' })
-      await assertAssignable(ctx.prisma, reviewer, submission.publicationId, ctx.user.vendorId)
+      // The paper's own author can always check the proof — they work for no
+      // vendor, so the vendor rules don't apply. Other authors can't: the
+      // paper isn't theirs to see.
+      if (reviewer.id !== submission.authorId) {
+        await assertAssignable(ctx.prisma, reviewer, submission.publicationId, ctx.user.vendorId)
 
-      if (!['SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF', 'PROOF_READER'].includes(reviewer.role)) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Proofs can only be assigned to a proofreader, production editor, section editor or editor-in-chief' })
+        if (!['SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF', 'PROOF_READER'].includes(reviewer.role)) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Proofs can only be assigned to the paper\'s author, a proofreader, production editor, section editor or editor-in-chief' })
+        }
       }
 
       // There is nothing to proof without an actual typeset PDF. This used to
@@ -283,7 +305,9 @@ export const proofReviewRouter = router({
 
       if (transition) {
         await dispatchStageBots(ctx.prisma, ctx.queues, review.submissionId, transition)
-        if (transition === 'TYPESETTING') {
+        // No need to email the author about corrections they just asked for.
+        const authorAskedForThem = updatedReview.submission.authorId === ctx.user.id && input.status !== 'APPROVED'
+        if (transition === 'TYPESETTING' && !authorAskedForThem) {
           const author = await ctx.prisma.user.findUniqueOrThrow({
             where: { id: updatedReview.submission.authorId }, select: { email: true },
           })

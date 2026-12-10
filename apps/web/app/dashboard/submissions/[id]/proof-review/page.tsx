@@ -59,6 +59,7 @@ export default function ProofReviewPage() {
     { role: 'PROOF_READER' },
     { enabled: isEditor }
   )
+  const authorQ = trpc.proofReview.assignableAuthor.useQuery({ submissionId }, { enabled: isEditor })
 
   const assignM   = trpc.proofReview.assign.useMutation()
   const submitM   = trpc.proofReview.submit.useMutation()
@@ -121,10 +122,15 @@ export default function ProofReviewPage() {
     } catch (err: any) { toast.error(err.message ?? 'Failed to assign reviewer') }
   }
 
+  // The paper's author comes first; skip them below if they're also staff.
+  const author = authorQ.data
   const allAssignees = [
-    ...(editorsQ.data ?? []),
-    ...(productionEditorsQ.data ?? []),
-    ...(proofReadersQ.data ?? []),
+    ...(author ? [{ ...author, role: 'AUTHOR' }] : []),
+    ...[
+      ...(editorsQ.data ?? []),
+      ...(productionEditorsQ.data ?? []),
+      ...(proofReadersQ.data ?? []),
+    ].filter(u => u.id !== author?.id),
   ]
 
   const outputLabel = (o: any) =>
