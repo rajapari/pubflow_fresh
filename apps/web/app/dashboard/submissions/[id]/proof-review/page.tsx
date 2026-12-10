@@ -14,7 +14,7 @@ import {
   CheckCircle, XCircle, RefreshCw, Download, UserPlus, Eye,
 } from 'lucide-react'
 
-const EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'SUPER_ADMIN']
+const EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'SUPER_ADMIN']
 const PDF_FORMATS = ['PDF_PRINT', 'PDF_WEB']
 const FORMAT_LABEL: Record<string, string> = {
   PDF_PRINT: 'PDF (Print)', PDF_WEB: 'PDF (Web)', HTML: 'HTML', EPUB: 'EPUB', JATS_XML: 'JATS XML',

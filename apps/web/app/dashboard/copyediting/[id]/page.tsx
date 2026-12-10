@@ -4,6 +4,7 @@ import React from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
+import { StyleReport } from '@/components/ui/StyleReport'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { toast } from 'sonner'
 import { Upload, CheckCircle, ArrowLeft, Download, RefreshCw } from 'lucide-react'
@@ -17,7 +18,20 @@ export default function CopyEditTaskPage() {
   const { user } = useAuth()
   const isEditor = !!user && isProductionManager(user.role as UserRole)
 
-  const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id })
+  // While a style check runs, look for its report (give up after 3 minutes).
+  const [styleRun, setStyleRun] = React.useState<{ previous?: string; until: number } | null>(null)
+  const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id }, { refetchInterval: styleRun ? 4000 : false })
+  // Through `any`: inferring the Json column here exceeds tsc's depth limit (TS2589).
+  const styleReport: unknown = (ce as any)?.botReport
+  const styleRanAt = (styleReport as { ranAt?: string } | null | undefined)?.ranAt
+  React.useEffect(() => {
+    if (styleRun && (styleRanAt !== styleRun.previous || Date.now() > styleRun.until)) setStyleRun(null)
+  }, [styleRun, styleRanAt])
+  React.useEffect(() => {
+    if (!styleRun) return
+    const t = setTimeout(() => setStyleRun(null), Math.max(0, styleRun.until - Date.now()))
+    return () => clearTimeout(t)
+  }, [styleRun])
 
   const [file, setFile]           = React.useState<File | null>(null)
   const [comments, setComments]   = React.useState('')
@@ -177,6 +191,14 @@ export default function CopyEditTaskPage() {
           </div>
         )
       )}
+
+      <StyleReport
+        copyEditId={id}
+        report={styleReport}
+        canRun={ce.status !== 'APPROVED' && (isEditor || ce.editorId === user?.id)}
+        waiting={!!styleRun}
+        onQueued={() => setStyleRun({ previous: styleRanAt, until: Date.now() + 180_000 })}
+      />
 
       {/* The copy editor's own submitted file — previously only the editor's
           review panel listed it, so after submitting it vanished from here. */}

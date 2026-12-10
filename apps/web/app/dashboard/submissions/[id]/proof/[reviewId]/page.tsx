@@ -88,7 +88,7 @@ export default function ProofWorkbenchPage() {
   // answerQuery only allows EDITOR_IN_CHIEF/SECTION_EDITOR (plus the author) —
   // narrower than workbench's `role.isEditor`, which also covers
   // PROOF_READER/TYPESETTER.
-  const canAnswerQuery = role.isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR'].includes(user?.role ?? '')
+  const canAnswerQuery = role.isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user?.role ?? '')
 
   const refresh = () => wb.refetch()
 
