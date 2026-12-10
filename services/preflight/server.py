@@ -35,6 +35,7 @@ from flask import Flask, request, jsonify
 
 from accessibility import check_epub, check_html, check_pdf
 from anonymize import anonymize
+from cover import make_cover
 from layout import check_layout
 
 app = Flask(__name__)
@@ -410,6 +411,19 @@ def accessibility_route():
         return jsonify({'report': check(data)})
     except Exception as e:  # noqa: BLE001
         return jsonify({'error': str(e)}), 500
+
+
+@app.route('/cover', methods=['POST'])
+def cover_route():
+    image, body = _file('image')
+    needed = ('pages', 'caliperUm', 'trimWidthMm', 'trimHeightMm', 'bleedMm', 'journal', 'issueLine')
+    if any(body.get(k) is None for k in needed):
+        return jsonify({'error': 'Missing one of: ' + ', '.join(needed)}), 400
+    try:
+        pdf, report = make_cover(body, image)
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': str(e)}), 500
+    return jsonify({'pdf': base64.b64encode(pdf).decode(), 'report': report})
 
 
 @app.route('/merge', methods=['POST'])

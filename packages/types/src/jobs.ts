@@ -243,6 +243,15 @@ export const IssueAssemblyJobSchema = z.object({
   // PDF_PRINT is for a printable issue file.
   pdfFormat: z.enum(['PDF_WEB', 'PDF_PRINT']).default('PDF_WEB'),
 })
+export const IssueCoverJobSchema = z.object({
+  type: z.literal('ISSUE_COVER'),
+  issueId: z.string().uuid(),
+  // Left out: counted from the issue PDF.
+  pages: z.number().int().min(2).max(3000).optional(),
+  // Thickness of one leaf, in thousandths of a millimetre.
+  caliperUm: z.number().int().min(30).max(500),
+})
+export type IssueCoverJob = z.infer<typeof IssueCoverJobSchema>
 export type IssueAssemblyJob = z.infer<typeof IssueAssemblyJobSchema>
 
 // ── Editorial intelligence (Phase C) ─────────────────────

@@ -168,3 +168,14 @@ export function copyrightStatement(
     : licence.customHolder
   return { holder, statement: `© ${year} ${holder}` }
 }
+
+// Typical thickness of one leaf, for working out a spine. Mills differ: the
+// printer's own figure wins.
+export const PAPER_STOCKS = [
+  { label: '80 gsm uncoated', caliperUm: 104 },
+  { label: '90 gsm uncoated', caliperUm: 115 },
+  { label: '100 gsm uncoated', caliperUm: 127 },
+  { label: '90 gsm silk', caliperUm: 76 },
+  { label: '115 gsm silk', caliperUm: 100 },
+  { label: '130 gsm gloss', caliperUm: 101 },
+] as const

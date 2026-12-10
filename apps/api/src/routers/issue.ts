@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure, productionProcedure, inHouseProductionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
-import { QUEUES, NO_SUBMISSION_LIST_ROLES } from '@pubflow/types'
+import { QUEUES, NO_SUBMISSION_LIST_ROLES, IssueCoverJobSchema } from '@pubflow/types'
 import { articleUrl } from '../lib/public-url.js'
 import { depositToCrossRef, type CrossRefArticle } from '../lib/crossref.js'
 import { depositToPubMed } from '../lib/pubmed.js'
@@ -96,6 +96,46 @@ export const issueRouter = router({
       return { url, compiledAt: issue.compiledAt, compileError: issue.compileError }
     }),
 
+
+  // Queue the print cover: back, spine and front on one sheet.
+  makeCover: inHouseProductionProcedure
+    .input(IssueCoverJobSchema.omit({ type: true }))
+    .mutation(async ({ ctx, input }) => {
+      const issue = await ctx.prisma.issue.findFirst({
+        where: { id: input.issueId, publication: { tenantId: ctx.user.tenantId } },
+        select: { id: true, compiledPdfKey: true },
+      })
+      if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
+      if (!input.pages && !issue.compiledPdfKey)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Put the issue together first, or enter the number of pages' })
+      await ctx.prisma.issue.update({ where: { id: issue.id }, data: { coverReport: { status: 'pending' } } })
+      await ctx.queues[QUEUES.ISSUE].add('issue-cover', { ...input, type: 'ISSUE_COVER' })
+      return { queued: true }
+    }),
+
+  // The printer's files: the issue PDF and its cover.
+  printFiles: protectedProcedure
+    .input(z.object({ issueId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      assertIssueReader(ctx.user)
+      const issue = await ctx.prisma.issue.findFirst({
+        where: { id: input.issueId, publication: { tenantId: ctx.user.tenantId } },
+        select: { compiledPdfKey: true, compiledAt: true, compileError: true, coverReport: true },
+      })
+      if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
+      const cover = issue.coverReport as {
+        status: 'pending' | 'done' | 'error'; error?: string; key?: string
+        pages?: number; spineMm?: number; widthMm?: number; heightMm?: number; warnings?: string[]
+      } | null
+      const sign = (key?: string | null) => (key ? ctx.minio.client.presignedGetObject(ctx.minio.bucket, key, 900) : null)
+      return {
+        issueUrl: await sign(issue.compiledPdfKey),
+        compiledAt: issue.compiledAt?.toISOString() ?? null,
+        compileError: issue.compileError,
+        coverUrl: await sign(cover?.status === 'done' ? cover.key : null),
+        cover: cover ? { ...cover, key: undefined, warnings: cover.warnings ?? [] } : null,
+      }
+    }),
 
   list: protectedProcedure
     .input(z.object({ publicationId: z.string().uuid() }))

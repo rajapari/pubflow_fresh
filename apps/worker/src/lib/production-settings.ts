@@ -14,19 +14,19 @@ export interface SubmissionProduction {
 }
 
 export async function settingsForSubmission(submissionId: string): Promise<SubmissionProduction> {
-  const sub = await prisma.submission.findUniqueOrThrow({
-    where: { id: submissionId },
+  const { publicationId } = await prisma.submission.findUniqueOrThrow({ where: { id: submissionId }, select: { publicationId: true } })
+  return settingsForPublication(publicationId)
+}
+
+export async function settingsForPublication(publicationId: string): Promise<SubmissionProduction> {
+  const pub = await prisma.publication.findUniqueOrThrow({
+    where: { id: publicationId },
     select: {
-      publication: {
-        select: {
-          id: true,
-          productionProfile: { select: { settings: true } },
-          publisher: { select: { id: true, name: true, productionProfile: { select: { settings: true } } } },
-        },
-      },
+      id: true,
+      productionProfile: { select: { settings: true } },
+      publisher: { select: { id: true, name: true, productionProfile: { select: { settings: true } } } },
     },
   })
-  const pub = sub.publication
   const { settings, source } = mergeProductionSettings(pub.publisher?.productionProfile?.settings, pub.productionProfile?.settings)
   return {
     settings, source,

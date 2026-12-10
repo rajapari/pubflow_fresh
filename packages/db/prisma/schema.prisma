@@ -461,6 +461,9 @@ model Issue {
   compiledPdfKey String?
   compiledAt     DateTime?
   compileError   String?
+  // Print cover: { status: 'pending'|'done'|'error', key, pages, spineMm,
+  // widthMm, heightMm, warnings, ranAt }.
+  coverReport    Json?
 
   // Special issue (collection): authors can submit to it while
   // acceptingSubmissions; its guest editors handle those papers.

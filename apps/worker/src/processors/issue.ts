@@ -8,6 +8,7 @@ import type { Job } from 'bullmq'
 import { IssueAssemblyJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
+import { coverProcessor } from './cover.js'
 
 const LATEX_URL     = process.env.LATEX_SERVICE_URL     ?? 'http://localhost:5003'
 const PREFLIGHT_URL = process.env.PREFLIGHT_SERVICE_URL ?? 'http://localhost:4200'
@@ -102,6 +103,7 @@ async function mergePdfs(parts: Buffer[]): Promise<{ pdf: Buffer; pageCount: num
 }
 
 export async function issueProcessor(job: Job) {
+  if (job.data?.type === 'ISSUE_COVER') return coverProcessor(job)
   const d = IssueAssemblyJobSchema.parse(job.data)
 
   try {

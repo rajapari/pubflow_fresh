@@ -13,6 +13,7 @@ import { StyleProfilesPanel } from '@/components/ui/StyleProfilesPanel'
 import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
 import { ProductionSettingsPanel } from '@/components/ui/ProductionSettingsPanel'
 import { SetupFilesPanel } from '@/components/ui/SetupFilesPanel'
+import { IssuePrintPanel } from '@/components/ui/IssuePrintPanel'
 import { SpecialIssuePanel } from '@/components/ui/SpecialIssuePanel'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Button } from '@/components/ui/Form'
@@ -416,7 +417,8 @@ export default function PublicationDetailPage() {
                     )}
 
                     {isExpanded && (
-                      <div className="border-t border-gray-100 px-5 py-4">
+                      <div className="space-y-5 border-t border-gray-100 px-5 py-4">
+                        <IssuePrintPanel issueId={issue.id} />
                         <SetupFilesPanel scope={{ issueId: issue.id }} kind="COVER" canEdit={canEditProduction} compact />
                       </div>
                     )}
