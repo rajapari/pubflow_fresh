@@ -201,6 +201,19 @@ export const PreflightJobSchema = z.object({
 })
 export type PreflightJob = z.infer<typeof PreflightJobSchema>
 
+// Layout and accessibility checks on any finished output. Same queue;
+// advisory only.
+export const OutputCheckJobSchema = z.object({
+  type: z.enum(['LAYOUT', 'ACCESSIBILITY']),
+  submissionId: z.string().uuid(),
+  outputId: z.string().uuid(),
+  inputMinioKey: z.string(),
+  kind: z.enum(['pdf', 'html', 'epub']),
+  // Findings from the LaTeX log, which only the compile step sees.
+  compile: z.array(z.object({ id: z.string(), label: z.string(), status: z.enum(['pass', 'warn']), detail: z.string() })).default([]),
+})
+export type OutputCheckJob = z.infer<typeof OutputCheckJobSchema>
+
 // LaTeX class names may only contain letters. Used by BOTH the template
 // generator (\ProvidesClass) and the typesetting router (documentClass +
 // .cls filename) — they must always agree or compilation breaks.

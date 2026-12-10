@@ -6,12 +6,14 @@ import { PandocJobSchema, QUEUES } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { getConnection } from '../lib/redis-connection.js'
+import { queueOutputChecks } from './output-checks.js'
 import { LICENSE_INFO, copyrightStatement } from '@pubflow/types'
 import { settingsForSubmission } from '../lib/production-settings.js'
 
 // JATS/EPUB outputs are validated before they may be published (Stage 11),
 // same chaining pattern latex/scribus use for preflight.
 const xmlvalidateQueue = new Queue(QUEUES.XMLVALIDATE, { connection: getConnection() })
+const preflightQueue = new Queue(QUEUES.PREFLIGHT, { connection: getConnection() })
 
 // Publication extras from the journal's production setup: the JATS tag
 // set, the article's copyright + licence in <permissions>, and for EPUB the
@@ -142,6 +144,8 @@ export async function pandocProcessor(job: Job) {
           inputMinioKey: outputKey,
         })
       }
+      if (!hasErrors && (d.outputFormat === 'html' || d.outputFormat === 'epub'))
+        await queueOutputChecks(preflightQueue, { submissionId: d.submissionId, outputId: d.outputId, inputMinioKey: outputKey, kind: d.outputFormat })
 
       // Record the conversion against the stage the paper is actually in —
       // this used to hard-code TYPESETTING, so a draft's history showed

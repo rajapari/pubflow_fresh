@@ -101,6 +101,23 @@ function ValidationNote({ report }: { report: any }) {
   )
 }
 
+// Layout and accessibility advice: only the points worth a look are listed.
+function CheckNote({ title, report }: { title: string; report: any }) {
+  if (!report?.status) return null
+  const issues = (Array.isArray(report.checks) ? report.checks : []).filter((c: any) => c.status === 'warn')
+  const row = 'mt-1.5 border-t border-gray-100 pt-1.5 text-xs'
+  if (report.status === 'error') return <p className={`${row} text-gray-500`}>{title} could not be checked</p>
+  if (!issues.length) return <p className={`${row} font-medium text-green-700`}>{title}: no problems found</p>
+  return (
+    <details className={row}>
+      <summary className="cursor-pointer font-medium text-amber-700">{title}: {issues.length} point{issues.length === 1 ? '' : 's'} to look at</summary>
+      <ul className="mt-1 space-y-0.5 text-gray-700">
+        {issues.map((c: any) => <li key={c.id}><span className="font-medium">{c.label}:</span> {c.detail}</li>)}
+      </ul>
+    </details>
+  )
+}
+
 export default function TypesettingPage() {
   const [statusTab, setStatusTab] = useState<string | undefined>(undefined)
   const [page, setPage]           = useState(1)
@@ -280,6 +297,8 @@ export default function TypesettingPage() {
                             </div>
                           </div>
                           <ValidationNote report={out.validationReport} />
+                          <CheckNote title="Page layout" report={out.layoutReport} />
+                          <CheckNote title="Accessibility" report={out.accessibilityReport} />
                           </div>
                         ))}
                       </div>

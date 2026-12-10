@@ -10,8 +10,10 @@ import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio } from '../lib/storage.js'
 import { ICC_PROFILES } from '@pubflow/types'
 import { settingsForSubmission } from '../lib/production-settings.js'
+import { outputCheckProcessor } from './output-checks.js'
 
 export async function preflightProcessor(job: Job) {
+  if (job.data?.type === 'LAYOUT' || job.data?.type === 'ACCESSIBILITY') return outputCheckProcessor(job)
   const d = PreflightJobSchema.parse(job.data)
   try {
     const pdf = await downloadFromMinio(d.inputMinioKey)

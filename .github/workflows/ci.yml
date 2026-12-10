@@ -133,6 +133,7 @@ jobs:
           python -m pytest services/preflight/test_server.py -q
           python -m pytest services/preflight/test_anonymize.py -q
           python -m pytest services/preflight/test_rules.py -q
+          python -m pytest services/preflight/test_output_checks.py -q
           python -m pytest services/image/test_server.py -q
           python -m pytest services/image/test_forensics.py -q
           python -m pytest services/image/test_vector.py -q

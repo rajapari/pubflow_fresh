@@ -1038,6 +1038,11 @@ model Output {
   // checks: [...], error?: string, ranAt: ISO string }.
   validationReport Json?
 
+  // Page layout (PDFs) and accessibility (PDF, HTML, EPUB): advice, shown to
+  // production staff. Shape { status: 'pass'|'warn'|'error', checks, ranAt }.
+  layoutReport        Json?
+  accessibilityReport Json?
+
   // Who started the job (typesetting.triggerJob). Validation warnings and
   // errors are emailed to them; NULL (system-started) falls back to the
   // journal's production staff.

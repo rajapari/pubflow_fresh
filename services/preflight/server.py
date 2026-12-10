@@ -33,7 +33,9 @@ import re
 import pikepdf
 from flask import Flask, request, jsonify
 
+from accessibility import check_epub, check_html, check_pdf
 from anonymize import anonymize
+from layout import check_layout
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB — print-ready PDFs
@@ -376,6 +378,37 @@ def preflight():
         report = run_preflight(pdf_bytes, rules)
         return jsonify({'report': report})
     except Exception as e:  # noqa: BLE001 — surface everything to the worker
+        return jsonify({'error': str(e)}), 500
+
+
+def _file(field):
+    data = request.get_json(silent=True) or {}
+    try:
+        return base64.b64decode(data.get(field) or '') or None, data
+    except Exception:
+        return None, data
+
+
+@app.route('/layout', methods=['POST'])
+def layout_route():
+    pdf, _ = _file('pdf')
+    if not pdf:
+        return jsonify({'error': 'Missing "pdf" (base64-encoded) in request body'}), 400
+    try:
+        return jsonify({'report': check_layout(pdf)})
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/accessibility', methods=['POST'])
+def accessibility_route():
+    data, body = _file('file')
+    check = {'pdf': check_pdf, 'html': check_html, 'epub': check_epub}.get(body.get('kind'))
+    if not data or not check:
+        return jsonify({'error': 'Send "file" (base64-encoded) and "kind" (pdf, html or epub)'}), 400
+    try:
+        return jsonify({'report': check(data)})
+    except Exception as e:  # noqa: BLE001
         return jsonify({'error': str(e)}), 500
 
 

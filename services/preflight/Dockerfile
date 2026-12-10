@@ -4,7 +4,7 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir flask pikepdf lxml pymupdf gunicorn
 
-COPY server.py anonymize.py ./
+COPY server.py anonymize.py layout.py accessibility.py ./
 
 RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser

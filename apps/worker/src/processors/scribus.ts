@@ -5,6 +5,7 @@ import { Queue } from 'bullmq'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { getConnection } from '../lib/redis-connection.js'
+import { queueOutputChecks } from './output-checks.js'
 import { settingsForSubmission, safeFontName } from '../lib/production-settings.js'
 
 const preflightQueue = new Queue(QUEUES.PREFLIGHT, { connection: getConnection() })
@@ -83,6 +84,8 @@ export async function scribusProcessor(job: Job) {
           inputMinioKey: outputKey,
         })
       }
+      if (!hasErrors)
+        await queueOutputChecks(preflightQueue, { submissionId: d.submissionId, outputId: d.outputId, inputMinioKey: outputKey, kind: 'pdf' })
 
       // Log workflow state change
       await prisma.workflowLog.create({
