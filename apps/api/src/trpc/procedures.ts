@@ -2,6 +2,7 @@ import { initTRPC, TRPCError } from '@trpc/server'
 import { ZodError } from 'zod'
 import { Prisma } from '@pubflow/db'
 import type { Context } from './context.js'
+import { hideBotReports } from '../lib/author-view.js'
 import type { UserRole } from '@pubflow/types'
 import {
   hasMinRole, isProductionManager, isSetupManager, isEditorialStaff, isIntegrityStaff,
@@ -9,20 +10,21 @@ import {
 } from '@pubflow/types'
 
 const t = initTRPC.context<Context>().create({
+  isDev: false,
   errorFormatter({ shape, error }) {
-    // tRPC's own default already omits shape.data.stack outside dev (gated
-    // on NODE_ENV internally), but that's an implicit library default this
-    // code never states — stripping it explicitly here means production
-    // safety doesn't depend on tRPC's internals staying the same, and
-    // reviewing this file is enough to confirm it rather than needing to
-    // check @trpc/server's source too. Error *messages* still reach the
-    // client either way (callers rely on them for validation feedback);
-    // only the Node stack trace (with local filesystem paths) is removed.
+    // Never send a stack trace (it has local file paths) to the browser, in
+    // any environment: this must not depend on NODE_ENV being set right.
+    // Error messages still go out (callers show them); the full error is
+    // logged on the server (plugins/trpc.ts).
     const { stack: _stack, ...dataWithoutStack } = shape.data
+    // An unexpected failure's own message is internal too (Prisma's quotes
+    // the source file and the query). Messages we wrote have no cause.
+    const unexpected = error.code === 'INTERNAL_SERVER_ERROR' && !!error.cause
     return {
       ...shape,
+      ...(unexpected ? { message: 'Something went wrong on our side. Please try again.' } : {}),
       data: {
-        ...(process.env.NODE_ENV === 'production' ? dataWithoutStack : shape.data),
+        ...dataWithoutStack,
         zodError: error.cause instanceof ZodError ? error.cause.flatten() : null,
       },
     }
@@ -49,9 +51,12 @@ const catchNotFound = middleware(async ({ next }) => {
   return result
 })
 
-const isAuth = catchNotFound.unstable_pipe(({ ctx, next }) => {
+const isAuth = catchNotFound.unstable_pipe(async ({ ctx, next }) => {
   if (!ctx.user) throw new TRPCError({ code: 'UNAUTHORIZED' })
-  return next({ ctx: { ...ctx, user: ctx.user as NonNullable<typeof ctx.user> } })
+  const user = ctx.user as NonNullable<typeof ctx.user>
+  const result = await next({ ctx: { ...ctx, user } })
+  // Bot reports never reach a paper's author or reviewers (lib/author-view.ts).
+  return result.ok ? { ...result, data: hideBotReports(result.data, user) } : result
 })
 
 const hasRole = (min: UserRole) =>

@@ -24,7 +24,7 @@ const noList = (role: string) => (NO_SUBMISSION_LIST_ROLES as readonly string[])
 /** A special issue the author may submit to: open, same journal. */
 async function assertSubmittableIssue(prisma: PrismaClient, publicationId: string, issueId: string) {
   const issue = await prisma.issue.findFirst({
-    where: { id: issueId, publicationId, isSpecial: true, acceptingSubmissions: true, publishedAt: null },
+    where: { id: issueId, publicationId, isSpecial: true, acceptingSubmissions: true },
     select: { submissionDeadline: true },
   })
   if (!issue) throw new TRPCError({ code: 'BAD_REQUEST', message: 'That special issue is not open for submissions' })
@@ -43,6 +43,7 @@ async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publ
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
+import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
 import { isProofApproved, assertPrintPreflightPassed } from '../lib/proof-gates.js'
 import {
@@ -884,7 +885,9 @@ export const submissionRouter = router({
         : []
       const nameById = new Map(users.map(u => [u.id, `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || u.email]))
 
-      return logs.map(log => ({
+      // A paper's author doesn't see what the bots reported about it.
+      const visible = seesNoReports(user, sub.authorId) ? authorLogs(logs) : logs
+      return visible.map(log => ({
         ...log,
         performedByName:
           log.performedBy === 'SYSTEM' ? 'System'

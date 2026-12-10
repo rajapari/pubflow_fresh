@@ -14,7 +14,7 @@ export const trpcPlugin = fp(
         createContext: (o: CreateFastifyContextOptions) => createContext(o, app),
         onError({ error, path }: { error: unknown; path?: string | undefined }) {
           if (error && typeof error === 'object' && 'code' in error && (error as any).code === 'INTERNAL_SERVER_ERROR')
-            app.log.error({ error, path }, 'tRPC error')
+            app.log.error({ err: error, path }, 'tRPC error') // 'err' is the key pino prints with its stack
         },
       },
     })

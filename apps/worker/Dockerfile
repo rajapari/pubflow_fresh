@@ -21,4 +21,6 @@ CMD ["pnpm", "dev"]
 FROM deps AS production
 COPY . .
 RUN pnpm --filter @pubflow/db db:generate && pnpm --filter @pubflow/worker build
+# After the build, which needs dev dependencies.
+ENV NODE_ENV=production
 CMD ["node", "apps/worker/dist/worker.js"]

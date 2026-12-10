@@ -53,4 +53,6 @@ EXPOSE 3000
 # Monorepo workspace builds mirror the repo-relative path in the standalone
 # output (apps/web/.next/standalone/apps/web/server.js), not a flat
 # .next/standalone/server.js — verified with a real local build, not assumed.
+# After the build, which needs dev dependencies.
+ENV NODE_ENV=production
 CMD ["node", "apps/web/.next/standalone/apps/web/server.js"]
