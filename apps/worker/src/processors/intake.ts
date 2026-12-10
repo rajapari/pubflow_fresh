@@ -184,9 +184,14 @@ export async function intakeProcessor(job: Job) {
     } as Prisma.InputJsonValue
 
     if (r.file.assetId) {
+      // Merge: the file's check results and review notes must survive.
+      const current = await prisma.asset.findUnique({ where: { id: r.file.assetId }, select: { metadata: true } })
       await prisma.asset.update({
         where: { id: r.file.assetId },
-        data:  { assetType: r.assetType, metadata },
+        data:  {
+          assetType: r.assetType,
+          metadata: { ...(current?.metadata as object | null ?? {}), ...(metadata as object) } as Prisma.InputJsonValue,
+        },
       })
       summary.updated++
     } else {

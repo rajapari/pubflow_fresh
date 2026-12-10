@@ -26,12 +26,34 @@ type Report = Record<string, unknown>
 const VISION_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
+// What the bytes actually are: the stored type describes the author's upload,
+// not the PNG preview made from it, and the AI refuses a mismatch.
+function sniffVisionType(b: Buffer): string | null {
+  if (b.length < 12) return null
+  if (b.readUInt32BE(0) === 0x89504e47) return 'image/png'
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg'
+  if (b.toString('latin1', 0, 4) === 'GIF8') return 'image/gif'
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
+/** The original if the AI can read it, otherwise the preview (e.g. a TIFF). */
+async function loadForVision(keys: (string | null)[]): Promise<{ mediaType: string; base64: string } | null> {
+  for (const key of keys) {
+    if (!key) continue
+    const buf = await downloadFromMinio(key)
+    const mediaType = sniffVisionType(buf)
+    if (mediaType && buf.length <= MAX_IMAGE_BYTES) return { mediaType, base64: buf.toString('base64') }
+  }
+  return null
+}
+
 async function runAltText(submissionId: string, assetId: string): Promise<Report> {
   const asset = await prisma.asset.findUniqueOrThrow({
     where: { id: assetId },
     select: {
       altText: true, mimeType: true, minioKey: true, minioKeyProcessed: true,
-      figureLabel: true, caption: true, assetType: true, metadata: true,
+      figureLabel: true, caption: true, assetType: true,
     },
   })
 
@@ -41,14 +63,13 @@ async function runAltText(submissionId: string, assetId: string): Promise<Report
   if (!aiEnabled()) {
     return { status: 'skipped', reason: 'AI not configured — alt-text drafting requires an Anthropic API key' }
   }
-  if (!VISION_MIME.has(asset.mimeType.toLowerCase())) {
-    return { status: 'skipped', reason: `Unsupported image type for vision: ${asset.mimeType}` }
+  // Vector artwork has no preview; don't download it just to look.
+  const originalUsable = VISION_MIME.has(asset.mimeType.toLowerCase())
+  if (!originalUsable && !asset.minioKeyProcessed) {
+    return { status: 'skipped', reason: `No viewable image (${asset.mimeType})` }
   }
-
-  const buf = await downloadFromMinio(asset.minioKeyProcessed ?? asset.minioKey)
-  if (buf.length > MAX_IMAGE_BYTES) {
-    return { status: 'skipped', reason: 'Image exceeds 5MB vision budget (use processed/thumbnail rendition)' }
-  }
+  const image = await loadForVision([originalUsable ? asset.minioKey : null, asset.minioKeyProcessed])
+  if (!image) return { status: 'skipped', reason: 'No viewable image under 5 MB' }
 
   const sub = await prisma.submission.findUniqueOrThrow({
     where: { id: submissionId }, select: { title: true },
@@ -68,18 +89,22 @@ async function runAltText(submissionId: string, assetId: string): Promise<Report
     {
       system: 'You write WCAG-compliant alt-text for scientific figures. Draft for human review.',
       maxTokens: 600,
-      images: [{ mediaType: asset.mimeType.toLowerCase(), base64: buf.toString('base64') }],
+      images: [image],
     },
   )
   if (!r?.altText?.trim()) return { status: 'error', error: 'AI returned no altText' }
 
   const altText = r.altText.trim().slice(0, 250)
+  // Re-read: the image check may have saved its results while the AI worked,
+  // and the author may have written their own text.
+  const now = await prisma.asset.findUniqueOrThrow({ where: { id: assetId }, select: { altText: true, metadata: true } })
+  if (now.altText?.trim()) return { status: 'skipped', reason: 'Author already provided alt-text' }
   await prisma.asset.update({
     where: { id: assetId },
     data: {
       altText,
       metadata: {
-        ...(asset.metadata as Record<string, unknown> ?? {}),
+        ...(now.metadata as Record<string, unknown> ?? {}),
         altTextDraft: {
           source: 'ai', needsReview: true,
           longDescription: r.longDescription ?? null,

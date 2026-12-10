@@ -100,6 +100,25 @@ describe('ALT_TEXT', () => {
     expect(meta.altTextDraft).toMatchObject({ source: 'ai', needsReview: true })
   })
 
+  it('tells the AI what the bytes are, not what the upload was called', async () => {
+    const asset = await makeAsset(null, 'image/jpeg') // really a PNG
+    stubAi({ altText: 'A chart.' })
+    await marketingProcessor({ data: { type: 'ALT_TEXT', submissionId: fx.submissionId, assetId: asset.id } } as Job)
+    const body = String((vi.mocked(fetch).mock.calls[0]![1] as RequestInit).body)
+    expect(body).toContain('image/png')
+    expect(body).not.toContain('image/jpeg')
+  })
+
+  it('drafts from the PNG preview when the original is a TIFF', async () => {
+    const asset = await makeAsset(null, 'image/tiff')
+    await prisma.asset.update({ where: { id: asset.id }, data: { minioKeyProcessed: asset.minioKey } })
+    stubAi({ altText: 'A chart.' })
+    const report = await marketingProcessor({
+      data: { type: 'ALT_TEXT', submissionId: fx.submissionId, assetId: asset.id },
+    } as Job)
+    expect(report).toMatchObject({ status: 'done' })
+  })
+
   it('skips non-vision mime types', async () => {
     process.env.ANTHROPIC_API_KEY_DEV = 'test-key'
     const asset = await makeAsset(null, 'application/postscript')

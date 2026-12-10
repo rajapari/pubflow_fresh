@@ -5,9 +5,33 @@ import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { settingsForSubmission } from '../lib/production-settings.js'
 
+const asRecord = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+
+// The bot measures and advises; people decide. A pass leaves the file PENDING
+// for an editor, and once someone has approved it or asked for a revision
+// (Asset.reviewedAt) its status is theirs: only the measurements change.
+async function saveResult(
+  assetId: string, minioKey: string, botStatus: 'PENDING' | 'NEEDS_REVISION' | 'REJECTED',
+  mergeMetadata: (current: Record<string, unknown>) => Record<string, unknown>,
+  data: Prisma.AssetUncheckedUpdateManyInput = {},
+) {
+  const current = await prisma.asset.findFirst({ where: { id: assetId, minioKey }, select: { metadata: true } })
+  if (!current) return // deleted, or replaced by a newer upload meanwhile
+  const all = { ...data, metadata: mergeMetadata(asRecord(current.metadata)) as Prisma.InputJsonValue }
+  const { count } = await prisma.asset.updateMany({
+    where: { id: assetId, minioKey, reviewedAt: null },
+    data: { ...all, status: botStatus },
+  })
+  if (!count) await prisma.asset.updateMany({ where: { id: assetId, minioKey }, data: all })
+}
+
 export async function imageProcessor(job: Job) {
   const d = ImageJobSchema.parse(job.data)
-  await prisma.asset.update({ where: { id: d.assetId }, data: { status: 'PROCESSING' } })
+  await prisma.asset.updateMany({
+    where: { id: d.assetId, minioKey: d.inputMinioKey, reviewedAt: null },
+    data: { status: 'PROCESSING' },
+  })
   try {
     const input = await downloadFromMinio(d.inputMinioKey)
     // Call Sharp/GIMP processing service (lightweight HTTP wrapper)
@@ -78,11 +102,9 @@ export async function imageProcessor(job: Job) {
     const wrongFormat = !!format && !accepted.includes(format)
     if (wrongFormat) validationIssues.push(`${format} files aren't accepted by this journal — send ${accepted.join(', ')}.`)
 
-    const finalStatus = validationIssues.length ? 'NEEDS_REVISION' : 'APPROVED'
-
-    const metadata = JSON.parse(JSON.stringify(result.metadata)) as Prisma.InputJsonValue
-    const augmentedMetadata = {
-      ...((metadata && typeof metadata === 'object') ? metadata : {}),
+    const passed = validationIssues.length === 0
+    const checked = {
+      ...asRecord(JSON.parse(JSON.stringify(result.metadata ?? {}))),
       validation: {
         needsDpiFix,
         needsColorFix,
@@ -97,21 +119,18 @@ export async function imageProcessor(job: Job) {
         wrongFormat,
         issues: validationIssues,
       },
-    } as Prisma.InputJsonValue
+    }
 
-    await prisma.asset.update({
-      where: { id: d.assetId },
-      data: {
-        status: finalStatus,
+    await saveResult(d.assetId, d.inputMinioKey, passed ? 'PENDING' : 'NEEDS_REVISION',
+      ({ error: _error, detail: _detail, ...current }) => ({ ...current, ...checked }),
+      {
         minioKeyProcessed: processedKey,
-        dpi,
-        width,
-        height,
+        dpi: dpi ?? null,
+        width: width ?? null,
+        height: height ?? null,
         colorMode,
-        metadata: augmentedMetadata,
         processedAt: new Date(),
-      },
-    })
+      })
 
     return { processedKey, issues: validationIssues }
   } catch (err) {
@@ -119,13 +138,8 @@ export async function imageProcessor(job: Job) {
     const error = unreadable
       ? 'The image could not be read — the file may be damaged or incomplete. Upload it again.'
       : 'The image check could not run. It will be retried automatically.'
-    await prisma.asset.update({
-      where: { id: d.assetId },
-      data: {
-        status: unreadable ? 'REJECTED' : 'PENDING',
-        metadata: { error, detail: err instanceof Error ? err.message : String(err) },
-      },
-    })
+    await saveResult(d.assetId, d.inputMinioKey, unreadable ? 'REJECTED' : 'PENDING',
+      current => ({ ...current, error, detail: err instanceof Error ? err.message : String(err) }))
     // An unreadable file fails the same way every time; anything else
     // (service down, network) may be transient and is worth retrying.
     throw unreadable ? new UnrecoverableError(error) : err

@@ -53,14 +53,39 @@ describe('imageProcessor (DB + live image service)', () => {
     expect(issues).toContain('Resolution unknown — the file has no DPI information. Print needs at least 300 dpi.')
   })
 
-  it('metadata-only tasks (no VALIDATE_*) approve regardless of actual DPI', async () => {
+  it('a file that passes waits for a person: the bot never approves', async () => {
     const key = await uploadFixture(`test-fixtures/${randomUUID()}/figure.png`, TINY_PNG, 'image/png')
     const asset = await makeAsset(key)
 
     await run(asset.id, key, ['EXTRACT_METADATA'])
 
     const reloaded = await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })
-    expect(reloaded.status).toBe('APPROVED')
+    expect(reloaded.status).toBe('PENDING')
+  })
+
+  it.each(['APPROVED', 'NEEDS_REVISION'] as const)('never overrides a person (%s), but still records measurements', async (status) => {
+    const key = await uploadFixture(`test-fixtures/${randomUUID()}/figure.png`, TINY_PNG, 'image/png')
+    const asset = await makeAsset(key)
+    await prisma.asset.update({
+      where: { id: asset.id },
+      data: { status, reviewedAt: new Date(), metadata: { rejectionReason: 'crop it' } },
+    })
+
+    // Low resolution would fail a fresh file; a pass would leave it PENDING.
+    await run(asset.id, key, status === 'APPROVED' ? ['VALIDATE_DPI', 'EXTRACT_METADATA'] : ['EXTRACT_METADATA'])
+
+    const reloaded = await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })
+    expect(reloaded.status).toBe(status)
+    expect(reloaded.width).toBe(1)
+    expect(reloaded.metadata).toMatchObject({ rejectionReason: 'crop it', validation: expect.any(Object) })
+  })
+
+  it('an unreadable file does not undo a person\'s approval either', async () => {
+    const key = await uploadFixture(`test-fixtures/${randomUUID()}/garbage.png`, Buffer.from('not an image'), 'image/png')
+    const asset = await makeAsset(key)
+    await prisma.asset.update({ where: { id: asset.id }, data: { status: 'APPROVED', reviewedAt: new Date() } })
+    await expect(run(asset.id, key, ['EXTRACT_METADATA'])).rejects.toThrow()
+    expect((await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })).status).toBe('APPROVED')
   })
 
   it('color-mode mismatch is flagged when a target is given', async () => {

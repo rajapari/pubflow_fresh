@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
-import { AssetReasons } from '@/components/ui/AssetReasons'
+import { AltText, AssetReasons } from '@/components/ui/AssetReasons'
 import { formatDate, formatBytes, labelFor } from '@/lib/utils'
 
 type AssetStatus = 'PENDING' | 'PROCESSING' | 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED'
@@ -132,6 +132,7 @@ export default function ArtworkPage() {
 
                     {asset.figureLabel && <p className="text-xs text-gray-600"><strong>Label:</strong> {asset.figureLabel}</p>}
                     {asset.caption    && <p className="text-xs text-gray-600"><strong>Caption:</strong> {asset.caption}</p>}
+                    <AltText asset={asset} />
 
                     <div className="mt-2 flex items-center gap-3 text-xs text-gray-400">
                       <span>Uploaded {formatDate(asset.uploadedAt)}</span>
@@ -165,7 +166,7 @@ export default function ArtworkPage() {
                   )}
                 </div>
 
-                <AssetReasons metadata={asset.metadata} className="mt-3 ml-14" />
+                <AssetReasons metadata={asset.metadata} status={asset.status} className="mt-3 ml-14" />
               </div>
             ))}
           </div>

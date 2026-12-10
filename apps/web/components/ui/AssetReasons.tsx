@@ -7,18 +7,32 @@ const TONE = {
   gray:  'bg-gray-50 border-gray-200 text-gray-600',
 } as const
 
-export function assetReasons(metadata: unknown): { tone: keyof typeof TONE; text: string }[] {
+export function assetReasons(metadata: unknown, status?: string): { tone: keyof typeof TONE; text: string }[] {
   const m = (metadata && typeof metadata === 'object' ? metadata : {}) as Record<string, any>
   const out: { tone: keyof typeof TONE; text: string }[] = []
   for (const issue of (m.validation?.issues ?? []) as string[]) out.push({ tone: 'amber', text: issue })
   if (m.error) out.push({ tone: 'red', text: String(m.error) })
   if (m.rejectionReason) out.push({ tone: 'amber', text: `Revision requested: ${m.rejectionReason}` })
+  if (status === 'PENDING' && m.validation && !m.validation.issues?.length && !m.error)
+    out.push({ tone: 'gray', text: 'Passed the automatic checks. Waiting for a person to review it.' })
   if (m.qa) out.push({ tone: 'gray', text: String(m.qa) })
   return out
 }
 
-export function AssetReasons({ metadata, className = '' }: { metadata: unknown; className?: string }) {
-  const items = assetReasons(metadata)
+/** Alt text, marked when a bot drafted it and nobody has checked it yet. */
+export function AltText({ asset }: { asset: { altText?: string | null; metadata?: unknown } }) {
+  if (!asset.altText) return null
+  const draft = (asset.metadata as { altTextDraft?: { needsReview?: boolean } } | null)?.altTextDraft?.needsReview
+  return (
+    <p className="text-xs text-gray-600">
+      <strong>Alt text:</strong> {asset.altText}
+      {draft && <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">AI draft, please check</span>}
+    </p>
+  )
+}
+
+export function AssetReasons({ metadata, status, className = '' }: { metadata: unknown; status?: string; className?: string }) {
+  const items = assetReasons(metadata, status)
   if (!items.length) return null
   return (
     <ul className={`space-y-1.5 ${className}`}>

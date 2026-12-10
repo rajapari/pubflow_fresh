@@ -6,7 +6,7 @@ import { trpc } from '@/lib/trpc-client'
 import { AssetUpload } from '@/components/ui/AssetUpload'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { AssetReasons } from '@/components/ui/AssetReasons'
+import { AltText, AssetReasons } from '@/components/ui/AssetReasons'
 import { Loader, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
@@ -15,7 +15,7 @@ import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 // the backend, but this page is reachable by the submission's own author
 // (to upload/manage their figures), who would otherwise see buttons that
 // always 403.
-const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF']
+const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'EDITOR_IN_CHIEF']
 
 export default function AssetsPage() {
   const params = useParams()
@@ -165,6 +165,7 @@ export default function AssetsPage() {
                         <span className="font-medium">Caption:</span> {asset.caption}
                       </p>
                     )}
+                    <AltText asset={asset} />
                     <div className="flex gap-4 text-xs text-gray-500 mt-2">
                       <span>Size: {(asset.fileSizeBytes / 1024 / 1024).toFixed(2)} MB</span>
                       {asset.dpi && <span>DPI: {asset.dpi}</span>}
@@ -176,7 +177,7 @@ export default function AssetsPage() {
                     </div>
                   </div>
 
-                  {asset.status === 'PENDING' && (
+                  {asset.status !== 'APPROVED' && asset.status !== 'PROCESSING' && (
                     <div className="flex gap-2">
                       {isAssetEditor && (
                         <>
@@ -210,7 +211,7 @@ export default function AssetsPage() {
                     </div>
                   )}
                 </div>
-                <AssetReasons metadata={asset.metadata} className="mt-3" />
+                <AssetReasons metadata={asset.metadata} status={asset.status} className="mt-3" />
               </div>
             ))
           ) : (

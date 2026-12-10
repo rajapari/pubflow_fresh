@@ -17,7 +17,13 @@ function assertAcceptedType(assetType: AssetType, mimeType: string, filename: st
   }
 }
 
-const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER']
+const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER']
+
+/** Drop notes that no longer apply, keeping everything else. */
+function metadataWithout(metadata: Prisma.JsonValue, ...keys: string[]): Prisma.InputJsonValue {
+  const m = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}
+  return Object.fromEntries(Object.entries(m).filter(([k]) => !keys.includes(k))) as Prisma.InputJsonValue
+}
 
 export const assetRouter = router({
   // List assets for a submission
@@ -48,7 +54,7 @@ export const assetRouter = router({
       const asset = await ctx.prisma.asset.findFirst({
         where: { id: input.id, submission: { tenantId: ctx.user.tenantId } },
         include: {
-          submission: true,
+          submission: { select: { id: true, title: true, status: true, authorId: true } },
           uploadedBy: { select: { id: true, email: true, firstName: true, lastName: true } },
         },
       })
@@ -203,6 +209,10 @@ export const assetRouter = router({
           caption: input.caption,
           uploadedAt: new Date(),
           status: 'PENDING',
+          // A new file needs a fresh look (and a fresh preview).
+          reviewedAt: null,
+          reviewedById: null,
+          minioKeyProcessed: null,
           metadata: qaNote,
         },
       })
@@ -285,7 +295,13 @@ export const assetRouter = router({
 
       return ctx.prisma.asset.update({
         where: { id: input.id },
-        data: { status: 'APPROVED' },
+        data: {
+          status: 'APPROVED',
+          // Recorded so the image-check bot can't undo it on a later run.
+          reviewedAt: new Date(),
+          reviewedById: ctx.user.id,
+          metadata: metadataWithout(existing.metadata, 'qa', 'rejectionReason', 'rejectedAt'),
+        },
       })
     }),
 
@@ -305,6 +321,8 @@ export const assetRouter = router({
         where: { id: input.id },
         data: {
           status: 'NEEDS_REVISION',
+          reviewedAt: new Date(),
+          reviewedById: ctx.user.id,
           // Merge, don't replace: the QA results stay visible beside the reason.
           metadata: {
             ...((existing.metadata && typeof existing.metadata === 'object' && !Array.isArray(existing.metadata))
