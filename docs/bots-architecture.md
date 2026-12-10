@@ -237,7 +237,7 @@ Supported manuals ✅: APA 7, Chicago 17, AMA 11, MLA 9, Vancouver/ICMJE, IEEE, 
 
 | Bot | Status | Notes |
 |---|---|---|
-| **Image QA Bot** | ✅ | `processors/image.ts` + `services/image` (Flask + Pillow, no ImageMagick/color-managed ICC transform — reports DPI/color-mode/embedded-ICC-name from the original, `VALIDATE_*` comparison against job targets happens worker-side). Tasks: `EXTRACT_METADATA`/`VALIDATE_DPI`/`VALIDATE_COLORMODE` (read-only), `GENERATE_THUMBNAIL` (max 400px, aspect preserved), `OPTIMIZE_WEB` (JPEG q82 if opaque, else PNG), `CONVERT_FORMAT` (fixed PNG default — job schema has no target-format field), `APPLY_ICC` (reports embedded profile only, not a real color-managed conversion — flagged in the response `errors[]` so this isn't mistaken for one). Auto-dispatched on `ARTWORK_PROCESSING` for every FIGURE/GRAPHICAL_ABSTRACT/COVER asset. |
+| **Image QA Bot** | ✅ | `processors/image.ts` + `services/image` (Flask + Pillow, no ImageMagick/color-managed ICC transform — reports DPI/color-mode/embedded-ICC-name from the original, `VALIDATE_*` comparison against job targets happens worker-side). Tasks: `EXTRACT_METADATA`/`VALIDATE_DPI`/`VALIDATE_COLORMODE` (read-only), `GENERATE_THUMBNAIL` (max 400px, aspect preserved), `OPTIMIZE_WEB` (JPEG q82 if opaque, else PNG), `CONVERT_FORMAT` (fixed PNG default — job schema has no target-format field), `APPLY_ICC` (reports embedded profile only, not a real color-managed conversion — flagged in the response `errors[]` so this isn't mistaken for one). Auto-dispatched on `ARTWORK_PROCESSING` for every FIGURE/GRAPHICAL_ABSTRACT/COVER asset. Never sets APPROVED (a pass stays PENDING for a person), and never changes the status of a file a person has decided on (`Asset.reviewedAt`). |
 | **Alt-Text Generator** | ✅ 🤖 | ALT_TEXT job on the `marketing` queue (auto on ARTWORK_PROCESSING for blank-alt visual assets): vision AI drafts ≤250-char WCAG alt-text + optional long description; never overwrites author text; draft flagged `needsReview` in Asset.metadata. |
 | **Vector Converter** | 🔜 | EPS/SVG → PDF/press-ready via penpot-exporter or Inkscape service. |
 | **Figure Permissions Checker** | 🔜 | Metadata/rules pass flagging third-party figures needing clearance. |
@@ -451,8 +451,9 @@ staff and guest editors. Tests: `apps/api/test/publishing-roles.test.ts`.
 **How automation logs these accounts in:** the browser client (`pubflow-web`)
 has `directAccessGrantsEnabled: false` — the password grant was disabled
 deliberately (it skipped Keycloak's own hosted login page, and with it
-MFA/brute-force lockout/password-reset, and the SPA stored the resulting
-token in `localStorage` and a JS-readable cookie). Real users and
+MFA/brute-force lockout/password-reset). Tokens are held in HttpOnly cookies
+set by the web server (`apps/web/lib/auth-server.ts`), never in page scripts'
+reach; the browser calls the API through `/api/trpc`. Real users and
 `e2e/login.spec.ts` go through the actual SSO redirect to Keycloak's hosted
 login page instead — the only path left. Scripts that need a token without
 a browser (`scripts/e2e-pressure-test.mjs`) use a separate client,

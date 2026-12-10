@@ -11,6 +11,8 @@ metadata:
     {{- end }}
     nginx.ingress.kubernetes.io/proxy-body-size: "500m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    # Signing in sets two session cookies, more than nginx's 4 KB default.
+    nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
 spec:
   {{- if .Values.ingress.tls }}
   tls:

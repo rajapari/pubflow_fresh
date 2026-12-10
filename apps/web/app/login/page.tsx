@@ -1,41 +1,31 @@
 'use client'
 
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Header } from '@/components/Header'
 import { Footer } from '@/components/Footer'
 import { toast } from 'sonner'
-import { useAuth } from '@/hooks/useAuth'
-import { rememberPostLoginRedirect } from '@/lib/auth'
+import { startSignIn } from '@/lib/auth'
 
 // SSO is the only login path, deliberately: the previous email/password
 // form posted the password straight to Keycloak via the resource-owner
 // password grant (ROPC) from this client — that skips Keycloak's own
 // hosted login page, and with it MFA, brute-force lockout, and the
-// password-reset flow, and the resulting token was stored in
-// localStorage and a JS-readable cookie. pubflow-web now has
+// password-reset flow. pubflow-web now has
 // directAccessGrantsEnabled: false in Keycloak, so that grant would be
 // rejected even if this form still existed.
 export default function LoginPage() {
-  const { login } = useAuth()
   const [isLoading, setIsLoading] = useState(false)
 
-  const handleSignIn = async () => {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(new URLSearchParams(window.location.search).has('error')) }, [])
+
+  const handleSignIn = () => {
     setIsLoading(true)
-    rememberPostLoginRedirect(new URLSearchParams(window.location.search).get('redirect'))
-    try {
-      await login()
-    } catch {
-      setIsLoading(false)
-      toast.error('Could not start sign-in. Please try again.')
-      return
-    }
-    // A successful call above navigates away and unmounts this page
-    // (Keycloak's own init()/login() redirect does this directly), so
-    // nothing below normally runs. If it's still here after a few
-    // seconds, the navigation never actually happened (Keycloak
-    // unreachable, a blocked redirect, etc.) — surface that instead of
-    // leaving the button disabled with no way out.
+    startSignIn(new URLSearchParams(window.location.search).get('redirect'))
+    // This navigates away, so nothing below normally runs. If the page is
+    // still here after a few seconds, the sign-in service never answered:
+    // say so instead of leaving the button disabled with no way out.
     setTimeout(() => {
       setIsLoading(false)
       toast.error('Could not reach the sign-in service. Please try again.')
@@ -53,6 +43,12 @@ export default function LoginPage() {
               <h1 className="text-3xl font-bold text-gray-900">Welcome Back</h1>
               <p className="mt-2 text-gray-600">Sign in to your PubFlow account</p>
             </div>
+
+            {failed && (
+              <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                Sign-in did not finish. Please try again.
+              </p>
+            )}
 
             <button
               onClick={handleSignIn}

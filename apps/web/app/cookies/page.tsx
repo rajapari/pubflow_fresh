@@ -9,12 +9,12 @@ export default function CookiesPage() {
         {
           title: 'Strictly Necessary',
           content:
-            'pubflow_token — your session credential, set after sign-in and required for every authenticated request; it expires automatically and is removed on logout. Keycloak, our identity provider, sets its own session cookies on the auth domain to keep single sign-on working. Without these, you cannot stay signed in.',
+            'pubflow_session and pubflow_refresh — your session, set after sign-in and required for every signed-in request. They expire automatically, are removed on logout, and cannot be read by scripts on the page. pubflow_login — used for a few minutes while you sign in. Keycloak, our identity provider, sets its own session cookies on the auth domain to keep single sign-on working. Without these, you cannot stay signed in.',
         },
         {
           title: 'Local Storage',
           content:
-            'The application keeps your session token and refresh token in browser local storage so the dashboard can silently renew your session instead of logging you out mid-task. These values never leave your browser except as credentials on requests to our own API and identity provider.',
+            'PubFlow does not keep your session or sign-in details in browser local storage.',
         },
         {
           title: 'What We Don’t Use',

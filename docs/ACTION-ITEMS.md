@@ -1,6 +1,6 @@
 # PubFlow — Action Items
 
-**As of 2026-12-08.** Replaces the 2026-07-19 list. Since then, the workflow has been through several rounds of browser testing and fixes: login/SSO, uploads, versioning, artwork QA, proof review, labels, and citation tags. The fixes are pushed to master and CI is green.
+**As of 2026-12-10.** Replaces the 2026-07-19 list. Since then, the workflow has been through several rounds of browser testing and fixes: login/SSO, uploads, versioning, artwork QA, proof review, labels, and citation tags. The fixes are pushed to master and CI is green.
 
 Status key: ✅ done · 🟡 partly done · ⏳ open · ⏸ on hold by decision · ❓ needs your confirmation
 
@@ -49,7 +49,15 @@ Found by reading the code against the workflow; none of these is fixed yet.
 | ✅ Fixed 2026-12-09 | ~~PDF preflight never recognised RGB images whose colour space is an indirect reference (how PyMuPDF and many tools write them).~~ | | |
 | ✅ Fixed 2026-12-08 | ~~Artwork editors are emailed using the **copy-edit assignment** template.~~ They now get their own "Artwork ready for review" email. | | |
 | Medium | SVG and EPS figures get **no quality check at all**, because the image service (Pillow) can't read them. They wait for manual approval, but nothing checks size, fonts or conversion. | Vector figures reach typesetting unchecked. | Vector Converter in §4 |
-| Medium | Login tokens (access and refresh) are kept in `localStorage`. | If any script injection (XSS) bug ever appears, sessions could be stolen. An existing design decision; review it before go-live. | `apps/web/lib/auth.ts` |
+| ✅ Fixed 2026-12-10 | ~~**Login tokens kept in `localStorage`.**~~ Tokens are now in cookies that page scripts can't read. Sign-in, renewal and sign-out run on the web server, and the browser reaches the API through `/api/trpc`. Everyone has to sign in once more after the update. | | |
+| ✅ Fixed 2026-12-10 | ~~**API errors returned stack traces.**~~ Never sent now, in any environment, and unexpected failures show a plain message. The full error goes to the server log. All three Docker images set `NODE_ENV=production`. | | |
+| ✅ Fixed 2026-12-10 | ~~**Authors could get the bot reports.**~~ Screening, similarity, rebuttal and compliance reports, and bot entries in the paper's history, no longer reach authors or reviewers, or an editor on their own paper. Authors still see their APC invoice. | | |
+| ✅ Fixed 2026-12-10 | ~~**The image-check bot overrode people.**~~ It never approves a file now: a pass waits for a person. Once someone approves a file or asks for a revision, the bot only updates its measurements. **Expect more files waiting on Artwork Review.** | | |
+| ✅ Fixed 2026-12-10 | ~~**No alt text was drafted.**~~ The bot sent PNG previews labelled as JPEG, and the AI refused them. Fixed; it also works for TIFF now. Drafts show on Artwork Review, marked for checking. | | |
+| ✅ Fixed 2026-12-10 | ~~**Vendor project managers couldn't assign proofreaders.**~~ The proof review page left their role out. | | |
+| ✅ Fixed 2026-12-10 | ~~**The copyediting style report was never shown.**~~ It's on the copy edit page, with a button to run it again. | | |
+| ✅ Fixed 2026-12-10 | ~~**Supplementary files were missing from public articles.**~~ Approved ones are listed there for download. | | |
+| ✅ Fixed 2026-12-10 | ~~**An issue could be published only once.**~~ Papers approved later can be added to a published issue and published. Each article keeps its own publication date. A special issue's call stays open after its first articles come out, until the deadline or until an editor closes it. | | |
 | Low | The promo kit's SEO tags use the **submission** date as the publication date and don't put authors in "Last, First" form. They don't match the portal's own tags, fixed 2026-12-08. | Unused today. Wrong if anyone uses them. | `apps/worker/src/processors/marketing.ts` (`buildSeoTags`) |
 | Low | The output-format list includes `WEASYPRINT` (engine), `BIBTEX` and `JSON_LD`, which can't actually be produced from the UI. | Dead options in the data model. | `schema.prisma`, typesetting |
 | Low | `docs/bots-architecture.md` roadmap table is out of date: Phase C/D still show 🔜 for things that are built. `PUBFLOW_AGENT_SPEC.md` still says "Phase 1 complete, 2–4 pending". | Misleading for anyone onboarding. | docs |

@@ -1,27 +1,25 @@
 'use client'
-import { useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { httpBatchLink, TRPCClientError } from '@trpc/client'
 import { createTRPCReact } from '@trpc/react-query'
 import type { AppRouter } from '../lib/trpc-types'
-import { getAuthToken, isTokenExpiredOrMissing, refreshAccessToken, clearAuthToken } from '@/lib/auth'
+import { clearLegacyTokens } from '@/lib/auth'
 
 export const trpc = createTRPCReact<AppRouter>()
 
-async function getValidToken(): Promise<string | null> {
-  if (!isTokenExpiredOrMissing()) return getAuthToken()
-  // Access token is missing or near expiry — try to refresh silently
-  const fresh = await refreshAccessToken()
-  if (!fresh) {
-    // Refresh token is also gone; clear everything and let the 401 propagate
-    clearAuthToken()
-    return null
-  }
-  return fresh
-}
-
 export function Providers({ children }: { children: React.ReactNode }) {
+  useEffect(clearLegacyTokens, [])
+
   const [qc] = useState(() => new QueryClient({
+    queryCache: new QueryCache({
+      // Signed out elsewhere, or the session ran out: check, and the
+      // dashboard sends the user to sign in (hooks/useAuth.ts).
+      onError: (error) => {
+        if (error instanceof TRPCClientError && error.data?.httpStatus === 401)
+          void qc.invalidateQueries({ queryKey: ['auth-session'] })
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 60_000,
@@ -44,12 +42,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [tc] = useState(() =>
     trpc.createClient({
       links: [httpBatchLink({
-        url: `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001'}/trpc`,
-        async headers() {
-          if (typeof window === 'undefined') return {}
-          const token = await getValidToken()
-          return token ? { Authorization: `Bearer ${token}` } : {}
-        },
+        // Our own server, which adds the access token (app/api/trpc).
+        url: '/api/trpc',
+        // Leave room for the cookies within Node's 16 KB header limit.
+        maxURLLength: 6000,
       })],
     })
   )

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { SESSION_COOKIE, REFRESH_COOKIE } from '@/lib/auth-cookies'
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
@@ -8,8 +9,9 @@ export function middleware(req: NextRequest) {
     return NextResponse.next()
   }
 
-  const token = req.cookies.get('pubflow_token')?.value
-  if (!token) {
+  // Only whether there is a session to try; the API checks it. The refresh
+  // cookie alone will do, since it can renew an expired session.
+  if (!req.cookies.has(SESSION_COOKIE) && !req.cookies.has(REFRESH_COOKIE)) {
     const loginUrl = req.nextUrl.clone()
     loginUrl.pathname = '/login'
     loginUrl.searchParams.set('redirect', pathname)

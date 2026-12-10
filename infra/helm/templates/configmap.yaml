@@ -14,6 +14,9 @@ data:
   NODE_ENV: "production"
   APP_URL: {{ .Values.config.appUrl | quote }}
   API_URL: {{ .Values.config.apiUrl | quote }}
+  # The web server calls the API inside the cluster (app/api/trpc), so the
+  # visitor's address reaches the API's per-visitor rate limit.
+  API_INTERNAL_URL: "http://pubflow-api"
   NEXT_PUBLIC_API_URL: {{ .Values.config.apiUrl | quote }}
 
   KEYCLOAK_URL: {{ .Values.config.keycloakUrl | quote }}
