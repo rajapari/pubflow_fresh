@@ -8,7 +8,11 @@ dist
 .turbo
 **/.turbo
 *.log
-.env
-.env.local
+# Every env file, at any depth: `COPY . .` would bake their secrets into the image.
+**/.env
+**/.env.*
+backups
+test-data
+**/*.tsbuildinfo
 apps/*/node_modules
 packages/*/node_modules

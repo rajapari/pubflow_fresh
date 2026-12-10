@@ -22,8 +22,10 @@ data:
   # scripts/e2e-pressure-test.mjs) that must NEVER be mirrored here. Both
   # copies do have directAccessGrantsEnabled: false on pubflow-web itself —
   # that part stays identical; only the extra test client doesn't.
+  # The file is written for localhost, and sign-in only works from the
+  # addresses it registers, so the real one is put in.
   realm-export.json: |
-{{ .Files.Get "files/keycloak-realm-export.json" | indent 4 }}
+{{ .Files.Get "files/keycloak-realm-export.json" | replace "http://localhost:3000" .Values.config.appUrl | indent 4 }}
 ---
 # PubFlow's own login theme (infra/helm/files/keycloak-theme/ — copied from
 # services/keycloak/themes/pubflow/login/, same reason as the realm export
@@ -90,14 +92,14 @@ spec:
                 secretKeyRef: { name: pubflow-secrets, key: KEYCLOAK_ADMIN_PASSWORD }
           ports:
             - containerPort: 8080
-            - containerPort: 9000  # management interface — /health/ready lives here
           volumeMounts:
             - name: realm-export
               mountPath: /opt/keycloak/data/import
             - name: pubflow-theme
               mountPath: /opt/keycloak/themes/pubflow/login
           readinessProbe:
-            httpGet: { path: /health/ready, port: 9000 }
+            # Keycloak 24 serves this on the main port; 9000 is 25 and later.
+            httpGet: { path: /health/ready, port: 8080 }
             initialDelaySeconds: 30
             periodSeconds: 10
           resources:

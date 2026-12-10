@@ -49,6 +49,10 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
 RUN pnpm --filter @pubflow/db db:generate
 # Standalone output is opt-in (see next.config.mjs) — only this image needs it.
 RUN NEXT_STANDALONE=1 pnpm --filter @pubflow/web build
+# The standalone output leaves these out; without them every page loads with
+# no styles and no scripts.
+RUN cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static && \
+    if [ -d apps/web/public ]; then cp -r apps/web/public apps/web/.next/standalone/apps/web/public; fi
 EXPOSE 3000
 # Monorepo workspace builds mirror the repo-relative path in the standalone
 # output (apps/web/.next/standalone/apps/web/server.js), not a flat
