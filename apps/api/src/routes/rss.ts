@@ -43,7 +43,7 @@ export async function rssRoutes(app: FastifyInstance) {
       : `${process.env.API_URL ?? 'http://localhost:3001'}/rss/${tenantSlug}`
 
     const items = articles.map(a => {
-      const pubDate = (a.issue?.publishedAt ?? a.updatedAt).toUTCString()
+      const pubDate = (a.publishedAt ?? a.issue?.publishedAt ?? a.updatedAt).toUTCString()
       const link    = a.doi ? `https://doi.org/${a.doi}` : `${appUrl}/${tenantSlug}/articles/${encodeURIComponent(a.doi ?? a.id)}`
       return `
   <item>
@@ -58,7 +58,7 @@ export async function rssRoutes(app: FastifyInstance) {
     }).join('')
 
     const lastBuildDate = articles[0]
-      ? (articles[0].issue?.publishedAt ?? articles[0].updatedAt).toUTCString()
+      ? (articles[0].publishedAt ?? articles[0].issue?.publishedAt ?? articles[0].updatedAt).toUTCString()
       : new Date().toUTCString()
 
     reply.header('Content-Type', 'application/rss+xml; charset=utf-8')

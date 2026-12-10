@@ -82,8 +82,8 @@ export async function generateMetadata(
     other: {
       citation_title: art.title,
       ...(authorNames.length > 0 ? { citation_author: authorNames } : {}),
-      ...(art.issue?.publishedAt
-        ? { citation_publication_date: new Date(art.issue.publishedAt).toISOString().slice(0, 10) }
+      ...(art.publishedAt
+        ? { citation_publication_date: new Date(art.publishedAt).toISOString().slice(0, 10) }
         : {}),
       ...(art.publication?.title ? { citation_journal_title: art.publication.title } : {}),
       ...(art.publication?.issn ? { citation_issn: art.publication.issn } : {}),

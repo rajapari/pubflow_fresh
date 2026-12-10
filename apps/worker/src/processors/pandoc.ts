@@ -22,11 +22,14 @@ async function publicationExtras(submissionId: string, outputFormat: string): Pr
   const sub = await prisma.submission.findUniqueOrThrow({
     where: { id: submissionId },
     select: {
-      licenseType: true, issueId: true,
+      licenseType: true, issueId: true, publishedAt: true,
       issue: { select: { year: true, publishedAt: true } },
     },
   })
-  const year = sub.issue?.publishedAt?.getFullYear() ?? sub.issue?.year ?? new Date().getFullYear()
+  // A paper joining an issue that is already out gets this year, not the
+  // year the issue's first articles appeared.
+  const thisYear = new Date().getFullYear()
+  const year = sub.publishedAt?.getFullYear() ?? (sub.issue?.publishedAt ? thisYear : sub.issue?.year ?? thisYear)
   const { holder, statement } = copyrightStatement(prod.settings.licence, year, prod.publisherName)
   const metadata: Record<string, unknown> = {
     copyright: { statement, year: String(year), holder },

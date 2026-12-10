@@ -104,7 +104,7 @@ export const portalRouter = router({
       const s = await ctx.prisma.submission.findFirst({
         where:  { tenantId: tenant.id, doi: input.doi, status: 'PUBLISHED' },
         select: {
-          id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, licenseType: true,
+          id: true, title: true, abstract: true, keywords: true, doi: true, coAuthors: true, licenseType: true, publishedAt: true,
           fundingStatement: true, coiStatement: true, dataAvailabilityStatement: true,
           author:      { select: { firstName: true, lastName: true, orcid: true, affiliation: true } },
           publication: { select: { id: true, title: true, issn: true, setupFiles: imageFiles } },
@@ -125,15 +125,25 @@ export const portalRouter = router({
             select:  { id: true, format: true, fileSizeBytes: true, createdAt: true },
             orderBy: { createdAt: 'desc' },
           },
+          // Supplementary files an editor has approved.
+          assets: {
+            where:   { assetType: 'SUPPLEMENTARY', status: 'APPROVED' },
+            select:  { id: true, filename: true, fileSizeBytes: true, figureLabel: true, caption: true },
+            orderBy: { uploadedAt: 'asc' },
+          },
         },
       })
       if (!s) throw new TRPCError({ code: 'NOT_FOUND' })
 
       const { settings, publisher } = await journalProductionSettings(ctx.prisma, tenant.id, s.publication.id)
-      const year = s.issue?.publishedAt?.getFullYear() ?? s.issue?.year ?? new Date().getFullYear()
-      const { publication: { setupFiles, ...publication }, issue, ...rest } = s
+      // An article's own date: a later round of its issue publishes later.
+      const publishedAt = s.publishedAt ?? s.issue?.publishedAt ?? null
+      const year = publishedAt?.getFullYear() ?? s.issue?.year ?? new Date().getFullYear()
+      const { publication: { setupFiles, ...publication }, issue, assets, ...rest } = s
       return {
         ...rest,
+        publishedAt,
+        supplementary: assets,
         coAuthors: publicCoAuthors(s.coAuthors),
         publication: {
           ...publication,
@@ -160,6 +170,25 @@ export const portalRouter = router({
       if (!output) throw new TRPCError({ code: 'NOT_FOUND' })
       const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, output.minioKey, 3600)
       return { url, format: output.format }
+    }),
+
+  // Same for an approved supplementary file, saved under its own name.
+  supplementaryDownloadUrl: publicProcedure
+    .input(z.object({ tenantSlug: z.string(), assetId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const asset = await ctx.prisma.asset.findFirst({
+        where: {
+          id: input.assetId, assetType: 'SUPPLEMENTARY', status: 'APPROVED',
+          submission: { tenant: { slug: input.tenantSlug }, status: 'PUBLISHED' },
+        },
+        select: { minioKey: true, filename: true },
+      })
+      if (!asset) throw new TRPCError({ code: 'NOT_FOUND' })
+      const name = encodeURIComponent(asset.filename).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+      const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, asset.minioKey, 3600, {
+        'response-content-disposition': `attachment; filename*=UTF-8''${name}`,
+      })
+      return { url }
     }),
 
   // Logos and covers are public by nature (journal home page, article page);

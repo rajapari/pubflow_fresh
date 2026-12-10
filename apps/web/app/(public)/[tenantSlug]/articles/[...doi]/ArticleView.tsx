@@ -36,6 +36,46 @@ function OutputDownload({ tenantSlug, outputId, format }: { tenantSlug: string; 
   )
 }
 
+function formatSize(bytes: number) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+interface SupplementaryFile { id: string; filename: string; fileSizeBytes: number; figureLabel: string | null; caption: string | null }
+
+function SupplementaryDownload({ tenantSlug, file }: { tenantSlug: string; file: SupplementaryFile }) {
+  const utils = trpc.useUtils()
+  const [state, setState] = useState<'idle' | 'loading' | 'failed'>('idle')
+
+  async function download() {
+    setState('loading')
+    try {
+      const { url } = await utils.portal.supplementaryDownloadUrl.fetch({ tenantSlug, assetId: file.id }, { staleTime: 0 })
+      window.location.href = url
+      setState('idle')
+    } catch { setState('failed') }
+  }
+
+  return (
+    <li className="flex items-start justify-between gap-4 rounded-lg border border-gray-200 px-4 py-3">
+      <div className="min-w-0 text-sm">
+        <p className="break-words font-medium text-gray-800">{file.figureLabel || file.filename}</p>
+        {file.figureLabel && <p className="break-words text-xs text-gray-500">{file.filename}</p>}
+        {file.caption && <p className="mt-0.5 text-xs text-gray-600">{file.caption}</p>}
+        {state === 'failed' && <p className="mt-0.5 text-xs text-red-600">Could not download this file. Please try again.</p>}
+      </div>
+      <button
+        onClick={download}
+        disabled={state === 'loading'}
+        aria-label={`Download ${file.filename}`}
+        className="flex shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-50"
+      >
+        {state === 'loading' ? <RefreshCw size={14} className="animate-spin" /> : <Download size={14} />}
+        {formatSize(file.fileSizeBytes)}
+      </button>
+    </li>
+  )
+}
+
 export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: string }) {
   const articleQ = trpc.portal.article.useQuery({ tenantSlug, doi })
 
@@ -57,6 +97,7 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
 
   const art     = articleQ.data as any
   const outputs = (art.outputs as any[]) ?? []
+  const supplementary = (art.supplementary as SupplementaryFile[]) ?? []
   const coAuthors = (art.coAuthors as any[]) ?? []
 
   return (
@@ -149,8 +190,8 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
 
         {/* Published date + DOI */}
         <div className="mt-3 flex flex-wrap gap-4 text-xs text-gray-400">
-          {art.issue?.publishedAt && (
-            <span>Published {new Date(art.issue.publishedAt).toLocaleDateString('en-GB', { year:'numeric', month:'long', day:'numeric' })}</span>
+          {art.publishedAt && (
+            <span>Published {new Date(art.publishedAt).toLocaleDateString('en-GB', { year:'numeric', month:'long', day:'numeric' })}</span>
           )}
           {art.doi && (
             <a href={`https://doi.org/${art.doi}`} target="_blank" rel="noopener noreferrer"
@@ -194,6 +235,15 @@ export function ArticleView({ tenantSlug, doi }: { tenantSlug: string; doi: stri
                 />
               ))}
             </div>
+          </section>
+        )}
+
+        {supplementary.length > 0 && (
+          <section className="mt-8">
+            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">Supplementary material</h2>
+            <ul className="space-y-2">
+              {supplementary.map(f => <SupplementaryDownload key={f.id} tenantSlug={tenantSlug} file={f} />)}
+            </ul>
           </section>
         )}
 

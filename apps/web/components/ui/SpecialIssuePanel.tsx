@@ -35,7 +35,6 @@ export function SpecialIssuePanel({ issue, canManage, onChange }: Props) {
   const current = issue.guestEditors?.map(g => g.user) ?? []
   const name = (u: { firstName?: string | null; lastName?: string | null; email: string }) =>
     u.firstName || u.lastName ? `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() : u.email
-  const published = !!issue.publishedAt
 
   async function save() {
     try {
@@ -87,7 +86,7 @@ export function SpecialIssuePanel({ issue, canManage, onChange }: Props) {
               {` · ${issue._count?.targeted ?? 0} submitted to it`}
             </p>
           </div>
-          {!published && <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Edit call</Button>}
+          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Edit call</Button>
         </div>
       )}
 

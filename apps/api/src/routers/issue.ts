@@ -175,9 +175,14 @@ export const issueRouter = router({
       })
       if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
       if (issue.publication.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
-      if (issue.publishedAt) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot edit a published issue' })
 
       const { id, ...data } = input
+      // Once articles are out, the issue's identity is fixed. A special
+      // issue's call can still be changed, extended or closed.
+      const CALL_FIELDS = ['acceptingSubmissions', 'description', 'submissionDeadline']
+      if (issue.publishedAt && Object.entries(data).some(([k, v]) => v !== undefined && !CALL_FIELDS.includes(k)))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot edit a published issue' })
+
       return ctx.prisma.issue.update({ where: { id }, data })
     }),
 
@@ -220,7 +225,7 @@ export const issueRouter = router({
         where: {
           publicationId: input.publicationId,
           publication: { tenantId: ctx.user.tenantId },
-          isSpecial: true, acceptingSubmissions: true, publishedAt: null,
+          isSpecial: true, acceptingSubmissions: true,
           OR: [{ submissionDeadline: null }, { submissionDeadline: { gt: new Date() } }],
         },
         select: { id: true, title: true, description: true, submissionDeadline: true, volume: true, number: true, year: true },
@@ -280,7 +285,13 @@ export const issueRouter = router({
       })
       if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
       if (issue.publication.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
-      if (issue.publishedAt) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot modify a published issue' })
+      const sub = await ctx.prisma.submission.findFirst({
+        where: { id: input.submissionId, issueId: input.issueId, tenantId: ctx.user.tenantId },
+        select: { status: true },
+      })
+      if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'That article is not in this issue' })
+      if (sub.status === 'PUBLISHED')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'A published article stays in its issue' })
 
       return ctx.prisma.submission.update({
         where: { id: input.submissionId },
@@ -288,6 +299,9 @@ export const issueRouter = router({
       })
     }),
 
+  // Publishes the issue's approved articles. May be run again later: papers
+  // approved since (e.g. late in a special issue's call) join the same issue,
+  // and those already out are left alone.
   publish: chiefEditorProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
@@ -302,18 +316,23 @@ export const issueRouter = router({
       })
       if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
       if (issue.publication.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
-      if (issue.publishedAt) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Issue already published' })
       if (!issue.submissions.length)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Issue has no submissions' })
 
-      const publishable = issue.submissions.filter(s => s.status === 'APPROVED')
-      if (!publishable.length)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'No APPROVED submissions to publish' })
+      const approved = issue.submissions.filter(s => s.status === 'APPROVED')
+      if (!approved.length) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: issue.publishedAt
+            ? 'Every article in this issue that is ready is already published'
+            : 'No APPROVED submissions to publish',
+        })
+      }
 
       // The JATS XML/EPUB validator's report used to be written and never
       // read, so an article whose XML failed validation could still be
       // published and deposited.
-      const problems = await publishValidationProblems(prisma, publishable)
+      const problems = await publishValidationProblems(prisma, approved)
       if (problems.length) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
@@ -331,33 +350,37 @@ export const issueRouter = router({
       // Build DOI strings before the transaction so we can include them
       const doiMap = new Map<string, string>()
       if (doiEnabled) {
-        for (const sub of publishable) {
-          doiMap.set(sub.id, `${settings!.doiPrefix}/${year}.${sub.id.slice(0, 8)}`)
+        for (const sub of approved) {
+          doiMap.set(sub.id, sub.doi ?? `${settings!.doiPrefix}/${year}.${sub.id.slice(0, 8)}`)
         }
       }
 
-      // Mark issue as published + all APPROVED submissions → PUBLISHED
-      await prisma.$transaction([
-        prisma.issue.update({
-          where: { id: input.id },
-          data:  { publishedAt: now },
-        }),
-        ...publishable.map(sub =>
-          prisma.submission.update({
-            where: { id: sub.id },
-            data: {
-              status: 'PUBLISHED',
-              doi:    doiMap.get(sub.id),
-              workflowLogs: { create: {
-                fromStatus:  'APPROVED',
-                toStatus:    'PUBLISHED',
-                performedBy: user.id,
-                note: `Published in issue: ${issue.title ?? `Vol. ${issue.volume} No. ${issue.number}`}`,
-              }},
-            },
+      // All APPROVED submissions → PUBLISHED. Each is claimed by its status,
+      // so a double click (or a paper sent back meanwhile) can't publish,
+      // notify or deposit anything twice. The issue keeps the date of its
+      // first round.
+      const publishable = await prisma.$transaction(async (tx) => {
+        await tx.issue.updateMany({ where: { id: input.id, publishedAt: null }, data: { publishedAt: now } })
+        const done: typeof approved = []
+        for (const sub of approved) {
+          const { count } = await tx.submission.updateMany({
+            where: { id: sub.id, status: 'APPROVED', issueId: input.id },
+            data:  { status: 'PUBLISHED', publishedAt: now, doi: doiMap.get(sub.id) },
           })
-        ),
-      ])
+          if (!count) continue
+          await tx.workflowLog.create({ data: {
+            submissionId: sub.id,
+            fromStatus:  'APPROVED',
+            toStatus:    'PUBLISHED',
+            performedBy: user.id,
+            note: `Published in issue: ${issue.title ?? `Vol. ${issue.volume} No. ${issue.number}`}`,
+          } })
+          done.push(sub)
+        }
+        if (!done.length)
+          throw new TRPCError({ code: 'CONFLICT', message: 'These articles have just been published. Reload the page.' })
+        return done
+      }, { timeout: 30_000 })
 
       // Orchestrator contract: every transition-performing mutation dispatches
       // stage bots for the target status (was missing here — gap fix; bulk

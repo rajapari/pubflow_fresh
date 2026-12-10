@@ -120,7 +120,7 @@ export async function oaiRoutes(app: FastifyInstance) {
 
         const appUrl = process.env.APP_URL ?? 'http://localhost:3000'
         const records = articles.map(a => {
-          const pubDate = a.issue?.publishedAt ?? a.updatedAt
+          const pubDate = a.publishedAt ?? a.issue?.publishedAt ?? a.updatedAt
           const identifier = a.doi ? `oai:pubflow:${a.doi}` : `oai:pubflow:${a.id}`
           const dcRecord = `<oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/"
               xmlns:dc="http://purl.org/dc/elements/1.1/"
@@ -186,7 +186,7 @@ export async function oaiRoutes(app: FastifyInstance) {
           return
         }
 
-        const pubDate  = article.issue?.publishedAt ?? article.updatedAt
+        const pubDate  = article.publishedAt ?? article.issue?.publishedAt ?? article.updatedAt
         const appUrl   = process.env.APP_URL ?? 'http://localhost:3000'
         const ident    = article.doi ? `oai:pubflow:${article.doi}` : `oai:pubflow:${article.id}`
         reply.send(`<?xml version="1.0" encoding="UTF-8"?>

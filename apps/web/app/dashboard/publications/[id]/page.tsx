@@ -114,10 +114,13 @@ export default function PublicationDetailPage() {
     } catch (err: any) { toast.error(err.message ?? 'Failed to create issue') }
   }
 
-  const handlePublish = async (issueId: string) => {
+  const handlePublish = async (issueId: string, ready: number, again: boolean) => {
+    const articles = `${ready} approved article${ready !== 1 ? 's' : ''}`
     if (!(await confirm({
-      title: 'Publish Issue',
-      message: 'Publish this issue? All APPROVED submissions will be marked PUBLISHED and authors notified.',
+      title: again ? 'Publish New Articles' : 'Publish Issue',
+      message: again
+        ? `Publish ${articles} in this issue? Articles already published are not affected.`
+        : `Publish this issue? ${articles} will be published and the authors notified.`,
       confirmLabel: 'Publish',
     }))) return
     try {
@@ -266,6 +269,8 @@ export default function PublicationDetailPage() {
                 const isAssigning  = assignTarget === issue.id
                 const isPublished  = !!issue.publishedAt
                 const label        = IssueLabel(issue)
+                // Papers approved after an issue came out can still join it.
+                const ready        = (issue.submissions ?? []).filter((s: any) => s.status === 'APPROVED').length
 
                 return (
                   <div key={issue.id} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -289,24 +294,20 @@ export default function PublicationDetailPage() {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {!isPublished && (
-                          <>
                             <Button size="sm" variant="secondary" onClick={() => setAssignTarget(isAssigning ? null : issue.id)}>
                               <UserCheck size={13} />
                               {isAssigning ? 'Done' : 'Assign'}
                             </Button>
-                            {canManage && (
+                            {canManage && (!isPublished || ready > 0) && (
                               <Button
                                 size="sm"
-                                onClick={guard(() => handlePublish(issue.id))}
+                                onClick={guard(() => handlePublish(issue.id, ready, isPublished))}
                                 loading={publishM.isPending}
-                                disabled={issue._count.submissions === 0 || locked}
+                                disabled={ready === 0 || locked}
                               >
-                                <Send size={13} /> Publish
+                                <Send size={13} /> {isPublished ? `Publish ${ready} new` : 'Publish'}
                               </Button>
                             )}
-                          </>
-                        )}
                         <button
                           onClick={() => setExpandedIssue(isExpanded ? null : issue.id)}
                           className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
@@ -376,7 +377,7 @@ export default function PublicationDetailPage() {
                               <th className="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wide">Article</th>
                               <th className="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wide">Author</th>
                               <th className="px-5 py-2.5 text-left text-xs font-medium text-gray-500 uppercase tracking-wide">Status</th>
-                              {!isPublished && <th className="px-5 py-2.5" />}
+                              <th className="px-5 py-2.5" />
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-gray-100">
@@ -396,8 +397,8 @@ export default function PublicationDetailPage() {
                                 <td className="px-5 py-3 whitespace-nowrap">
                                   <StatusBadge status={sub.status} />
                                 </td>
-                                {!isPublished && (
-                                  <td className="px-5 py-3 text-right">
+                                <td className="px-5 py-3 text-right">
+                                  {sub.status !== 'PUBLISHED' && (
                                     <button
                                       onClick={() => handleRemove(issue.id, sub.id)}
                                       disabled={removeM.isPending}
@@ -405,8 +406,8 @@ export default function PublicationDetailPage() {
                                     >
                                       Remove
                                     </button>
-                                  </td>
-                                )}
+                                  )}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
