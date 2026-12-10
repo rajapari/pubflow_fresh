@@ -28,7 +28,7 @@ Status key: ✅ done · 🟡 partly done · ⏳ open · ⏸ on hold by decision 
 | 7.1 | APC model | Done | ✅ Built. Still needs a live Stripe test (4.4). |
 | 7.2 | Compliance bots | Done | ✅ |
 | 7.3 | Social auto-posting | Drafts only | ⏸ Unchanged. The promo kit produces drafts; nothing is posted automatically. |
-| 8 | Free staging/demo environment (Cloudflare Tunnel) | In progress | ❓ No progress is recorded since 2026-08-06. Confirm whether it's running. It is also the easiest way to close item 2. |
+| 8 | Staging environment | Built 2026-12-10 | 🟡 Runs on this machine, separate from development: `pnpm staging up`, see `docs/staging-environment.md`. Not yet on a server, which Copyleaks (item 2) needs because it calls back to a public address. |
 | — | Known untested paths | 4 listed | 🟡 DOCX→PDF typesetting now works and is tested. Still untested: live AI behaviour, Scribus end to end, live similarity and archival. |
 
 ---
@@ -129,6 +129,6 @@ Compared against `PUBFLOW_AGENT_SPEC.md` (product spec) and the bot catalog in `
 2. ~~**Anonymizer**~~ — done 2026-12-09.
 3. ~~**Editorial setup in the app:** style profiles, reviewer affiliations, default templates (items 6.1–6.3)~~ — screens done 2026-12-09; entering each journal's real data is yours.
 3a. ~~**Publisher production setup** (item 6.5)~~ — built 2026-12-09; creating publishers and entering their specs is yours.
-4. **Staging environment** (item 8), which also lets you verify Copyleaks (item 2) and Stripe test mode (4.4).
+4. **Staging environment** (item 8): running locally since 2026-12-10. Putting it on a server also lets you verify Copyleaks (item 2) and Stripe test mode (4.4).
 5. **Go-live credentials and deployment** (items 4 and 5).
 6. Remaining scope bots, in the order your first journals need them. Post-publication (errata/retractions) and accessibility are usually needed soonest after launch.

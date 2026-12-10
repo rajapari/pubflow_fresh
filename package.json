@@ -16,6 +16,7 @@
     "db:studio": "pnpm --filter @pubflow/db db:studio",
     "test:users": "node scripts/create-test-users.js",
     "test:e2e": "playwright test --config=e2e/playwright.config.ts",
+    "staging": "node scripts/staging.mjs",
     "demo": "node scripts/start-demo.mjs",
     "docker:dev": "docker compose --env-file .env -f infra/docker/docker-compose.yml up -d",
     "docker:dev:full": "docker compose --env-file .env -f infra/docker/docker-compose.yml --profile tools --profile design --profile search up -d",

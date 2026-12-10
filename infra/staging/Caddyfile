@@ -1,0 +1,37 @@
+# One address per service: app., api., auth., docs. and files. under the
+# staging domain.
+{
+	admin off
+}
+
+(site) {
+	encode zstd gzip
+	# Staging must never turn up in a search engine.
+	header X-Robots-Tag "noindex, nofollow"
+}
+
+{$SITE_SCHEME}://app.{$SITE_DOMAIN}:{$SITE_PORT} {
+	import site
+	reverse_proxy web:3000
+}
+
+{$SITE_SCHEME}://api.{$SITE_DOMAIN}:{$SITE_PORT} {
+	import site
+	reverse_proxy api:3001
+}
+
+{$SITE_SCHEME}://auth.{$SITE_DOMAIN}:{$SITE_PORT} {
+	import site
+	reverse_proxy keycloak:8080
+}
+
+{$SITE_SCHEME}://docs.{$SITE_DOMAIN}:{$SITE_PORT} {
+	import site
+	reverse_proxy onlyoffice:80
+}
+
+# No compression: files go through exactly as stored.
+{$SITE_SCHEME}://files.{$SITE_DOMAIN}:{$SITE_PORT} {
+	header X-Robots-Tag "noindex, nofollow"
+	reverse_proxy minio:9000
+}

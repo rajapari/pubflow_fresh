@@ -2,6 +2,10 @@ import { PrismaClient } from '../generated/client/index.js'
 
 const prisma = new PrismaClient()
 
+// Staging sets this: the passwords below are public knowledge, so anywhere
+// other people can reach uses one of its own for every account.
+const SEED_PASSWORD = process.env.SEED_PASSWORD
+
 
 // Calls Keycloak Admin REST API to create a user and return their keycloakId.
 // Returns null (with a warning) if Keycloak is not reachable — seed continues without user creation.
@@ -9,8 +13,9 @@ async function createKeycloakUser(
   email: string,
   firstName: string,
   lastName: string,
-  password: string,
+  defaultPassword: string,
 ): Promise<string | null> {
+  const password    = SEED_PASSWORD ?? defaultPassword
   const KC_URL      = process.env.KEYCLOAK_URL            ?? 'http://localhost:8080'
   const KC_REALM    = process.env.KEYCLOAK_REALM          ?? 'pubflow'
   const KC_ADMIN_PW = process.env.KEYCLOAK_ADMIN_PASSWORD ?? 'Admin@PubFlow2025'
@@ -389,6 +394,7 @@ async function main() {
   if (adminKcId || editorKcId || authorKcId) {
     console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
     console.info('  TEST CREDENTIALS')
+    if (SEED_PASSWORD) console.info('  Every password below is replaced by SEED_PASSWORD.')
     console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
     if (adminKcId)  console.info(`  Admin   → ${ADMIN_EMAIL}  /  ${ADMIN_PASSWORD}`)
     if (editorKcId) console.info(`  Editor  → ${EDITOR_EMAIL}  /  ${EDITOR_PASSWORD}`)
@@ -401,7 +407,7 @@ async function main() {
       if (roleUserIds[p.email]) console.info(`  ${p.role.padEnd(8)}→ ${p.email}  /  ${p.password}`)
     }
     console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
-    console.info('  Open: http://localhost:3000')
+    console.info(`  Open: ${process.env.APP_URL ?? 'http://localhost:3000'}`)
     console.info('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
   } else {
     console.info('⚠️  No users were created (Keycloak was not reachable).')

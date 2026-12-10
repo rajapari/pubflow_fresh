@@ -1,0 +1,330 @@
+# Staging: the real production images, on their own database, files, logins and
+# mailbox. Nothing here is shared with development (project `pubflow`), so the
+# two can run side by side. Start it with `pnpm staging up`; see
+# docs/staging-environment.md.
+#
+# Every ${VAR:?} comes from .env.staging (made by `pnpm staging init`), except
+# the converter addresses, which scripts/staging.mjs works out. There are no
+# fallback secrets: a missing value stops the start.
+name: pubflow-staging
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://pubflow:${POSTGRES_PASSWORD:?}@postgres:5432/pubflow
+  REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+  APP_URL: ${STAGING_SCHEME:?}://app.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+  API_URL: ${STAGING_SCHEME:?}://api.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+  KEYCLOAK_URL: http://keycloak:8080
+  KEYCLOAK_REALM: pubflow
+  KEYCLOAK_ADMIN_USER: admin
+  KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+  # The public address, not `minio`: download links are signed for the host
+  # the browser will use. Caddy answers to it inside the network too.
+  MINIO_ENDPOINT: files.${STAGING_DOMAIN:?}
+  MINIO_PORT: ${STAGING_PORT:?}
+  MINIO_USE_SSL: ${STAGING_TLS:?}
+  MINIO_BUCKET: pubflow-files
+  MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?}
+  MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?}
+  ONLYOFFICE_URL: ${STAGING_SCHEME:?}://docs.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+  ONLYOFFICE_JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?}
+  ONLYOFFICE_CALLBACK_URL: http://api:3001
+  # All email stops at Mailpit. Staging must never write to a real person.
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_FROM: staging@pubflow.local
+  # Outside services in test mode. PMC, Lulu, DOAJ, Portico and CLOCKSS are
+  # deliberately not passed at all, so nothing can be deposited for real.
+  CROSSREF_TEST_MODE: "true"
+  CROSSREF_LOGIN_ID: ${CROSSREF_LOGIN_ID-}
+  CROSSREF_LOGIN_PASSWORD: ${CROSSREF_LOGIN_PASSWORD-}
+  CROSSREF_DEPOSITOR_EMAIL: staging@pubflow.local
+  COPYLEAKS_SANDBOX: "true"
+  COPYLEAKS_API_KEY: ${COPYLEAKS_API_KEY-}
+  COPYLEAKS_EMAIL: ${COPYLEAKS_EMAIL-}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET-}
+  STRIPE_PRICE_PROFESSIONAL: ${STRIPE_PRICE_PROFESSIONAL-}
+  STRIPE_PRICE_ENTERPRISE: ${STRIPE_PRICE_ENTERPRISE-}
+  # NODE_ENV=production makes the apps read the _PROD name.
+  ANTHROPIC_API_KEY_PROD: ${ANTHROPIC_API_KEY_STAGING-}
+  SENTRY_DSN: ${SENTRY_DSN-}
+  SENTRY_ENVIRONMENT: staging
+  PANDOC_SERVICE_URL: ${PANDOC_SERVICE_URL:?}
+  LATEX_SERVICE_URL: ${LATEX_SERVICE_URL:?}
+  SCRIBUS_SERVICE_URL: ${SCRIBUS_SERVICE_URL:?}
+  PREFLIGHT_SERVICE_URL: ${PREFLIGHT_SERVICE_URL:?}
+  IMAGE_SERVICE_URL: ${IMAGE_SERVICE_URL:?}
+  IDML_SERVICE_URL: ${IDML_SERVICE_URL:?}
+  XMLVALIDATE_SERVICE_URL: ${XMLVALIDATE_SERVICE_URL:?}
+  LANGUAGETOOL_URL: ${LANGUAGETOOL_URL:?}
+
+x-api-image: &api-image
+  image: pubflow-staging-api
+  build:
+    context: ../..
+    dockerfile: apps/api/Dockerfile
+    target: production
+
+x-service: &service
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  onlyoffice_data:
+  mailpit_data:
+  caddy_data:
+
+services:
+
+  # The only way in. Local: plain http on 127.0.0.1. On a server: https with
+  # automatic certificates.
+  caddy:
+    <<: *service
+    image: mirror.gcr.io/library/caddy:2-alpine
+    environment:
+      SITE_SCHEME: ${STAGING_SCHEME:?}
+      SITE_DOMAIN: ${STAGING_DOMAIN:?}
+      SITE_PORT: ${STAGING_PORT:?}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    ports:
+      - "${STAGING_BIND:?}:${STAGING_PORT:?}:${STAGING_PORT:?}"
+    networks:
+      default:
+        # Public names resolve to Caddy inside the network as well, so the
+        # servers and the browser use the same addresses.
+        aliases:
+          - app.${STAGING_DOMAIN:?}
+          - api.${STAGING_DOMAIN:?}
+          - auth.${STAGING_DOMAIN:?}
+          - docs.${STAGING_DOMAIN:?}
+          - files.${STAGING_DOMAIN:?}
+    mem_limit: 128m
+
+  postgres:
+    <<: *service
+    image: mirror.gcr.io/library/postgres:16-alpine
+    environment:
+      POSTGRES_USER: pubflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: pubflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # -h: the first-run setup server listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "pubflow", "-d", "pubflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 256m
+
+  redis:
+    <<: *service
+    image: mirror.gcr.io/library/redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 128m
+
+  minio:
+    <<: *service
+    image: cgr.dev/chainguard/minio:latest
+    user: root
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?}
+    volumes:
+      - minio_data:/data
+    mem_limit: 384m
+
+  # Production mode (`start`), with the production realm: no password-grant
+  # test client.
+  keycloak:
+    <<: *service
+    image: quay.io/keycloak/keycloak:24.0
+    command: ["start", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/pubflow
+      KC_DB_USERNAME: pubflow
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?}
+      KC_DB_SCHEMA: keycloak
+      KC_HOSTNAME_URL: ${STAGING_SCHEME:?}://auth.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+      KC_HOSTNAME_ADMIN_URL: ${STAGING_SCHEME:?}://auth.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+      KC_PROXY: edge
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      JAVA_OPTS_KC_HEAP: -Xms64m -Xmx384m
+    volumes:
+      - ../helm/files/keycloak-realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ../../services/keycloak/themes/pubflow:/opt/keycloak/themes/pubflow:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # No curl in this image.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 800m
+
+  mailpit:
+    <<: *service
+    image: axllent/mailpit:latest
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit_data:/data
+    ports:
+      # Always this machine only: it shows every email staging sends.
+      - "127.0.0.1:${STAGING_MAIL_PORT:?}:8025"
+    mem_limit: 128m
+
+  # Run by `pnpm staging up` before the apps start: migrations, login
+  # addresses, test accounts.
+  setup:
+    <<: *api-image
+    profiles: [setup]
+    command: ["node", "/staging/setup.mjs"]
+    environment:
+      <<: *app-env
+      SEED_PASSWORD: ${SEED_PASSWORD:?}
+    volumes:
+      - ./setup.mjs:/staging/setup.mjs:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+
+  api:
+    <<: [*service, *api-image]
+    environment: *app-env
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      minio: { condition: service_started }
+      caddy: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
+    mem_limit: 512m
+
+  worker:
+    <<: *service
+    image: pubflow-staging-worker
+    build:
+      context: ../..
+      dockerfile: apps/worker/Dockerfile
+      target: production
+    environment: *app-env
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      # The API creates the file bucket and its access rules.
+      api: { condition: service_healthy }
+    mem_limit: 512m
+
+  web:
+    <<: *service
+    image: pubflow-staging-web
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+      target: production
+      args:
+        # Built into the pages, so changing the domain means rebuilding.
+        NEXT_PUBLIC_API_URL: ${STAGING_SCHEME:?}://api.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+        NEXT_PUBLIC_KEYCLOAK_URL: ${STAGING_SCHEME:?}://auth.${STAGING_DOMAIN:?}${STAGING_PORT_SUFFIX-}
+        NEXT_PUBLIC_KEYCLOAK_REALM: pubflow
+        NEXT_PUBLIC_KEYCLOAK_CLIENT_ID: pubflow-web
+        NEXT_PUBLIC_SENTRY_DSN: ${SENTRY_DSN-}
+        NEXT_PUBLIC_SENTRY_ENVIRONMENT: staging
+    environment:
+      <<: *app-env
+      API_INTERNAL_URL: http://api:3001
+      # Docker sets HOSTNAME to the container id, and Next listens on it.
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    mem_limit: 512m
+
+  # ── Full mode only (`pnpm staging init --full`) ─────────────────────────
+  # Otherwise the converters already running for development are used (they
+  # keep no data) and the document editor is off.
+  onlyoffice:
+    <<: *service
+    profiles: [full]
+    image: onlyoffice/documentserver:latest
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${ONLYOFFICE_JWT_SECRET:?}
+      JWT_HEADER: AuthorizationJwt
+    volumes:
+      - onlyoffice_data:/var/www/onlyoffice/Data
+
+  languagetool:
+    <<: *service
+    profiles: [full]
+    image: mirror.gcr.io/erikvl87/languagetool:latest
+
+  pandoc:
+    <<: *service
+    profiles: [full]
+    build: ../../services/pandoc
+
+  latex:
+    <<: *service
+    profiles: [full]
+    build: ../../services/latex
+
+  scribus:
+    <<: *service
+    profiles: [full]
+    build: { context: ../../services/scribus, dockerfile: Dockerfile.headless }
+
+  preflight:
+    <<: *service
+    profiles: [full]
+    build: ../../services/preflight
+
+  image:
+    <<: *service
+    profiles: [full]
+    build: ../../services/image
+
+  idml:
+    <<: *service
+    profiles: [full]
+    build: ../../services/idml
+
+  xmlvalidate:
+    <<: *service
+    profiles: [full]
+    build: ../../services/xmlvalidate
