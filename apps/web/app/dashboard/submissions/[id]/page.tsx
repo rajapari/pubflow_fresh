@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Form'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { BlindCopyPanel } from '@/components/ui/BlindCopyPanel'
+import { IntegrityFindings } from '@/components/ui/IntegrityFindings'
 import { ExtractedDetails } from '@/components/ui/ExtractedDetails'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -122,6 +123,22 @@ function RecheckReferences({ submissionId }: { submissionId: string }) {
   )
 }
 
+function RecheckIntegrity({ submissionId }: { submissionId: string }) {
+  const m = trpc.editorial.recheckIntegrity.useMutation()
+  return (
+    <button
+      disabled={m.isPending}
+      onClick={async () => {
+        try { await m.mutateAsync({ submissionId }); toast.success('Check started. Refresh in a minute or two to see the results.') }
+        catch (e) { toast.error(e instanceof Error ? e.message : 'Could not start the check') }
+      }}
+      className="text-xs font-medium text-blue-600 hover:underline disabled:opacity-50"
+    >
+      Check text and images again
+    </button>
+  )
+}
+
 function BotReportSection({ title, report }: { title: string; report: any }) {
   if (!report) return null
   const { ranAt, ...rest } = report
@@ -152,6 +169,7 @@ function BotReportSection({ title, report }: { title: string; report: any }) {
         </div>
       )}
 
+      {rest.picturesChecked !== undefined && <IntegrityFindings report={rest} />}
       {rest.references && <ReferenceFindings report={rest} />}
 
       {/* Compliance (ethics) / data-availability / license completeness */}
@@ -462,6 +480,15 @@ export default function SubmissionDetailPage() {
                     <RemindButton reviewId={r.id} lastSent={r.lastReminderSentAt} onDone={() => { void reviewsQ.refetch() }} />
                   )}
 
+                  {isEditorial && r.qualityReport?.issues?.length > 0 && (
+                    <div className="mt-3 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                      <p className="font-medium">Before relying on this review (editors only)</p>
+                      <ul className="mt-1 list-disc pl-5">
+                        {r.qualityReport.issues.map((i: { message: string }, n: number) => <li key={n}>{i.message}</li>)}
+                      </ul>
+                    </div>
+                  )}
+
                   {r.confidentialNotes && (
                     <div className="mt-3 bg-gray-50 border border-gray-100 p-3 rounded">
                       <div className="text-sm text-gray-600 font-medium">Confidential comments (editors only)</div>
@@ -526,7 +553,7 @@ export default function SubmissionDetailPage() {
             Not the author (pre-decision assessment) and not a reviewer
             (same blind-review confidentiality as the decisions card above). */}
         {!isAuthor && !isVendor && user?.role !== 'PEER_REVIEWER' &&
-          (sub.screeningReport || sub.similarityReport || sub.referenceReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
+          (sub.screeningReport || sub.similarityReport || sub.referenceReport || sub.integrityReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-sm text-gray-600 mb-3">Bot Checks</h3>
             <div className="space-y-3">
@@ -534,6 +561,8 @@ export default function SubmissionDetailPage() {
               <BotReportSection title="Similarity check" report={sub.similarityReport} />
               <BotReportSection title="References" report={sub.referenceReport} />
               {sub.referenceReport && isEditorial && <RecheckReferences submissionId={sub.id} />}
+              <BotReportSection title="Text and images" report={sub.integrityReport} />
+              {sub.integrityReport && isEditorial && <RecheckIntegrity submissionId={sub.id} />}
               <BotReportSection title="Ethics & compliance" report={sub.complianceReport} />
               <BotReportSection title="Data/code availability" report={sub.dataAvailabilityReport} />
               <BotReportSection title="License completeness" report={sub.licenseReport} />

@@ -68,6 +68,7 @@ export async function dispatchStageBots(
         await queues[QUEUES.EDITORIAL].add('screening', { type: 'SCREENING', submissionId })
         await queues[QUEUES.EDITORIAL].add('similarity', { type: 'SIMILARITY', submissionId })
         await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
+        await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
 
         // Compliance: ethics/funding/COI plausibility, data-availability link
         // checks, and the license/copyright completeness gate.
@@ -121,6 +122,7 @@ export async function dispatchStageBots(
         // the revision bot just produced, so it runs on the same transition).
         await queues[QUEUES.EDITORIAL].add('rebuttal', { type: 'REBUTTAL', submissionId })
         await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
+        await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
         break
       }
 

@@ -7,6 +7,8 @@
 //   SIMILARITY — plagiarism-check adapter; runs only when a provider is
 //                configured (COPYLEAKS_API_KEY), otherwise records 'skipped'.
 //   REFERENCES — Crossref check of the reference list (./references.ts).
+//   INTEGRITY  — signs of manipulation in text and pictures (./integrity.ts).
+//   REVIEW_QUALITY — thin or problematic reviews (./review-quality.ts).
 //   ANONYMIZE  — blind-review copy of a manuscript version (./anonymize.ts).
 // Every report is advisory, stored on the Submission in preflightReport shape
 // ({ status, ..., ranAt }); AI paths degrade to 'skipped' without a key.
@@ -20,12 +22,14 @@ import { downloadFromMinio } from '../lib/storage.js'
 import { copyleaksEnabled, isPublicUrl, submitScan } from '../lib/copyleaks.js'
 import { runAnonymize } from './anonymize.js'
 import { runReferences } from './references.js'
+import { runIntegrity } from './integrity.js'
+import { runReviewQuality } from './review-quality.js'
 
 type Report = Record<string, unknown>
 
 async function saveReport(
   submissionId: string,
-  field: 'screeningReport' | 'rebuttalReport' | 'similarityReport' | 'referenceReport',
+  field: 'screeningReport' | 'rebuttalReport' | 'similarityReport' | 'referenceReport' | 'integrityReport',
   report: Report,
   note: string,
 ) {
@@ -252,6 +256,11 @@ export async function editorialProcessor(job: Job) {
     case 'REFERENCES':
       return saveReport(d.submissionId, 'referenceReport',
         await runReferences(d.submissionId), 'Reference check')
+    case 'INTEGRITY':
+      return saveReport(d.submissionId, 'integrityReport',
+        await runIntegrity(d.submissionId), 'Integrity screening')
+    case 'REVIEW_QUALITY':
+      return runReviewQuality(d.reviewId)
     case 'ANONYMIZE':
       return runAnonymize(d.submissionId, d.manuscriptId, d.force)
   }

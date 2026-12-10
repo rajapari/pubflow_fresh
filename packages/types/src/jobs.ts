@@ -235,6 +235,17 @@ export const ReferencesJobSchema = z.object({
   type: z.literal('REFERENCES'),
   submissionId: z.string().uuid(),
 })
+// Signs of manipulation in the text and pictures of the latest manuscript.
+export const IntegrityJobSchema = z.object({
+  type: z.literal('INTEGRITY'),
+  submissionId: z.string().uuid(),
+})
+// Tells the editor when a submitted review looks thin or problematic.
+export const ReviewQualityJobSchema = z.object({
+  type: z.literal('REVIEW_QUALITY'),
+  submissionId: z.string().uuid(),
+  reviewId: z.string().uuid(),
+})
 // Double-blind review: blind copy of one manuscript version.
 export const AnonymizeJobSchema = z.object({
   type: z.literal('ANONYMIZE'),
@@ -244,7 +255,8 @@ export const AnonymizeJobSchema = z.object({
   force: z.boolean().optional(),
 })
 export const EditorialJobSchema = z.discriminatedUnion('type', [
-  ScreeningJobSchema, RebuttalJobSchema, SimilarityJobSchema, ReferencesJobSchema, AnonymizeJobSchema,
+  ScreeningJobSchema, RebuttalJobSchema, SimilarityJobSchema, ReferencesJobSchema,
+  IntegrityJobSchema, ReviewQualityJobSchema, AnonymizeJobSchema,
 ])
 export type EditorialJob = z.infer<typeof EditorialJobSchema>
 

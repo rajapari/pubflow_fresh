@@ -38,6 +38,8 @@ import io
 from flask import Flask, request, jsonify
 from PIL import Image
 
+import forensics
+
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB — high-res print figures
 
@@ -182,6 +184,15 @@ def process():
         return jsonify(result)
     except Exception as e:  # noqa: BLE001 — surface everything to the worker
         return jsonify({'error': f'Could not process image: {e}'}), 400
+
+
+@app.route('/inspect', methods=['POST'])
+def inspect():
+    data = request.get_json(silent=True) or {}
+    try:
+        return jsonify(forensics.inspect(base64.b64decode(data.get('image') or '')))
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': f'Could not read image: {e}'}), 400
 
 
 if __name__ == '__main__':

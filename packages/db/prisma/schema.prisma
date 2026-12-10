@@ -504,6 +504,8 @@ model Submission {
   similarityReport Json?
   // Reference validator: every reference looked up in Crossref.
   referenceReport  Json?
+  // Integrity screening: signs in the text and pictures worth a look.
+  integrityReport  Json?
 
   // Title, abstract, authors… the metadata bot read in the uploaded file.
   // Not a report: shown to the author, who picks what to use.
@@ -729,6 +731,8 @@ model Review {
   dueAt              DateTime?
   submittedAt        DateTime?
   lastReminderSentAt DateTime?
+  // Review-quality bot. Editors only: never the reviewer or the author.
+  qualityReport      Json?
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 

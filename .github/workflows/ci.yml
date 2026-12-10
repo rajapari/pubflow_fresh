@@ -120,7 +120,7 @@ jobs:
       # fails without pytest installed, even though pytest itself doesn't
       # run until the separate step below.
       - name: Install Python test dependencies
-        run: pip install flask lxml pikepdf pymupdf Pillow pytest
+        run: pip install flask lxml pikepdf pymupdf Pillow numpy pytest
 
       - run: pnpm test
 
@@ -134,6 +134,7 @@ jobs:
           python -m pytest services/preflight/test_anonymize.py -q
           python -m pytest services/preflight/test_rules.py -q
           python -m pytest services/image/test_server.py -q
+          python -m pytest services/image/test_forensics.py -q
           python -m pytest services/xmlvalidate/test_server.py -q
           python -m pytest services/xmlvalidate/test_rules.py -q
           python -m pytest services/pandoc/test_server.py -q

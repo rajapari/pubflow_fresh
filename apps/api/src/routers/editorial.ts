@@ -131,6 +131,17 @@ export const editorialRouter = router({
       return { queued: true }
     }),
 
+  recheckIntegrity: editorialProcedure
+    .input(z.object({ submissionId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const sub = await ctx.prisma.submission.findFirst({
+        where: { id: input.submissionId, tenantId: ctx.user.tenantId }, select: { id: true },
+      })
+      if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      await ctx.queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId: sub.id })
+      return { queued: true }
+    }),
+
   // Draft (never send) a decision letter synthesizing the round's reviews.
   draftDecisionLetter: editorialProcedure
     .input(z.object({

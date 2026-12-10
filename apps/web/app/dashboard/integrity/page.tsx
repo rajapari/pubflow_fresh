@@ -109,7 +109,7 @@ export default function IntegrityPage() {
     <div className="space-y-6 max-w-6xl">
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">Research integrity</h1>
-        <p className="mt-1 text-sm text-gray-500">Screening, similarity and reference reports across all journals, and corrections or retractions on published articles.</p>
+        <p className="mt-1 text-sm text-gray-500">Screening, similarity, reference, text and image reports across all journals, and corrections or retractions on published articles.</p>
       </div>
 
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -127,7 +127,7 @@ export default function IntegrityPage() {
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-100">
               <tr>
-                {['Article', 'Journal', 'Status', 'Screening', 'Similarity', 'References', 'Notices'].map(h => (
+                {['Article', 'Journal', 'Status', 'Screening', 'Similarity', 'References', 'Text & images', 'Notices'].map(h => (
                   <th key={h} className="px-4 py-2.5 text-left text-xs font-medium uppercase tracking-wide text-gray-500">{h}</th>
                 ))}
               </tr>
@@ -156,6 +156,9 @@ export default function IntegrityPage() {
                       {r.referenceReport?.counts?.retracted > 0
                         ? <span className="text-red-600">{r.referenceReport.counts.retracted} retracted</span>
                         : reportState(r.referenceReport)?.label ?? '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-xs text-gray-600">
+                      {r.integrityReport?.status === 'fail' ? <span className="text-red-600">Needs attention</span> : reportState(r.integrityReport)?.label ?? '—'}
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex flex-wrap gap-1">

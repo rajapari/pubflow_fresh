@@ -108,7 +108,7 @@ export function redactForBlindReviewer<T extends Record<string, unknown>>(sub: T
     complianceReport: null, dataAvailabilityReport: null, licenseReport: null,
     // Read from the manuscript's title page, so it names the authors.
     extractedMetadata: null,
-    similarityReport: null, referenceReport: null, screeningReport: null, rebuttalReport: null, apcReport: null,
+    similarityReport: null, referenceReport: null, integrityReport: null, screeningReport: null, rebuttalReport: null, apcReport: null,
     reviews, manuscripts,
     assets: [], outputs: [], workflowLogs: [], decisions: [],
   }

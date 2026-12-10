@@ -259,6 +259,12 @@ export const reviewRouter = router({
         data: { title: review.submission.title, reviewId: review.id, submissionId: review.submissionId },
       })
 
+      // Advice for the editor only: the reviewer isn't told, and a queue
+      // problem must not fail their submission.
+      await queues[QUEUES.EDITORIAL].add('review-quality', {
+        type: 'REVIEW_QUALITY', submissionId: review.submissionId, reviewId: review.id,
+      }).catch((err: unknown) => console.error('[review] quality check not queued:', err))
+
       return updated
     }),
 

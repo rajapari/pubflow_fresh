@@ -27,12 +27,13 @@ export const integrityRouter = router({
             { screeningReport:  { not: Prisma.AnyNull } },
             { similarityReport: { not: Prisma.AnyNull } },
             { referenceReport:  { not: Prisma.AnyNull } },
+            { integrityReport:  { not: Prisma.AnyNull } },
             { notices: { some: {} } },
           ],
         },
         select: {
           id: true, title: true, status: true, doi: true, submittedAt: true,
-          screeningReport: true, similarityReport: true, referenceReport: true,
+          screeningReport: true, similarityReport: true, referenceReport: true, integrityReport: true,
           publication: { select: { id: true, title: true } },
           author:      { select: { firstName: true, lastName: true, affiliation: true } },
           notices:     { select: { id: true, type: true, title: true, publishedAt: true }, orderBy: { publishedAt: 'desc' } },
@@ -44,7 +45,7 @@ export const integrityRouter = router({
       // exist): nearly every paper has a book Crossref can't find.
       const out = rows.map(r => ({
         ...r,
-        flagged: flagged(r.screeningReport) || flagged(r.similarityReport)
+        flagged: flagged(r.screeningReport) || flagged(r.similarityReport) || flagged(r.integrityReport)
           || (r.referenceReport as { status?: string } | null)?.status === 'fail',
       }))
       return input.flaggedOnly ? out.filter(r => r.flagged) : out
