@@ -740,6 +740,20 @@ export const submissionRouter = router({
       })
       await redis.del(pendingUploadKey(input.uploadId))
 
+      // Offer the author the title, abstract, authors… from the file. Never
+      // worth failing an upload over.
+      if (sub.status === 'DRAFT') {
+        try {
+          await prisma.submission.update({
+            where: { id: sub.id },
+            data:  { extractedMetadata: { status: 'pending', queuedAt: new Date().toISOString() } },
+          })
+          await ctx.queues[QUEUES.INTAKE].add('metadata', { type: 'METADATA', submissionId: sub.id, manuscriptId: ms.id })
+        } catch (err) {
+          console.error(`[metadata] Could not queue for ${sub.id}:`, err)
+        }
+      }
+
       // No Pandoc "normalisation" job any more: its DOCX output was never
       // read by anything, but every upload produced an Output row (cluttering
       // the Typesetting page, failing outright for PDF/RTF/ZIP) and a

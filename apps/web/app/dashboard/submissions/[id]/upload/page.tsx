@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { AuthorKitList, licenceOptions, useAuthorInfo } from '@/components/ui/AuthorJournalInfo'
 import { trpc } from '@/lib/trpc-client'
+import { ExtractedDetails } from '@/components/ui/ExtractedDetails'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { AssetUpload } from '@/components/ui/AssetUpload'
 import { Button, Select, TextArea } from '@/components/ui/Form'
@@ -63,7 +64,9 @@ export default function UploadManuscriptPage() {
       coiStatement: (sub as any).coiStatement ?? '',
       dataAvailabilityStatement: (sub as any).dataAvailabilityStatement ?? '',
     })
-  }, [sub])
+    // Once per paper: a later refresh must not wipe what's been typed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sub?.id])
 
   const complianceValid = !!compliance.licenseType && compliance.agreeToCopyright
 
@@ -197,6 +200,11 @@ export default function UploadManuscriptPage() {
           <p className="text-sm text-gray-700">{(sub as any).publication?.title ?? '—'}</p>
         </div>
       </div>
+
+      <ExtractedDetails
+        sub={sub}
+        onUseStatement={(field, value) => { setCompliance(c => ({ ...c, [field]: value })); setDisclosuresOpen(true) }}
+      />
 
       <AuthorKitList publicationId={(sub as any).publicationId} />
 

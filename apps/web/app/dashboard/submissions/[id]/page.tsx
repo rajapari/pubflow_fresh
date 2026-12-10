@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Form'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { BlindCopyPanel } from '@/components/ui/BlindCopyPanel'
+import { ExtractedDetails } from '@/components/ui/ExtractedDetails'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
@@ -62,6 +63,65 @@ function ReportStatusPill({ state }: { state: ReportState }) {
   )
 }
 
+const REFERENCE_PROBLEMS: Array<[string, string, string]> = [
+  ['retracted', 'Retracted', 'text-red-600'],
+  ['bad-doi', 'DOI does not exist', 'text-red-600'],
+  ['mismatch', 'DOI leads to another work', 'text-amber-700'],
+  ['not-found', 'Not found in Crossref (often books, reports or websites)', 'text-gray-600'],
+  ['unchecked', 'Could not be checked', 'text-gray-600'],
+]
+
+// What the reference check found, worst first.
+function ReferenceFindings({ report }: { report: any }) {
+  const [open, setOpen] = useState(false)
+  const bad = report.references.filter((r: any) => r.result !== 'ok' && r.result !== 'doi-found')
+  return (
+    <div className="mt-1.5 text-xs text-gray-600 space-y-1">
+      <p>
+        {report.total} reference{report.total === 1 ? '' : 's'}, {(report.counts.ok ?? 0) + (report.counts['doi-found'] ?? 0)} confirmed
+        {report.counts['doi-found'] > 0 && ` (${report.counts['doi-found']} could have a DOI added)`}
+        {report.notChecked > 0 && `; the last ${report.notChecked} were not checked`}
+      </p>
+      {REFERENCE_PROBLEMS.filter(([k]) => report.counts[k] > 0).map(([k, label, tone]) => (
+        <p key={k} className={tone}><span className="font-medium">{label}:</span> {report.counts[k]}</p>
+      ))}
+      {report.missingReferences?.length > 0 && <p className="text-amber-700"><span className="font-medium">Cited but not listed:</span> {report.missingReferences.join(', ')}</p>}
+      {report.uncitedReferences?.length > 0 && <p><span className="font-medium">Listed but never cited:</span> {report.uncitedReferences.join(', ')}</p>}
+      {bad.length > 0 && (
+        <>
+          <button onClick={() => setOpen(!open)} className="font-medium text-blue-600 hover:underline">{open ? 'Hide details' : 'Show details'}</button>
+          {open && (
+            <ul className="space-y-2 border-l-2 border-gray-100 pl-2">
+              {REFERENCE_PROBLEMS.flatMap(([k, , tone]) => bad.filter((r: any) => r.result === k).map((r: any) => (
+                <li key={r.n}>
+                  <p className="break-words">{r.n}. {r.text}</p>
+                  {r.note && <p className={tone}>{r.note}</p>}
+                </li>
+              )))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function RecheckReferences({ submissionId }: { submissionId: string }) {
+  const m = trpc.editorial.recheckReferences.useMutation()
+  return (
+    <button
+      disabled={m.isPending}
+      onClick={async () => {
+        try { await m.mutateAsync({ submissionId }); toast.success('Reference check started. Refresh in a minute or two to see the results.') }
+        catch (e) { toast.error(e instanceof Error ? e.message : 'Could not start the check') }
+      }}
+      className="text-xs font-medium text-blue-600 hover:underline disabled:opacity-50"
+    >
+      Check references again
+    </button>
+  )
+}
+
 function BotReportSection({ title, report }: { title: string; report: any }) {
   if (!report) return null
   const { ranAt, ...rest } = report
@@ -91,6 +151,8 @@ function BotReportSection({ title, report }: { title: string; report: any }) {
           {rest.matches?.length > 0 && <p>{rest.matches.length} matching source{rest.matches.length === 1 ? '' : 's'} found</p>}
         </div>
       )}
+
+      {rest.references && <ReferenceFindings report={rest} />}
 
       {/* Compliance (ethics) / data-availability / license completeness */}
       {rest.missing?.length > 0 && (
@@ -345,6 +407,8 @@ export default function SubmissionDetailPage() {
           )}
         </div>
 
+        {isAuthor && <ExtractedDetails sub={sub} />}
+
         <div className="bg-white rounded-lg p-6 shadow">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Manuscript Versions</h2>
 
@@ -462,12 +526,14 @@ export default function SubmissionDetailPage() {
             Not the author (pre-decision assessment) and not a reviewer
             (same blind-review confidentiality as the decisions card above). */}
         {!isAuthor && !isVendor && user?.role !== 'PEER_REVIEWER' &&
-          (sub.screeningReport || sub.similarityReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
+          (sub.screeningReport || sub.similarityReport || sub.referenceReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-sm text-gray-600 mb-3">Bot Checks</h3>
             <div className="space-y-3">
               <BotReportSection title="Screening triage" report={sub.screeningReport} />
               <BotReportSection title="Similarity check" report={sub.similarityReport} />
+              <BotReportSection title="References" report={sub.referenceReport} />
+              {sub.referenceReport && isEditorial && <RecheckReferences submissionId={sub.id} />}
               <BotReportSection title="Ethics & compliance" report={sub.complianceReport} />
               <BotReportSection title="Data/code availability" report={sub.dataAvailabilityReport} />
               <BotReportSection title="License completeness" report={sub.licenseReport} />

@@ -90,7 +90,7 @@ function extraWhere(model: string, scope: AccessScope): object | null {
 // stripped of editorial data, whichever query produced it.
 const HIDDEN_LISTS = new Set(['reviews', 'assignedReviews', 'decisions', 'authorshipConfirmations', 'notices'])
 const HIDDEN_FIELDS = new Set([
-  'screeningReport', 'similarityReport', 'rebuttalReport', 'complianceReport', 'dataAvailabilityReport',
+  'screeningReport', 'similarityReport', 'referenceReport', 'extractedMetadata', 'rebuttalReport', 'complianceReport', 'dataAvailabilityReport',
   'licenseReport', 'apcReport', 'apcWaivedAt', 'apcWaiverReason', 'apcWaivedById', 'apcWaivedBy',
   'promoKit', 'archivalReport', 'anonymizedKey', 'anonymization',
 ])

@@ -502,6 +502,12 @@ model Submission {
   screeningReport  Json?
   rebuttalReport   Json?
   similarityReport Json?
+  // Reference validator: every reference looked up in Crossref.
+  referenceReport  Json?
+
+  // Title, abstract, authors… the metadata bot read in the uploaded file.
+  // Not a report: shown to the author, who picks what to use.
+  extractedMetadata Json?
 
   // Phase D: publication promotion kit (lay summary, social-post drafts,
   // SEO/Scholar meta tags) and archival-deposit record. Same report shape.

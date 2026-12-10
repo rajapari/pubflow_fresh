@@ -5,12 +5,13 @@
 // vision pass disambiguates the graphical abstract among figures.
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
-import { IntakeJobSchema } from '@pubflow/types'
+import { IntakeJobSchema, MetadataJobSchema } from '@pubflow/types'
 import type { IntakeFile } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio } from '../lib/storage.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
 import { completenessCheck } from './completeness.js'
+import { runMetadata } from './metadata.js'
 
 type AssetType = 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'GRAPHICAL_ABSTRACT' | 'COVER'
 
@@ -123,10 +124,14 @@ async function pickGraphicalAbstract(
 }
 
 export async function intakeProcessor(job: Job) {
-  // The intake queue carries two job kinds: file classification (INTAKE)
-  // and the format & completeness checker (COMPLETENESS).
+  // The intake queue carries file classification (INTAKE), the format &
+  // completeness checker (COMPLETENESS) and metadata extraction (METADATA).
   if ((job.data as { type?: string }).type === 'COMPLETENESS') {
     return completenessCheck(job)
+  }
+  if ((job.data as { type?: string }).type === 'METADATA') {
+    const d = MetadataJobSchema.parse(job.data)
+    return runMetadata(d.submissionId, d.manuscriptId)
   }
   const d = IntakeJobSchema.parse(job.data)
 

@@ -1,11 +1,12 @@
 // ── Editorial-intelligence bots (Phase C) ────────────────
-// One processor, three job kinds routed on data.type:
+// One processor, routed on data.type:
 //   SCREENING  — desk-triage advisory: scope fit vs the publication's aims,
 //                quality red flags, paper-mill signals. Never auto-rejects.
 //   REBUTTAL   — after resubmission: map each reviewer point to the revision,
 //                list what remains unaddressed.
 //   SIMILARITY — plagiarism-check adapter; runs only when a provider is
 //                configured (COPYLEAKS_API_KEY), otherwise records 'skipped'.
+//   REFERENCES — Crossref check of the reference list (./references.ts).
 //   ANONYMIZE  — blind-review copy of a manuscript version (./anonymize.ts).
 // Every report is advisory, stored on the Submission in preflightReport shape
 // ({ status, ..., ranAt }); AI paths degrade to 'skipped' without a key.
@@ -18,12 +19,13 @@ import { aiEnabled, aiJSON } from '../lib/ai.js'
 import { downloadFromMinio } from '../lib/storage.js'
 import { copyleaksEnabled, isPublicUrl, submitScan } from '../lib/copyleaks.js'
 import { runAnonymize } from './anonymize.js'
+import { runReferences } from './references.js'
 
 type Report = Record<string, unknown>
 
 async function saveReport(
   submissionId: string,
-  field: 'screeningReport' | 'rebuttalReport' | 'similarityReport',
+  field: 'screeningReport' | 'rebuttalReport' | 'similarityReport' | 'referenceReport',
   report: Report,
   note: string,
 ) {
@@ -247,6 +249,9 @@ export async function editorialProcessor(job: Job) {
     case 'SIMILARITY':
       return saveReport(d.submissionId, 'similarityReport',
         await runSimilarity(d.submissionId), 'Similarity check')
+    case 'REFERENCES':
+      return saveReport(d.submissionId, 'referenceReport',
+        await runReferences(d.submissionId), 'Reference check')
     case 'ANONYMIZE':
       return runAnonymize(d.submissionId, d.manuscriptId, d.force)
   }

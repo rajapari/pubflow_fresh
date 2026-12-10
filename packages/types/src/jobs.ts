@@ -101,6 +101,16 @@ export const CompletenessJobSchema = z.object({
 })
 export type CompletenessJob = z.infer<typeof CompletenessJobSchema>
 
+// ── Intake: metadata extraction ──────────────────────────
+// Reads title, abstract, authors… out of a newly uploaded manuscript and
+// offers them to the author (Submission.extractedMetadata).
+export const MetadataJobSchema = z.object({
+  type: z.literal('METADATA'),
+  submissionId: z.string().uuid(),
+  manuscriptId: z.string().uuid(),
+})
+export type MetadataJob = z.infer<typeof MetadataJobSchema>
+
 // ── Revision: diff between manuscript versions ───────────
 // Runs when the author resubmits a revision (→ REVISED): compares the
 // version reviewers saw with the author's revised version so editors and
@@ -207,7 +217,7 @@ export const IssueAssemblyJobSchema = z.object({
 export type IssueAssemblyJob = z.infer<typeof IssueAssemblyJobSchema>
 
 // ── Editorial intelligence (Phase C) ─────────────────────
-// One queue, three job kinds, routed on data.type (intake-queue precedent).
+// One queue, routed on data.type (intake-queue precedent).
 export const ScreeningJobSchema = z.object({
   type: z.literal('SCREENING'),
   submissionId: z.string().uuid(),
@@ -220,6 +230,11 @@ export const SimilarityJobSchema = z.object({
   type: z.literal('SIMILARITY'),
   submissionId: z.string().uuid(),
 })
+// Looks up every reference of the latest manuscript in Crossref.
+export const ReferencesJobSchema = z.object({
+  type: z.literal('REFERENCES'),
+  submissionId: z.string().uuid(),
+})
 // Double-blind review: blind copy of one manuscript version.
 export const AnonymizeJobSchema = z.object({
   type: z.literal('ANONYMIZE'),
@@ -229,7 +244,7 @@ export const AnonymizeJobSchema = z.object({
   force: z.boolean().optional(),
 })
 export const EditorialJobSchema = z.discriminatedUnion('type', [
-  ScreeningJobSchema, RebuttalJobSchema, SimilarityJobSchema, AnonymizeJobSchema,
+  ScreeningJobSchema, RebuttalJobSchema, SimilarityJobSchema, ReferencesJobSchema, AnonymizeJobSchema,
 ])
 export type EditorialJob = z.infer<typeof EditorialJobSchema>
 

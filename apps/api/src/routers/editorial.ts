@@ -4,6 +4,7 @@
 // Both are advisory: editors pick reviewers and send letters themselves.
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
+import { QUEUES } from '@pubflow/types'
 import { router, editorialProcedure } from '../trpc/procedures.js'
 import { aiEnabled, aiText } from '../lib/ai.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
@@ -116,6 +117,18 @@ export const editorialRouter = router({
       }
 
       return { candidates: ranked, excluded, aiRanked: aiRationale !== null, aiRationale }
+    }),
+
+  // Check the reference list again, e.g. after Crossref was unreachable.
+  recheckReferences: editorialProcedure
+    .input(z.object({ submissionId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      const sub = await ctx.prisma.submission.findFirst({
+        where: { id: input.submissionId, tenantId: ctx.user.tenantId }, select: { id: true },
+      })
+      if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      await ctx.queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId: sub.id })
+      return { queued: true }
     }),
 
   // Draft (never send) a decision letter synthesizing the round's reviews.
