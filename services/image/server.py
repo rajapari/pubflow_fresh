@@ -39,6 +39,7 @@ from flask import Flask, request, jsonify
 from PIL import Image
 
 import forensics
+import vector
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB — high-res print figures
@@ -186,10 +187,24 @@ def process():
         return jsonify({'error': f'Could not process image: {e}'}), 400
 
 
+@app.route('/vector', methods=['POST'])
+def vector_check():
+    data = request.get_json(silent=True) or {}
+    try:
+        r = vector.check(base64.b64decode(data.get('file') or ''), data.get('kind'), int(data.get('minDpi') or 0))
+    except (vector.Unreadable, ValueError) as e:
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': str(e)}), 500
+    return jsonify({**r, 'pdf': base64.b64encode(r['pdf']).decode(), 'preview': base64.b64encode(r['preview']).decode()})
+
+
 @app.route('/inspect', methods=['POST'])
 def inspect():
     data = request.get_json(silent=True) or {}
     try:
+        if data.get('only') == 'copyright':
+            return jsonify({'copyright': forensics.copyright_owner(base64.b64decode(data.get('image') or ''))})
         return jsonify(forensics.inspect(base64.b64decode(data.get('image') or '')))
     except Exception as e:  # noqa: BLE001
         return jsonify({'error': f'Could not read image: {e}'}), 400

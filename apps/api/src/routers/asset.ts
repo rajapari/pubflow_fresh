@@ -4,7 +4,7 @@ import { router, protectedProcedure } from '../trpc/procedures.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { MinioStorage } from '../plugins/minio.js'
 import {
-  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES, type AssetType,
+  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, isEditorialStaff, isProductionManager, type AssetType,
 } from '@pubflow/types'
 import { checkAsset, minioReader } from '../lib/file-inspect.js'
 import type { Prisma } from '@pubflow/db'
@@ -169,7 +169,7 @@ export const assetRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: `"${input.filename}": ${verdict.message}` })
       }
 
-      const runQa = ARTWORK_QA_ASSET_TYPES.includes(input.assetType) && RASTER_MIME_TYPES.includes(input.mimeType)
+      const runQa = ARTWORK_QA_ASSET_TYPES.includes(input.assetType) && CHECKED_ARTWORK_MIME_TYPES.includes(input.mimeType)
 
       // assetId comes from the client, so the update branch below must never
       // reach an asset that belongs to another submission (or tenant).
@@ -178,12 +178,9 @@ export const assetRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to replace this asset' })
       }
 
-      // Files with no automated check (supplementary material, vector
-      // artwork) stay PENDING for the editor, with the reason recorded.
+      // Files with no automated check (supplementary material) stay PENDING for the editor, with the reason recorded.
       const qaNote = runQa ? {} : {
-        qa: ARTWORK_QA_ASSET_TYPES.includes(input.assetType)
-          ? 'Vector artwork — resolution checks don\'t apply. Review it manually.'
-          : 'Supplementary file — no artwork checks apply. Review it manually.',
+        qa: 'Supplementary file — no artwork checks apply. Review it manually.',
       }
 
       // Update or create asset
@@ -380,6 +377,56 @@ export const assetRouter = router({
       ])
 
       return { assets, total, page: input.page, limit: input.limit }
+    }),
+
+  // The file itself, or the PDF made from an EPS or SVG drawing.
+  getDownloadUrl: protectedProcedure
+    .input(z.object({ id: z.string().uuid(), which: z.enum(['original', 'pdf']) }))
+    .mutation(async ({ ctx, input }) => {
+      const asset = await ctx.prisma.asset.findFirst({
+        where: { id: input.id, submission: { tenantId: ctx.user.tenantId } },
+        include: { submission: { select: { authorId: true } } },
+      })
+      if (!asset) throw new TRPCError({ code: 'NOT_FOUND' })
+      if (asset.submission.authorId !== ctx.user.id && !ASSET_EDITOR_ROLES.includes(ctx.user.role) && ctx.user.role !== 'TYPESETTER'
+          && !(await coAuthorAccess(ctx.prisma, ctx.user, asset.submissionId)))
+        throw new TRPCError({ code: 'FORBIDDEN' })
+      const pdfKey = (asset.metadata as { vector?: { pdfKey?: string | null } } | null)?.vector?.pdfKey
+      const key = input.which === 'pdf' ? pdfKey : asset.minioKey
+      if (!key) throw new TRPCError({ code: 'NOT_FOUND', message: 'File not available' })
+      const name = input.which === 'pdf' ? asset.filename.replace(/\.[^.]+$/, '') + '.pdf' : asset.filename
+      const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, key, 900, {
+        'response-content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      })
+      return { url }
+    }),
+
+  // Record that permission for a borrowed figure is in hand (or undo that).
+  clearPermission: protectedProcedure
+    .input(z.object({ submissionId: z.string().uuid(), key: z.string().max(64), cleared: z.boolean(), note: z.string().max(500).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      if (!isEditorialStaff(ctx.user.role) && !isProductionManager(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
+      const sub = await ctx.prisma.submission.findFirst({
+        where: { id: input.submissionId, tenantId: ctx.user.tenantId, authorId: { not: ctx.user.id } },
+        select: { id: true, status: true, permissionsReport: true },
+      })
+      if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      const report = (sub.permissionsReport ?? {}) as { items?: Array<{ key: string; label: string; cleared?: object }> }
+      const item = report.items?.find(i => i.key === input.key)
+      if (!item) throw new TRPCError({ code: 'NOT_FOUND', message: 'This figure is no longer listed. Reload the page.' })
+      const items = report.items!.map(({ cleared, ...i }) => i.key !== input.key ? { ...i, ...(cleared ? { cleared } : {}) }
+        : { ...i, ...(input.cleared ? { cleared: { by: ctx.user.id, at: new Date().toISOString(), ...(input.note ? { note: input.note } : {}) } } : {}) })
+      await ctx.prisma.submission.update({
+        where: { id: sub.id },
+        data: {
+          permissionsReport: { ...report, items, status: items.some(i => !('cleared' in i)) ? 'warn' : 'pass' } as unknown as Prisma.InputJsonValue,
+          workflowLogs: { create: {
+            fromStatus: sub.status, toStatus: sub.status, performedBy: ctx.user.id,
+            note: `Permission for ${item.label} ${input.cleared ? 'marked as cleared' : 'reopened'}`,
+          } },
+        },
+      })
+      return { success: true }
     }),
 
   // Delete asset (author/editor only)

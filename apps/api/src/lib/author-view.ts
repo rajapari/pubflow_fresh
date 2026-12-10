@@ -9,7 +9,7 @@ import type { AuthUser } from '@pubflow/types'
 
 const REPORT_FIELDS = new Set([
   'screeningReport', 'similarityReport', 'referenceReport', 'integrityReport', 'qualityReport', 'rebuttalReport', 'complianceReport', 'dataAvailabilityReport',
-  'licenseReport', 'promoKit', 'archivalReport', 'anonymization', 'botReport', 'referenceStyle',
+  'licenseReport', 'permissionsReport', 'promoKit', 'archivalReport', 'anonymization', 'botReport', 'referenceStyle',
 ])
 const NO_REPORT_ROLES = new Set(['AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'READER'])
 

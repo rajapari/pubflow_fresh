@@ -538,6 +538,8 @@ model Submission {
   complianceReport          Json?
   dataAvailabilityReport    Json?
   licenseReport             Json?
+  // Figures and tables that need someone else's permission.
+  permissionsReport         Json?
   // Special issue the author submitted to (its guest editors handle it).
   targetIssueId             String?
   // APC waived by finance (the invoicing bot then skips).

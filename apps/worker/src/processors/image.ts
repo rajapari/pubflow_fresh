@@ -1,6 +1,6 @@
 import { UnrecoverableError, type Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
-import { ImageJobSchema } from '@pubflow/types'
+import { ImageJobSchema, VECTOR_MIME_TYPES, type ImageJob } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { settingsForSubmission } from '../lib/production-settings.js'
@@ -34,6 +34,9 @@ export async function imageProcessor(job: Job) {
   })
   try {
     const input = await downloadFromMinio(d.inputMinioKey)
+    const asset = await prisma.asset.findFirst({ where: { id: d.assetId }, select: { mimeType: true } })
+    const vectorKind = asset && VECTOR_MIME_TYPES[asset.mimeType]
+    if (vectorKind) return await checkVector(d, input, vectorKind)
     // Call Sharp/GIMP processing service (lightweight HTTP wrapper)
     const res = await fetch(`${process.env.IMAGE_SERVICE_URL ?? 'http://localhost:5002'}/process`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -144,6 +147,51 @@ export async function imageProcessor(job: Job) {
     // (service down, network) may be transient and is worth retrying.
     throw unreadable ? new UnrecoverableError(error) : err
   }
+}
+
+interface VectorResult {
+  pdf: string; preview: string; issues: string[]; colorMode: 'RGB' | 'CMYK' | 'GRAYSCALE' | null
+  widthMm: number; heightMm: number; pages: number
+}
+
+// EPS, SVG and PDF drawings: no resolution of their own, but they can lack
+// fonts or hold hairlines and low-resolution pictures. EPS and SVG also get
+// a PDF copy, which is what typesetting can place.
+async function checkVector(d: ImageJob, input: Buffer, kind: 'svg' | 'eps' | 'pdf') {
+  const { settings } = await settingsForSubmission(d.submissionId)
+  const res = await fetch(`${process.env.IMAGE_SERVICE_URL ?? 'http://localhost:5002'}/vector`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ file: input.toString('base64'), kind, minDpi: settings.artwork.photoMinDpi }),
+  })
+  if (!res.ok) {
+    const { error } = await res.json().catch(() => ({})) as { error?: string }
+    const message = error ?? `The image service answered ${res.status}`
+    throw res.status === 400 ? new UnreadableImageError(message) : new Error(message)
+  }
+  const r = await res.json() as VectorResult
+  const base = d.inputMinioKey.replace(/\.[^./]+$/, '')
+  const previewKey = `${base}_preview.png`
+  await uploadToMinio(previewKey, Buffer.from(r.preview, 'base64'), 'image/png')
+  let pdfKey: string | null = null
+  if (kind !== 'pdf') {
+    pdfKey = `${base}_vector.pdf`
+    await uploadToMinio(pdfKey, Buffer.from(r.pdf, 'base64'), 'application/pdf')
+  }
+
+  const issues = [...r.issues]
+  const format = kind.toUpperCase()
+  const accepted = settings.artwork.acceptedFormats as readonly string[]
+  if (!accepted.includes(format)) issues.push(`${format} files aren't accepted by this journal — send ${accepted.join(', ')}.`)
+  if (settings.colour.printColour === 'CMYK_REQUIRED' && r.colorMode === 'RGB')
+    issues.push('Colour mode is RGB — this journal prints in CMYK, so colour figures must be CMYK (or greyscale).')
+
+  await saveResult(d.assetId, d.inputMinioKey, issues.length ? 'NEEDS_REVISION' : 'PENDING',
+    ({ error: _error, detail: _detail, qa: _qa, ...current }) => ({
+      ...current, vector: { kind, pdfKey, widthMm: r.widthMm, heightMm: r.heightMm },
+      validation: { format, colorMode: r.colorMode, issues },
+    }),
+    { minioKeyProcessed: previewKey, colorMode: r.colorMode, dpi: null, width: null, height: null, processedAt: new Date() })
+  return { previewKey, pdfKey, issues }
 }
 
 class UnreadableImageError extends Error {}

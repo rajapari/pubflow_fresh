@@ -58,6 +58,11 @@ export const ASSET_EXTENSION_MIME: Record<string, string> = {
 // thumbnail). Supplementary files never do — the image service can't read
 // a PDF or a spreadsheet, so they used to come back "Rejected".
 export const ARTWORK_QA_ASSET_TYPES: AssetType[] = ['FIGURE', 'TABLE', 'GRAPHICAL_ABSTRACT', 'COVER']
-// Only raster images have a resolution to check. Vector artwork (SVG, EPS,
-// PDF) is resolution-independent, and the image service can't open it.
+// Pictures made of pixels, which have a resolution to check.
 export const RASTER_MIME_TYPES = ['image/jpeg', 'image/png', 'image/tiff', 'image/gif', 'image/webp']
+// Drawings. The image bot converts these to PDF and checks fonts, thin
+// lines and pictures placed inside.
+export const VECTOR_MIME_TYPES: Record<string, 'svg' | 'eps' | 'pdf'> = {
+  'image/svg+xml': 'svg', 'image/x-eps': 'eps', 'application/postscript': 'eps', 'application/pdf': 'pdf',
+}
+export const CHECKED_ARTWORK_MIME_TYPES = [...RASTER_MIME_TYPES, ...Object.keys(VECTOR_MIME_TYPES)]

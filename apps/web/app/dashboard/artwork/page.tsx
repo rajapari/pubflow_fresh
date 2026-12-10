@@ -9,7 +9,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { isForbidden, NoAccess } from '@/components/ui/NoAccess'
-import { AltText, AssetReasons, approveWarning } from '@/components/ui/AssetReasons'
+import { AltText, AssetReasons, VectorPdf, approveWarning } from '@/components/ui/AssetReasons'
 import { formatDate, formatBytes, labelFor } from '@/lib/utils'
 
 type AssetStatus = 'PENDING' | 'PROCESSING' | 'APPROVED' | 'NEEDS_REVISION' | 'REJECTED'
@@ -144,6 +144,7 @@ export default function ArtworkPage() {
                     {asset.figureLabel && <p className="text-xs text-gray-600"><strong>Label:</strong> {asset.figureLabel}</p>}
                     {asset.caption    && <p className="text-xs text-gray-600"><strong>Caption:</strong> {asset.caption}</p>}
                     <AltText asset={asset} />
+                    {asset.metadata?.vector?.pdfKey && <VectorPdf assetId={asset.id} />}
 
                     <div className="mt-2 flex items-center gap-3 text-xs text-gray-400">
                       <span>Uploaded {formatDate(asset.uploadedAt)}</span>

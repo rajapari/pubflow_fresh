@@ -7,7 +7,7 @@
 // block the editorial transition itself.
 import type { Queue } from 'bullmq'
 import type { QueueName, SubmissionStatus } from '@pubflow/types'
-import { QUEUES, ARTWORK_QA_ASSET_TYPES, RASTER_MIME_TYPES } from '@pubflow/types'
+import { QUEUES, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES } from '@pubflow/types'
 import { prepareBlindCopyForLatest } from './blind-review.js'
 import { defaultStyleProfile } from './production-scope.js'
 import type { PrismaClient } from '@pubflow/db'
@@ -75,6 +75,7 @@ export async function dispatchStageBots(
         await queues[QUEUES.COMPLIANCE].add('ethics', { type: 'ETHICS', submissionId })
         await queues[QUEUES.COMPLIANCE].add('data-availability', { type: 'DATA_AVAILABILITY', submissionId })
         await queues[QUEUES.COMPLIANCE].add('license', { type: 'LICENSE', submissionId })
+        await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })
 
         const assets = await prisma.asset.findMany({
           where: { submissionId },
@@ -123,6 +124,7 @@ export async function dispatchStageBots(
         await queues[QUEUES.EDITORIAL].add('rebuttal', { type: 'REBUTTAL', submissionId })
         await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
         await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
+        await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })
         break
       }
 
@@ -137,13 +139,11 @@ export async function dispatchStageBots(
       // thumbnails) over every visual asset so the artwork editor starts from
       // a validation report instead of opening each file blind.
       case 'ARTWORK_PROCESSING': {
-        // Raster images only: the image service can't open vector artwork
-        // or PDFs, which used to come back REJECTED from this pass.
         const images = await prisma.asset.findMany({
           where: {
             submissionId,
             assetType: { in: ARTWORK_QA_ASSET_TYPES },
-            mimeType: { in: RASTER_MIME_TYPES },
+            mimeType: { in: CHECKED_ARTWORK_MIME_TYPES },
           },
           select: { id: true, minioKey: true },
         })

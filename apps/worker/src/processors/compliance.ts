@@ -9,12 +9,15 @@
 //                        targets, re-validated on every redirect).
 //   LICENSE           — hard completeness gate: a license type must be
 //                        selected and the copyright/author agreement signed.
+//   PERMISSIONS       — figures and tables taken from elsewhere
+//                        (./permissions.ts).
 // All reports use the preflightReport shape ({ status, ..., ranAt }).
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
 import { ComplianceJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
+import { runPermissions } from './permissions.js'
 import { safeFetchCheck } from '../lib/safe-fetch.js'
 
 type Report = Record<string, unknown>
@@ -149,7 +152,7 @@ async function runLicense(submissionId: string): Promise<Report> {
 
 async function save(
   submissionId: string,
-  field: 'complianceReport' | 'dataAvailabilityReport' | 'licenseReport',
+  field: 'complianceReport' | 'dataAvailabilityReport' | 'licenseReport' | 'permissionsReport',
   report: Report,
   note: string,
 ) {
@@ -187,6 +190,8 @@ export async function complianceProcessor(job: Job) {
       return save(d.submissionId, 'complianceReport', await runEthics(d.submissionId), 'Ethics & compliance check')
     case 'DATA_AVAILABILITY':
       return save(d.submissionId, 'dataAvailabilityReport', await runDataAvailability(d.submissionId), 'Data/code availability check')
+    case 'PERMISSIONS':
+      return save(d.submissionId, 'permissionsReport', await runPermissions(d.submissionId), 'Figure permissions check')
     case 'LICENSE':
       return save(d.submissionId, 'licenseReport', await runLicense(d.submissionId), 'License & copyright check')
   }

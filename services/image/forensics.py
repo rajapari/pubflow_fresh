@@ -124,6 +124,13 @@ def software(img):
     return None
 
 
+def copyright_owner(image_bytes):
+    """The copyright notice a camera or stock library wrote into the file."""
+    img = Image.open(io.BytesIO(image_bytes))
+    notice = img.getexif().get(33432) or img.info.get('Copyright')
+    return str(notice).replace('\x00', ' ').strip() or None if notice else None
+
+
 def inspect(image_bytes):
     img = Image.open(io.BytesIO(image_bytes))
     img.load()

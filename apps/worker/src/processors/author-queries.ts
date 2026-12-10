@@ -6,6 +6,7 @@
 import { prisma } from '../lib/prisma.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
 import { manuscriptParagraphs, UnreadableManuscript, type Paragraph } from '../lib/manuscript-text.js'
+import type { PermissionItem } from './permissions.js'
 import { extractReferences, type CheckedReference } from './references.js'
 
 export interface Suggestion { question: string; context?: string }
@@ -82,7 +83,7 @@ export async function runAuthorQueries(submissionId: string, copyEditId: string)
   const sub = await prisma.submission.findUnique({
     where: { id: submissionId },
     select: {
-      referenceReport: true, fundingStatement: true, coiStatement: true, dataAvailabilityStatement: true,
+      referenceReport: true, permissionsReport: true, fundingStatement: true, coiStatement: true, dataAvailabilityStatement: true,
       manuscripts: { where: { isLatest: true }, take: 1 },
     },
   })
@@ -98,6 +99,9 @@ export async function runAuthorQueries(submissionId: string, copyEditId: string)
     const refs = new Set(extractReferences(paragraphs).references.map(r => r.text.slice(0, 60)))
     const body = paragraphs.filter(p => !refs.has(p.text.slice(0, 60)))
     found.push(...floatQueries(body))
+    for (const i of (sub.permissionsReport as { items?: PermissionItem[] } | null)?.items ?? []) {
+      if (!i.cleared) found.push({ context: clip(i.text), question: `${i.label} seems to come from another source. Please send the permission to reproduce it, or tell us the licence it is under.` })
+    }
     for (const [field, inText, question] of STATEMENTS) {
       if (!sub[field]?.trim() && !inText.test(text)) found.push({ question })
     }

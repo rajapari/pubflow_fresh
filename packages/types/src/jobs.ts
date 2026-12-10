@@ -309,8 +309,13 @@ export const LicenseCheckJobSchema = z.object({
   type: z.literal('LICENSE'),
   submissionId: z.string().uuid(),
 })
+// Figures and tables taken from elsewhere.
+export const PermissionsJobSchema = z.object({
+  type: z.literal('PERMISSIONS'),
+  submissionId: z.string().uuid(),
+})
 export const ComplianceJobSchema = z.discriminatedUnion('type', [
-  EthicsCheckJobSchema, DataAvailabilityJobSchema, LicenseCheckJobSchema,
+  EthicsCheckJobSchema, DataAvailabilityJobSchema, LicenseCheckJobSchema, PermissionsJobSchema,
 ])
 export type ComplianceJob = z.infer<typeof ComplianceJobSchema>
 

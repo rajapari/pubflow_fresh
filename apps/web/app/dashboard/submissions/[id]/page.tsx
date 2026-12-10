@@ -12,6 +12,7 @@ import { FileUpload } from '@/components/ui/FileUpload'
 import { BlindCopyPanel } from '@/components/ui/BlindCopyPanel'
 import { IntegrityFindings } from '@/components/ui/IntegrityFindings'
 import { AuthorQueries } from '@/components/ui/AuthorQueries'
+import { PermissionFindings } from '@/components/ui/PermissionFindings'
 import { ExtractedDetails } from '@/components/ui/ExtractedDetails'
 import { toast } from 'sonner'
 import Link from 'next/link'
@@ -556,7 +557,7 @@ export default function SubmissionDetailPage() {
             Not the author (pre-decision assessment) and not a reviewer
             (same blind-review confidentiality as the decisions card above). */}
         {!isAuthor && !isVendor && user?.role !== 'PEER_REVIEWER' &&
-          (sub.screeningReport || sub.similarityReport || sub.referenceReport || sub.integrityReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport) && (
+          (sub.screeningReport || sub.similarityReport || sub.referenceReport || sub.integrityReport || sub.complianceReport || sub.dataAvailabilityReport || sub.licenseReport || sub.permissionsReport) && (
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-sm text-gray-600 mb-3">Bot Checks</h3>
             <div className="space-y-3">
@@ -569,6 +570,8 @@ export default function SubmissionDetailPage() {
               <BotReportSection title="Ethics & compliance" report={sub.complianceReport} />
               <BotReportSection title="Data/code availability" report={sub.dataAvailabilityReport} />
               <BotReportSection title="License completeness" report={sub.licenseReport} />
+              <BotReportSection title="Figure permissions" report={sub.permissionsReport && { ...sub.permissionsReport, items: undefined }} />
+              {sub.permissionsReport?.items && <PermissionFindings submissionId={sub.id} items={sub.permissionsReport.items} onChange={() => { void submissionQ.refetch() }} />}
             </div>
           </div>
         )}

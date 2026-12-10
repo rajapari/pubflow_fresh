@@ -1,3 +1,8 @@
+'use client'
+
+import { toast } from 'sonner'
+import { trpc } from '@/lib/trpc-client'
+
 // Why an asset is in its current state: automated QA findings, an
 // unreadable file, an editor's revision request, or why no check applies.
 // These were all stored in asset.metadata but never shown anywhere.
@@ -44,6 +49,20 @@ export function AltText({ asset }: { asset: { altText?: string | null; metadata?
       <strong>Alt text:</strong> {asset.altText}{' '}
       {draft && <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">AI draft, please check</span>}
     </p>
+  )
+}
+
+/** The PDF the image bot made from an EPS or SVG drawing. */
+export function VectorPdf({ assetId }: { assetId: string }) {
+  const m = trpc.asset.getDownloadUrl.useMutation()
+  return (
+    <button type="button" disabled={m.isPending} className="text-xs font-medium text-brand-600 hover:underline disabled:opacity-50"
+      onClick={async () => {
+        try { window.open((await m.mutateAsync({ id: assetId, which: 'pdf' })).url, '_blank') }
+        catch (e) { toast.error(e instanceof Error ? e.message : 'Could not get the file') }
+      }}>
+      Download as PDF
+    </button>
   )
 }
 
