@@ -1,3 +1,4 @@
+import { TRPCError } from '@trpc/server'
 import type { PrismaClient } from '@pubflow/db'
 import { NO_SUBMISSION_LIST_ROLES, type AuthUser } from '@pubflow/types'
 import { coAuthoredSubmissionIds } from './access-scope.js'
@@ -19,6 +20,32 @@ export async function coAuthorAccess(
   if (!grant) return null
   const ids = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
   return ids.includes(submissionId) ? grant.level : null
+}
+
+/**
+ * Did this user write the paper (as submitting author or listed co-author)?
+ * Then they are an author here whatever their job: an editor must not learn
+ * who reviews their own paper.
+ */
+export async function isOwnPaper(
+  prisma: PrismaClient, user: Pick<AuthUser, 'id' | 'email' | 'tenantId'>, sub: { id: string; authorId: string },
+): Promise<boolean> {
+  return sub.authorId === user.id || (await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)).includes(sub.id)
+}
+
+export async function assertNotOwnPaper(
+  prisma: PrismaClient, user: Pick<AuthUser, 'id' | 'email' | 'tenantId'>, sub: { id: string; authorId: string },
+): Promise<void> {
+  if (await isOwnPaper(prisma, user, sub))
+    throw new TRPCError({ code: 'FORBIDDEN', message: "You are an author of this paper, so another editor has to handle its review." })
+}
+
+/** Finished reviews as the paper's authors may see them: not who wrote
+ *  them, nor anything meant for the editor. */
+export function reviewsForAuthor<T extends { status: string }>(reviews: T[], submissionStatus: string) {
+  if (submissionStatus === 'PEER_REVIEW') return []
+  return reviews.filter(r => r.status === 'SUBMITTED')
+    .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null, qualityReport: null }))
 }
 
 /** Statuses in which the author's side may change the manuscript. */

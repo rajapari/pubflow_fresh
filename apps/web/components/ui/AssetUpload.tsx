@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import { Button } from './Form'
 import { toast } from 'sonner'
 import { Upload, X, CheckCircle, AlertCircle, Loader, Image as ImageIcon } from 'lucide-react'
@@ -9,7 +9,9 @@ import { acceptedAssetMimeTypes, ASSET_EXTENSION_MIME } from '@pubflow/types'
 
 interface AssetUploadProps {
   submissionId: string
-  assetType: 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'COVER'
+  assetType: 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'GRAPHICAL_ABSTRACT' | 'COVER'
+  /** So the type can't be switched halfway through. */
+  onUploadingChange?: (uploading: boolean) => void
   onUploadComplete?: (assetId: string) => void
 }
 
@@ -33,7 +35,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function AssetUpload({ submissionId, assetType, onUploadComplete }: AssetUploadProps) {
+export function AssetUpload({ submissionId, assetType, onUploadingChange, onUploadComplete }: AssetUploadProps) {
   const [file,             setFile]             = useState<File | null>(null)
   const [progress,         setProgress]         = useState(0)
   const [isUploading,      setIsUploading]      = useState(false)
@@ -51,6 +53,13 @@ export function AssetUpload({ submissionId, assetType, onUploadComplete }: Asset
   const isSupplementary = assetType === 'SUPPLEMENTARY'
   const accepted = acceptedAssetMimeTypes(assetType)
   const acceptedList = [...new Set(Object.values(accepted))].join(', ')
+
+  useEffect(() => { onUploadingChange?.(isUploading) }, [isUploading, onUploadingChange])
+  // A file chosen for one type may not be allowed for another.
+  useEffect(() => {
+    setFile(f => (f && !acceptedAssetMimeTypes(assetType)[detectAssetMime(f, acceptedAssetMimeTypes(assetType))] ? null : f))
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }, [assetType])
 
   const processFile = useCallback((selected: File) => {
     const mimeType = detectAssetMime(selected, accepted)

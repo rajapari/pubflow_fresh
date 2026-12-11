@@ -20,6 +20,8 @@ export function GET(req: NextRequest) {
     state,
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     code_challenge_method: 'S256',
+    // Keycloak's own change-password page; it comes back like a sign-in.
+    ...(req.nextUrl.searchParams.get('action') === 'password' ? { kc_action: 'UPDATE_PASSWORD' } : {}),
   }).toString()
 
   const res = NextResponse.redirect(url)

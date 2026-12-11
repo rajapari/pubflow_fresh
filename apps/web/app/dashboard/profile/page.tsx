@@ -39,6 +39,12 @@ export default function ProfilePage() {
     }
   }, [profile])
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('password') !== 'changed') return
+    toast.success('Password changed')
+    window.history.replaceState(null, '', '/dashboard/profile')
+  }, [])
+
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setForm(f => ({ ...f, [e.target.name]: e.target.value }))
     setDirty(true)
@@ -63,11 +69,7 @@ export default function ProfilePage() {
   }
 
   function handleChangePassword() {
-    const kcUrl   = process.env.NEXT_PUBLIC_KEYCLOAK_URL    ?? 'http://localhost:8080'
-    const realm   = process.env.NEXT_PUBLIC_KEYCLOAK_REALM  ?? 'pubflow'
-    const client  = process.env.NEXT_PUBLIC_KEYCLOAK_CLIENT_ID ?? 'pubflow-web'
-    const redirect = encodeURIComponent(`${window.location.origin}/auth/callback`)
-    window.location.href = `${kcUrl}/realms/${realm}/protocol/openid-connect/auth?client_id=${client}&redirect_uri=${redirect}&response_type=code&kc_action=UPDATE_PASSWORD`
+    window.location.assign('/api/auth/login?action=password&redirect=/dashboard/profile')
   }
 
   const initials = profile

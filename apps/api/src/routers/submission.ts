@@ -40,7 +40,7 @@ async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publ
     })
 }
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
-import { AUTHOR_EDIT_STATUSES, canAccessManuscript, canCoAuthorEdit, coAuthorAccess } from '../lib/submission-access.js'
+import { AUTHOR_EDIT_STATUSES, canAccessManuscript, canCoAuthorEdit, coAuthorAccess, isOwnPaper, reviewsForAuthor } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
@@ -291,11 +291,10 @@ export const submissionRouter = router({
       // confidential notes) are for the editorial office and integrity
       // officers. Authors get finished, anonymous ones after the decision;
       // production staff get none.
-      if (isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER') return sub
-      const reviews = (sub.authorId === user.id || myAccess) && sub.status !== 'PEER_REVIEW'
-        ? sub.reviews.filter(r => r.status === 'SUBMITTED')
-            .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null }))
-        : []
+      // An editor who wrote the paper is its author here.
+      const own = await isOwnPaper(prisma, user, sub)
+      if (!own && (isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER')) return sub
+      const reviews = own || myAccess ? reviewsForAuthor(sub.reviews, sub.status) : []
       // The APC report is the submitting author's own invoice.
       return { ...sub, reviews, ...(myAccess ? { myAccess, apcReport: null } : {}) }
     }),

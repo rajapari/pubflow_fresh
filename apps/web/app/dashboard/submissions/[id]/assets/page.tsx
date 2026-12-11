@@ -21,6 +21,8 @@ export default function AssetsPage() {
   const params = useParams()
   const submissionId = params.id as string
   const [activeTab, setActiveTab] = useState<'upload' | 'manage'>('upload')
+  const [assetType, setAssetType] = useState<'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'GRAPHICAL_ABSTRACT' | 'COVER'>('FIGURE')
+  const [uploading, setUploading] = useState(false)
   const { user } = useAuth()
   const isAssetEditor = !!user && ASSET_EDITOR_ROLES.includes(user.role)
   const { confirm, ConfirmDialog } = useConfirm()
@@ -69,6 +71,7 @@ export default function AssetsPage() {
     FIGURE: '📊 Figure',
     TABLE: '📋 Table',
     SUPPLEMENTARY: '📎 Supplementary',
+    GRAPHICAL_ABSTRACT: '🖼️ Graphical abstract',
     COVER: '🎨 Cover',
   }
 
@@ -110,18 +113,18 @@ export default function AssetsPage() {
         <div className="bg-white rounded-lg border border-gray-200 p-6">
           <div className="mb-6 space-y-3">
             <h2 className="text-lg font-semibold text-gray-900">Select Asset Type</h2>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div role="group" aria-label="Asset type" className="grid grid-cols-2 md:grid-cols-5 gap-3">
               {(
-                [
-                  { type: 'FIGURE', label: 'Figure' },
-                  { type: 'TABLE', label: 'Table' },
-                  { type: 'SUPPLEMENTARY', label: 'Supplementary' },
-                  { type: 'COVER', label: 'Cover' },
-                ] as const
-              ).map(({ type, label }) => (
+                ['FIGURE', 'TABLE', 'SUPPLEMENTARY', 'GRAPHICAL_ABSTRACT', 'COVER'] as const
+              ).map(type => (
                 <button
                   key={type}
-                  className="p-3 rounded-lg border-2 border-gray-300 hover:border-blue-500 hover:bg-blue-50 transition-colors"
+                  type="button"
+                  onClick={() => setAssetType(type)}
+                  disabled={uploading}
+                  aria-pressed={assetType === type}
+                  className={`p-3 rounded-lg border-2 transition-colors disabled:opacity-50 ${
+                    assetType === type ? 'border-blue-600 bg-blue-50 font-medium text-blue-700' : 'border-gray-300 hover:border-blue-500 hover:bg-blue-50'}`}
                 >
                   {assetTypeLabels[type]}
                 </button>
@@ -131,7 +134,8 @@ export default function AssetsPage() {
 
           <AssetUpload
             submissionId={submissionId}
-            assetType="FIGURE"
+            assetType={assetType}
+            onUploadingChange={setUploading}
             onUploadComplete={() => {
               assetsQuery.refetch()
               setActiveTab('manage')

@@ -7,6 +7,7 @@ import { TRPCError } from '@trpc/server'
 import { QUEUES } from '@pubflow/types'
 import { router, editorialProcedure } from '../trpc/procedures.js'
 import { aiEnabled, aiText } from '../lib/ai.js'
+import { assertNotOwnPaper } from '../lib/submission-access.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
 
 interface Candidate {
@@ -33,7 +34,7 @@ export const editorialRouter = router({
         include: { author: { select: { id: true, email: true, affiliation: true } } },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-
+      await assertNotOwnPaper(ctx.prisma, ctx.user, sub)
 
       const reviewers = await prisma.user.findMany({
         where: { tenantId: user.tenantId, role: 'PEER_REVIEWER', status: 'ACTIVE' },
@@ -163,6 +164,7 @@ export const editorialRouter = router({
         },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      await assertNotOwnPaper(ctx.prisma, ctx.user, sub)
 
       const authorName = [sub.author.firstName, sub.author.lastName].filter(Boolean).join(' ') || 'Author'
       const DECISION_TEXT: Record<typeof input.decision, string> = {

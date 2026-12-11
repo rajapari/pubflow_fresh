@@ -30,7 +30,9 @@ export async function GET(req: NextRequest) {
       redirect_uri: `${origin}/auth/callback`,
     })
     if (!tokens) return go(LOGIN_FAILED_PATH)
-    const res = go(safeRedirect(pending.next, origin))
+    const next = safeRedirect(pending.next, origin)
+    const changed = next === '/dashboard/profile' && req.nextUrl.searchParams.get('kc_action_status') === 'success'
+    const res = go(changed ? `${next}?password=changed` : next)
     setSession(req, res, tokens)
     return res
   } catch (err) {

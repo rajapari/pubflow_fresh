@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { coAuthorAccess } from '../lib/submission-access.js'
+import { coAuthorAccess, assertNotOwnPaper, isOwnPaper, reviewsForAuthor } from '../lib/submission-access.js'
+import { coAuthoredSubmissionIds } from '../lib/access-scope.js'
 import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure } from '../trpc/procedures.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
@@ -23,6 +24,15 @@ export const reviewRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only reviewers can list reviews' })
       }
 
+      // Editors don't see who is reviewing their own papers.
+      const submission = {
+        tenantId: user.tenantId,
+        ...(user.role === 'PEER_REVIEWER' ? {} : {
+          authorId: { not: user.id },
+          id: { notIn: await coAuthoredSubmissionIds(prisma, user.tenantId, user.email) },
+        }),
+      }
+
       const [reviews, total] = await Promise.all([
         prisma.review.findMany({
           where: {
@@ -30,7 +40,7 @@ export const reviewRouter = router({
               user.role === 'PEER_REVIEWER' ? { reviewerId: user.id } : {},
               input.status ? { status: input.status } : {},
             ],
-            submission: { tenantId: user.tenantId },
+            submission,
           },
           include: {
             submission: {
@@ -55,7 +65,7 @@ export const reviewRouter = router({
               user.role === 'PEER_REVIEWER' ? { reviewerId: user.id } : {},
               input.status ? { status: input.status } : {},
             ],
-            submission: { tenantId: user.tenantId },
+            submission,
           },
         }),
       ])
@@ -105,6 +115,7 @@ export const reviewRouter = router({
       if (user.id !== review.reviewerId && !isEditorialStaff(user.role) && user.role !== 'RESEARCH_INTEGRITY_OFFICER') {
         throw new TRPCError({ code: 'FORBIDDEN' })
       }
+      if (user.id !== review.reviewerId) await assertNotOwnPaper(prisma, user, submission)
 
       // Double-blind review: see the note in review.list — same rule, data
       // itself redacted, not just hidden by the UI.
@@ -123,6 +134,7 @@ export const reviewRouter = router({
         include: { author: true },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
+      await assertNotOwnPaper(prisma, user, sub)
       if (!['DESK_REVIEW', 'PEER_REVIEW', 'REVISED'].includes(sub.status)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot invite a reviewer while the submission is ${sub.status}` })
       }
@@ -172,9 +184,10 @@ export const reviewRouter = router({
       const { user, prisma, queues } = ctx
       const review = await prisma.review.findFirst({
         where: { id: input.reviewId, submission: { tenantId: user.tenantId } },
-        include: { reviewer: { select: { email: true } }, submission: { select: { id: true, title: true } } },
+        include: { reviewer: { select: { email: true } }, submission: { select: { id: true, title: true, authorId: true } } },
       })
       if (!review) throw new TRPCError({ code: 'NOT_FOUND', message: 'Review not found' })
+      await assertNotOwnPaper(prisma, user, review.submission)
       if (!['INVITED', 'ACCEPTED', 'IN_PROGRESS', 'OVERDUE'].includes(review.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'This review is not outstanding' })
       if (review.lastReminderSentAt && Date.now() - review.lastReminderSentAt.getTime() < 86_400_000)
@@ -294,9 +307,10 @@ export const reviewRouter = router({
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
       if (submission.tenantId !== user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
 
-      const isAuthor = submission.authorId === user.id || !!(await coAuthorAccess(prisma, user, submission.id))
+      const own = await isOwnPaper(prisma, user, submission)
+      const isAuthor = own || !!(await coAuthorAccess(prisma, user, submission.id))
       // Integrity officers read reviews when investigating review manipulation.
-      const isEditor = isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER'
+      const isEditor = !own && (isEditorialStaff(user.role) || user.role === 'RESEARCH_INTEGRITY_OFFICER')
 
       const reviews = await prisma.review.findMany({
         where: { submissionId: input.submissionId },
@@ -311,12 +325,7 @@ export const reviewRouter = router({
       // Authors: only finished reviews, only once the decision is out, and
       // never who wrote them or the confidential notes to the editor. This
       // used to return every review with the reviewer's name to the author.
-      if (isAuthor) {
-        if (submission.status === 'PEER_REVIEW') return []
-        return reviews
-          .filter(r => r.status === 'SUBMITTED')
-          .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null }))
-      }
+      if (isAuthor) return reviewsForAuthor(reviews, submission.status)
 
       // A reviewer sees their own review only. Anyone else in the tenant
       // (other authors, production staff) used to see every review here,
