@@ -1,3 +1,4 @@
+import { adapterMode } from '@pubflow/types'
 // Slim text-only Anthropic client for interactive API endpoints (reviewer
 // ranking, decision-letter drafts). Mirrors apps/worker/src/lib/ai.ts minus
 // vision; both are dependency-free fetch wrappers.
@@ -11,13 +12,19 @@ const TIMEOUT = Number(process.env.ANTHROPIC_TIMEOUT_MS ?? 60_000)
 // limit with production. Selected by NODE_ENV, read fresh on every call
 // (not cached at module load) so tests can flip it at runtime.
 function resolveApiKey(): string | undefined {
-  return process.env.NODE_ENV === 'production'
+  return aiAllowed(process.env.NODE_ENV === 'production'
     ? process.env.ANTHROPIC_API_KEY_PROD
-    : process.env.ANTHROPIC_API_KEY_DEV
+    : process.env.ANTHROPIC_API_KEY_DEV)
 }
 
 export function aiEnabled(): boolean {
   return Boolean(resolveApiKey())
+}
+
+/** ADAPTER_AI=mock (or off) makes every bot use its deterministic fallback
+ *  even with a key present, as CI and demos need. */
+function aiAllowed(key: string | undefined): string | undefined {
+  return key && adapterMode('ai', { configured: true }) === 'live' ? key : undefined
 }
 
 export async function aiText(

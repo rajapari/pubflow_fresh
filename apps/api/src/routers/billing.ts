@@ -1,9 +1,20 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import Stripe from 'stripe'
+import { adapterMode, stripeKeyProblem } from '@pubflow/types'
 import { router, protectedProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? 'sk_test_placeholder')
+// PubFlow's own subscription billing. A checkout needs Stripe itself: its
+// test mode (sandbox) or the real one. There is no mock checkout, since a
+// fake one would hand out paid plans for nothing.
+function stripeFor(): Stripe {
+  const mode = adapterMode('payments')
+  if (mode === 'mock' || mode === 'off')
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'Payments are not set up here (no Stripe test or live keys), so plans cannot be bought.' })
+  const problem = stripeKeyProblem(process.env.STRIPE_SECRET_KEY, mode)
+  if (problem) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: problem })
+  return new Stripe(process.env.STRIPE_SECRET_KEY!)
+}
 
 const PRICE_IDS: Record<string, string | undefined> = {
   PROFESSIONAL: process.env.STRIPE_PRICE_PROFESSIONAL,
@@ -33,6 +44,7 @@ export const billingRouter = router({
     .mutation(async ({ ctx, input }) => {
       const priceId = PRICE_IDS[input.plan]
       if (!priceId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Stripe price not configured for this plan' })
+      const stripe = stripeFor()
 
       const tenant = await ctx.prisma.tenant.findUnique({ where: { id: ctx.user.tenantId } })
       if (!tenant) throw new TRPCError({ code: 'NOT_FOUND' })
@@ -69,6 +81,7 @@ export const billingRouter = router({
     if (!tenant?.stripeCustomerId)
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'No active subscription found' })
 
+    const stripe = stripeFor()
     const appUrl = process.env.APP_URL ?? 'http://localhost:3000'
     const session = await stripe.billingPortal.sessions.create({
       customer:   tenant.stripeCustomerId,

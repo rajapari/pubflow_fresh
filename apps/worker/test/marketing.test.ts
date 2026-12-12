@@ -158,15 +158,34 @@ describe('PROMO_KIT', () => {
 })
 
 describe('ARCHIVAL', () => {
-  it('records unconfigured targets instead of failing', async () => {
+  afterEach(() => vi.unstubAllEnvs())
+  const archive = () => marketingProcessor({ data: { type: 'ARCHIVAL', submissionId: fx.submissionId } } as Job)
+
+  it('does nothing on a live site without archive agreements', async () => {
     delete process.env.DOAJ_API_KEY
-    const report = await marketingProcessor({
-      data: { type: 'ARCHIVAL', submissionId: fx.submissionId },
-    } as Job)
+    vi.stubEnv('NODE_ENV', 'production')
+    const report = await archive()
     expect(report).toMatchObject({ status: 'skipped' })
     const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })
-    const rep = sub.archivalReport as { targets: Array<{ name: string; configured: boolean }> }
-    expect(rep.targets.map((t) => t.name)).toEqual(['doaj', 'portico', 'clockss'])
-    expect(rep.targets.every((t) => !t.configured || t.name !== 'doaj')).toBe(true)
+    const rep = sub.archivalReport as { targets: Array<{ name: string; mode: string }> }
+    expect(rep.targets.map((t) => [t.name, t.mode])).toEqual([['doaj', 'off'], ['portico', 'off'], ['clockss', 'off']])
+  })
+
+  it('in development, delivers to mock archives and records each call; Portico and CLOCKSS wait for JATS', async () => {
+    vi.stubEnv('APP_URL', 'https://journals.example.org')
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { doi: `10.5555/arch.${fx.submissionId.slice(0, 8)}` } })
+    const report = await archive() as { status: string; reason: string; targets: Array<{ name: string; status: string; mode: string; reason?: string }> }
+    expect(report.status).toBe('done')
+    expect(report.reason).toMatch(/Mock deliveries only/)
+    expect(report.targets.map((t) => [t.name, t.mode, t.status])).toEqual([['doaj', 'mock', 'delivered'], ['portico', 'mock', 'skipped'], ['clockss', 'mock', 'skipped']])
+    const calls = await prisma.integrationCall.findMany({ where: { submissionId: fx.submissionId, service: 'doaj' } })
+    expect(calls).toEqual([expect.objectContaining({ mode: 'mock', status: 'SUCCEEDED', externalRef: expect.stringMatching(/^doaj_mock_/) })])
+  })
+
+  it('a live setting fails loudly until I3 builds the real delivery', async () => {
+    vi.stubEnv('APP_URL', 'https://journals.example.org')
+    vi.stubEnv('ADAPTER_DOAJ', 'live')
+    const report = await archive() as { targets: Array<{ name: string; status: string; error?: string }> }
+    expect(report.targets[0]).toMatchObject({ name: 'doaj', status: 'failed', error: expect.stringMatching(/built with I3/) })
   })
 })

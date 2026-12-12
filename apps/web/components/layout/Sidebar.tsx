@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck, History } from 'lucide-react'
+import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck, History, Plug } from 'lucide-react'
 import { cn, ROLE_LABELS } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 
@@ -40,6 +40,7 @@ const SETTINGS_NAV = [
   { label:'Vendors',  href:'/dashboard/settings/vendors',  icon:Truck,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
   { label:'Billing',  href:'/dashboard/settings/billing',  icon:CreditCard,  roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
   { label:'Audit log', href:'/dashboard/settings/audit',   icon:History,     roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
+  { label:'Outside services', href:'/dashboard/settings/integrations', icon:Plug, roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
 ]
 
 export function Sidebar() {

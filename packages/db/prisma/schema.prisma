@@ -309,6 +309,7 @@ model Tenant {
   agreements         InstitutionalAgreement[]
   emailTemplates     EmailTemplate[]
   auditEvents        AuditEvent[]
+  integrationCalls   IntegrationCall[]
 
   @@map("tenants")
 }
@@ -1227,6 +1228,42 @@ enum AuditActorType {
 // submissionId is a plain column, not a relation, so an article's history
 // outlives the article. tenantId is NULL only for platform jobs that belong
 // to no organisation (e.g. the daily scheduler run).
+enum IntegrationCallStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  RETRYING
+}
+
+// One call to an outside service (X3): which service, in which mode (live,
+// sandbox, mock), about which record, and how it went. Shown on the record.
+model IntegrationCall {
+  id           String                @id @default(uuid())
+  tenantId     String?
+  service      String // key in INTEGRATION_SERVICES (crossref, print, pmc…)
+  mode         String // live | sandbox | mock
+  operation    String // deposit, printJob, scan…
+  subjectType  String // submission | issue | publication | tenant
+  subjectId    String
+  submissionId String?
+  status       IntegrationCallStatus @default(PENDING)
+  attempts     Int                   @default(0)
+  externalRef  String? // provider's id: batch, print job, invoice…
+  request      Json?
+  response     Json?
+  error        String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  finishedAt   DateTime?
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([subjectType, subjectId, createdAt])
+  @@index([submissionId, createdAt])
+  @@index([tenantId, createdAt])
+  @@map("integration_calls")
+}
+
 model AuditEvent {
   id           String         @id @default(uuid())
   tenantId     String?

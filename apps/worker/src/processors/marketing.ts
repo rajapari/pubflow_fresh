@@ -14,7 +14,7 @@
 // (ANTHROPIC_API_KEY_DEV / ANTHROPIC_API_KEY_PROD).
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
-import { MarketingJobSchema } from '@pubflow/types'
+import { MarketingJobSchema, adapterMode, archiveMock, articleUrl, doajMock, runIntegration, INTEGRATION_SERVICES } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio } from '../lib/storage.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
@@ -207,22 +207,48 @@ async function runPromoKit(submissionId: string): Promise<Report> {
 
 // ── ARCHIVAL ─────────────────────────────────────────────
 
+// Each archive goes through the adapter layer (X3). Only mock deliveries
+// exist until I3 builds the packages and real deliveries: shipping untested
+// deposits of real articles to external archives is not acceptable, so a
+// live setting fails loudly instead, and a live site without one does nothing.
 async function runArchival(submissionId: string): Promise<Report> {
-  void submissionId
-  const targets = [
-    { name: 'doaj', envKey: 'DOAJ_API_KEY' },
-    { name: 'portico', envKey: 'PORTICO_FTP_HOST' },
-    { name: 'clockss', envKey: 'CLOCKSS_ENDPOINT' },
-  ].map((t) => ({
-    ...t,
-    configured: Boolean(process.env[t.envKey]),
-  }))
+  const sub = await prisma.submission.findUniqueOrThrow({
+    where: { id: submissionId },
+    select: { id: true, title: true, doi: true, tenantId: true, tenant: { select: { slug: true } }, publication: { select: { issn: true } } },
+  })
+  const jats = await prisma.output.findFirst({ where: { submissionId, format: 'JATS_XML', status: 'COMPLETED' }, orderBy: { createdAt: 'desc' } })
+  let jatsXml: string | null = null
+  const loadJats = async () => (jatsXml ??= jats ? (await downloadFromMinio(jats.minioKey)).toString('utf8') : null)
 
-  // Deposit adapters activate per-target when credentials exist; shipping
-  // untested deposits of real articles to external archives is not acceptable.
+  const targets = []
+  for (const name of ['doaj', 'portico', 'clockss'] as const) {
+    const configured = INTEGRATION_SERVICES[name].credentials.every(k => Boolean(process.env[k]))
+    const mode = adapterMode(name, { tenantSlug: sub.tenant.slug, configured })
+    const base = { name, configured, mode }
+    if (mode === 'off') { targets.push({ ...base, status: 'skipped', reason: 'Not set up' }); continue }
+    let deliver: () => Promise<{ ref: string }>
+    if (name === 'doaj') {
+      const appUrl = process.env.APP_URL
+      if (!appUrl) { targets.push({ ...base, status: 'skipped', reason: 'APP_URL is not set, so there is no article address to register' }); continue }
+      deliver = () => doajMock.createArticle({ title: sub.title, doi: sub.doi, issn: sub.publication.issn, url: articleUrl(appUrl, sub.tenant.slug, sub) }).then(r => ({ ref: r.id }))
+    } else {
+      if (!(await loadJats())) { targets.push({ ...base, status: 'skipped', reason: 'No JATS XML yet' }); continue }
+      deliver = () => archiveMock.deliver(name, jatsXml!, sub.id).then(r => ({ ref: r.receipt }))
+    }
+    const r = await runIntegration(prisma, {
+      service: name, operation: 'deposit', tenantId: sub.tenantId,
+      subject: { type: 'submission', id: sub.id }, adapter: { tenantSlug: sub.tenant.slug, configured },
+      ref: x => x.ref,
+    }, { mock: deliver })
+    targets.push(r.ok
+      ? { ...base, status: 'delivered', ref: r.result.ref }
+      : { ...base, status: 'failed', error: r.mode === 'off' ? 'off' : r.error })
+  }
+
+  const ran = targets.filter(t => t.status !== 'skipped')
   return {
-    status: targets.some((t) => t.configured) ? 'pending-integration' : 'skipped',
-    reason: 'No archival deposit executed — per-target adapters activate when credentials are configured and tested',
+    status: !ran.length ? 'skipped' : ran.every(t => t.status === 'delivered') ? 'done' : 'partial',
+    ...(ran.length && ran.every(t => t.mode === 'mock') ? { reason: 'Mock deliveries only: nothing was sent to the archives' } : {}),
     targets,
   }
 }

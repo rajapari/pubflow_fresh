@@ -35,6 +35,13 @@ x-app-env: &app-env
   SMTP_FROM: staging@pubflow.local
   # Outside services in test mode. PMC, Lulu, DOAJ, Portico and CLOCKSS are
   # deliberately not passed at all, so nothing can be deposited for real.
+  # Adapters (X3): mock wherever no test-system keys are given; email always
+  # goes to Mailpit, and AI runs when a staging key is given.
+  ADAPTER_DEFAULT: ${ADAPTER_DEFAULT:-mock}
+  ADAPTER_EMAIL: sandbox
+  ADAPTER_AI: live
+  # Set to sandbox in the staging .env to use Stripe test keys instead of the mock.
+  ADAPTER_PAYMENTS: ${ADAPTER_PAYMENTS-}
   CROSSREF_TEST_MODE: "true"
   CROSSREF_LOGIN_ID: ${CROSSREF_LOGIN_ID-}
   CROSSREF_LOGIN_PASSWORD: ${CROSSREF_LOGIN_PASSWORD-}

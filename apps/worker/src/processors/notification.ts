@@ -1,6 +1,6 @@
 import type { Job } from 'bullmq'
 import nodemailer from 'nodemailer'
-import { NotificationJobSchema, EMAIL_TEMPLATES, emailTemplateFor, emailValues, renderEmailTemplate, type EmailTemplateKey } from '@pubflow/types'
+import { NotificationJobSchema, adapterMode, emailMock, EMAIL_TEMPLATES, emailTemplateFor, emailValues, renderEmailTemplate, type EmailTemplateKey } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 
 // SMTP_USER/SMTP_PASSWORD are optional — Mailpit (local dev/CI) takes none.
@@ -190,9 +190,15 @@ export async function notificationProcessor(job: Job) {
   // On partial failure we narrow the job's own `to` list to just the
   // failures before throwing, so BullMQ's retry re-sends only to those
   // recipients instead of duplicating mail to everyone who already got it.
-  const results = await Promise.allSettled(recipients.map((to) =>
-    transport.sendMail({ from: process.env.SMTP_FROM ?? 'noreply@pubflow.local', to, subject, html, ...(headers ? { headers } : {}) })
-  ))
+  // Adapter layer (X3): SMTP_HOST is the mail catcher in development
+  // (sandbox) or the real relay (live); mock and off send nothing. Each
+  // email job is already in the audit trail, so it isn't recorded twice.
+  const mode = adapterMode('email', { configured: true })
+  if (mode === 'off') return { sent: 0, skipped: 'email is off' }
+  const send = (to: string) => mode === 'mock'
+    ? emailMock.send({ to, subject, html })
+    : transport.sendMail({ from: process.env.SMTP_FROM ?? 'noreply@pubflow.local', to, subject, html, ...(headers ? { headers } : {}) })
+  const results = await Promise.allSettled(recipients.map(send))
   const failed = recipients.filter((_, i) => results[i]?.status === 'rejected')
 
   if (failed.length) {

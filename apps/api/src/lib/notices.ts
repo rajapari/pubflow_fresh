@@ -5,7 +5,7 @@ import type { Queue } from 'bullmq'
 import type { PrismaClient } from '@pubflow/db'
 import { z } from 'zod'
 import { articleUrl } from './public-url.js'
-import { depositToCrossRef } from './crossref.js'
+import { crossrefDeposit } from './crossref.js'
 
 const UPDATE_TYPE = { CORRECTION: 'correction', EXPRESSION_OF_CONCERN: 'expression_of_concern', RETRACTION: 'retraction' } as const
 
@@ -59,11 +59,19 @@ export async function depositNotice(prisma: PrismaClient, noticeId: string): Pro
   const loginPassword = settings.crossrefLoginPassword ?? process.env.CROSSREF_LOGIN_PASSWORD
   const policyDoi = process.env.CROSSMARK_POLICY_DOI
   const appUrl = process.env.APP_URL
-  if (!loginId || !loginPassword || !policyDoi || !appUrl) { await save('NOT_SET_UP'); return }
+  if (!policyDoi || !appUrl) { await save('NOT_SET_UP'); return }
 
   const doi = `${settings.doiPrefix}/${n.publishedAt.getFullYear()}.n${n.id.slice(0, 8)}`
   try {
-    const { queued, rawResponse } = await depositToCrossRef({
+    const r = await crossrefDeposit(prisma, {
+      tenantId: sub.tenantId, tenantSlug: sub.tenant.slug,
+      subject: { type: 'submission', id: sub.id },
+      creds: {
+        loginId, loginPassword,
+        depositorName: sub.publication.title,
+        depositorEmail: process.env.CROSSREF_DEPOSITOR_EMAIL ?? process.env.SMTP_FROM ?? 'noreply@pubflow.local',
+      },
+      issue: {
       doiPrefix: settings.doiPrefix,
       journalTitle: sub.publication.title, issn: sub.publication.issn,
       volume: sub.issue?.volume, number: sub.issue?.number, title: sub.issue?.title, isSpecial: sub.issue?.isSpecial,
@@ -74,14 +82,12 @@ export async function depositNotice(prisma: PrismaClient, noticeId: string): Pro
         pubDate: n.publishedAt,
         updates: { type: UPDATE_TYPE[n.type], doi: sub.doi, policyDoi },
       }],
-    }, {
-      loginId, loginPassword,
-      depositorName: sub.publication.title,
-      depositorEmail: process.env.CROSSREF_DEPOSITOR_EMAIL ?? process.env.SMTP_FROM ?? 'noreply@pubflow.local',
-      testMode: process.env.CROSSREF_TEST_MODE !== 'false',
+      },
     })
-    if (!queued) console.warn(`[CrossRef] Notice ${n.id}: ${rawResponse.slice(0, 300)}`)
-    await save(queued ? 'SENT' : 'FAILED', queued ? doi : undefined)
+    // Off: no Crossref login on a live site. Mock: nothing really left PubFlow.
+    if (r.mode === 'off') { await save('NOT_SET_UP'); return }
+    if (!r.ok) console.warn(`[CrossRef] Notice ${n.id}: ${r.error}`)
+    await save(r.ok ? (r.mode === 'mock' ? 'MOCK' : 'SENT') : 'FAILED', r.ok ? doi : undefined)
   } catch (err) {
     console.error(`[CrossRef] Notice ${n.id}:`, err instanceof Error ? err.message : err)
     await save('FAILED')

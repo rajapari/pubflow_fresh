@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { crossrefMock, runIntegration, type AdapterMode, type CallSubject, type IntegrationCallDb } from '@pubflow/types'
 
 export interface CrossRefArticle {
   doi:       string
@@ -29,11 +30,11 @@ export interface CrossRefIssue {
 }
 
 export interface CrossRefCredentials {
-  loginId:       string
-  loginPassword: string
+  /** Not needed by the mock. */
+  loginId?:       string | null
+  loginPassword?: string | null
   depositorName: string
   depositorEmail: string
-  testMode:      boolean
 }
 
 // Escape characters not valid in XML text
@@ -162,15 +163,24 @@ ${articleEls}
 </doi_batch>`
 }
 
+export type CrossRefDeposit = { queued: boolean; batchId: string; rawResponse: string; dois: string[] }
+
+/** One deposit, through the implementation the mode selects: Crossref's
+ *  test system (sandbox), the real one (live), or the local mock. */
 export async function depositToCrossRef(
   issue: CrossRefIssue,
   creds: CrossRefCredentials,
-): Promise<{ queued: boolean; batchId: string; rawResponse: string }> {
+  mode: AdapterMode,
+): Promise<CrossRefDeposit> {
   const now       = new Date()
   const batchId   = `pubflow-${randomUUID()}`
   const xml       = buildDepositXml(issue, now, creds.depositorEmail, batchId)
+  const dois      = issue.articles.map(a => a.doi)
 
-  const endpoint  = creds.testMode
+  if (mode === 'mock') return crossrefMock.deposit(xml, batchId)
+  if (!creds.loginId || !creds.loginPassword) throw new Error('Crossref login is not set up')
+
+  const endpoint  = mode === 'sandbox'
     ? 'https://test.crossref.org/servlet/deposit'
     : 'https://doi.crossref.org/servlet/deposit'
 
@@ -189,5 +199,28 @@ export async function depositToCrossRef(
     rawResponse.includes('received')
   )
 
-  return { queued, batchId, rawResponse }
+  return { queued, batchId, rawResponse, dois }
+}
+
+/** Deposit through the adapter layer, recorded on `subject`. Crossref
+ *  replaces metadata for a DOI it already has, so retrying is safe. */
+export function crossrefDeposit(db: IntegrationCallDb, p: {
+  tenantId: string
+  tenantSlug?: string | null
+  subject: CallSubject
+  issue: CrossRefIssue
+  creds: CrossRefCredentials
+}) {
+  const run = (ctx: { mode: AdapterMode }) => depositToCrossRef(p.issue, p.creds, ctx.mode).then(r => {
+    if (!r.queued) throw new Error(`Crossref did not accept the deposit: ${r.rawResponse.slice(0, 300)}`)
+    return r
+  })
+  return runIntegration(db, {
+    service: 'crossref', operation: 'deposit', tenantId: p.tenantId, subject: p.subject,
+    adapter: { tenantSlug: p.tenantSlug, configured: Boolean(p.creds.loginId && p.creds.loginPassword) },
+    request: { dois: p.issue.articles.map(a => a.doi) },
+    retries: 2, retryDelayMs: 2000,
+    ref: r => r.batchId,
+    summary: r => ({ dois: r.dois, response: r.rawResponse.slice(0, 300) }),
+  }, { mock: run, sandbox: run, live: run })
 }

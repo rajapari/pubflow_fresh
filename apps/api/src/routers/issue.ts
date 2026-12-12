@@ -3,9 +3,10 @@ import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure, productionProcedure, inHouseProductionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
 import { QUEUES, NO_SUBMISSION_LIST_ROLES, IssueCoverJobSchema } from '@pubflow/types'
 import { articleUrl } from '../lib/public-url.js'
-import { depositToCrossRef, type CrossRefArticle } from '../lib/crossref.js'
-import { depositToPubMed } from '../lib/pubmed.js'
-import { submitToLulu } from '../lib/printod.js'
+import { crossrefDeposit, type CrossRefArticle } from '../lib/crossref.js'
+import { pmcDeposit } from '../lib/pubmed.js'
+import { printJob } from '../lib/printod.js'
+import { prisma as rawPrisma } from '../lib/prisma.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { publishValidationProblems } from '../lib/proof-gates.js'
 
@@ -444,18 +445,20 @@ export const issueRouter = router({
         )
       )
 
-      // Attempt CrossRef metadata deposit (non-blocking — don't fail publish if this errors)
+      // Outside services (X3): each call goes through its adapter (live,
+      // test system or mock) and is recorded on the issue or article, in the
+      // background — a slow or failing service never fails the publish.
+      const owner = await prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { slug: true } })
+
+      // CrossRef metadata deposit
       if (doiEnabled) {
         const loginId  = settings!.crossrefLoginId    ?? process.env.CROSSREF_LOGIN_ID
         const loginPwd = settings!.crossrefLoginPassword ?? process.env.CROSSREF_LOGIN_PASSWORD
 
         // A DOI must lead to the article's real page, so never guess the site.
         const appUrl = process.env.APP_URL
-        const owner  = await prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { slug: true } })
 
-        if (loginId && loginPwd && appUrl && owner) {
-          const testMode = process.env.CROSSREF_TEST_MODE !== 'false'
-
+        if (appUrl && owner) {
           const articles: CrossRefArticle[] = publishable
             .filter(sub => doiMap.has(sub.id))
             .map(sub => ({
@@ -469,8 +472,16 @@ export const issueRouter = router({
               pubDate:     now,
             }))
 
-          depositToCrossRef(
-            {
+          void crossrefDeposit(rawPrisma, {
+            tenantId: user.tenantId, tenantSlug: owner.slug,
+            subject: { type: 'issue', id: issue.id },
+            creds: {
+              loginId,
+              loginPassword: loginPwd,
+              depositorName:  issue.publication.title,
+              depositorEmail: process.env.CROSSREF_DEPOSITOR_EMAIL ?? process.env.SMTP_FROM ?? 'noreply@pubflow.local',
+            },
+            issue: {
               doiPrefix:    settings!.doiPrefix!,
               journalTitle: issue.publication.title,
               issn:         (issue.publication as any).issn ?? null,
@@ -482,24 +493,12 @@ export const issueRouter = router({
               publishedAt:  issue.publishedAt ?? now,
               articles,
             },
-            {
-              loginId,
-              loginPassword: loginPwd,
-              depositorName:  issue.publication.title,
-              depositorEmail: process.env.CROSSREF_DEPOSITOR_EMAIL ?? process.env.SMTP_FROM ?? 'noreply@pubflow.local',
-              testMode,
-            },
-          )
-            .then(r => {
-              if (r.queued) {
-                console.info(`[CrossRef] Deposit queued — batch ${r.batchId}`)
-              } else {
-                console.warn(`[CrossRef] Deposit may have failed. Response: ${r.rawResponse.slice(0, 300)}`)
-              }
-            })
-            .catch(err => console.error('[CrossRef] Deposit error:', err.message))
+          }).then(r => {
+            if (r.mode === 'off') console.warn('[CrossRef] DOI registration enabled but no Crossref login. Set crossrefLoginId/Password in settings or CROSSREF_LOGIN_ID/CROSSREF_LOGIN_PASSWORD.')
+            else if (!r.ok) console.warn(`[CrossRef] Deposit failed (${r.mode}): ${r.error}`)
+          })
         } else {
-          console.warn('[CrossRef] DOI registration enabled but not configured. Set crossrefLoginId/Password in settings or CROSSREF_LOGIN_ID/CROSSREF_LOGIN_PASSWORD env vars, and APP_URL.')
+          console.warn('[CrossRef] DOI registration enabled but APP_URL is not set, so DOIs would have nowhere to lead.')
         }
       }
 
@@ -527,36 +526,31 @@ export const issueRouter = router({
       }
 
       // ── PubMed Central FTP deposit of JATS XML (non-blocking) ───────────
-      const pmcHost = (settings as any)?.pmcFtpHost    ?? process.env.PMC_FTP_HOST
-      const pmcUser = (settings as any)?.pmcFtpUsername ?? process.env.PMC_FTP_USERNAME
-      const pmcPass = (settings as any)?.pmcFtpPassword ?? process.env.PMC_FTP_PASSWORD
-      if (pmcHost && pmcUser && pmcPass) {
-        for (const sub of publishable) {
-          prisma.output.findFirst({
-            where: { submissionId: sub.id, format: 'JATS_XML', status: 'COMPLETED' },
-          }).then(jatsOut => {
-            if (!jatsOut) return
-            return ctx.minio.download(jatsOut.minioKey).then(buf =>
-              depositToPubMed(
-                buf.toString('utf8'),
-                `pubflow_${sub.id}_${now.getFullYear()}.xml`,
-                {
-                  ftpHost:     pmcHost,
-                  ftpUsername: pmcUser,
-                  ftpPassword: pmcPass,
-                  ftpPath:     (settings as any)?.pmcFtpPath ?? process.env.PMC_FTP_PATH,
-                },
-              )
-            ).then(() => console.info(`[PubMed] Deposited ${sub.id}`))
-          }).catch(err => console.error(`[PubMed] ${sub.id}:`, err.message))
-        }
+      const pmcCreds = {
+        ftpHost:     (settings as any)?.pmcFtpHost     ?? process.env.PMC_FTP_HOST,
+        ftpUsername: (settings as any)?.pmcFtpUsername ?? process.env.PMC_FTP_USERNAME,
+        ftpPassword: (settings as any)?.pmcFtpPassword ?? process.env.PMC_FTP_PASSWORD,
+        ftpPath:     (settings as any)?.pmcFtpPath     ?? process.env.PMC_FTP_PATH,
+      }
+      for (const sub of publishable) {
+        prisma.output.findFirst({
+          where: { submissionId: sub.id, format: 'JATS_XML', status: 'COMPLETED' },
+        }).then(jatsOut => {
+          if (!jatsOut) return
+          return ctx.minio.download(jatsOut.minioKey).then(buf =>
+            pmcDeposit(rawPrisma, {
+              tenantId: user.tenantId, tenantSlug: owner?.slug, submissionId: sub.id,
+              jatsXml: buf.toString('utf8'), filename: `pubflow_${sub.id}_${now.getFullYear()}.xml`, creds: pmcCreds,
+            }),
+          ).then(r => { if (r && r.mode !== 'off' && !r.ok) console.warn(`[PubMed] ${sub.id} (${r.mode}): ${r.error}`) })
+        }).catch(err => console.error(`[PubMed] ${sub.id}:`, err.message))
       }
 
       // ── Lulu print-on-demand (non-blocking) ─────────────────────────────
       const luluKey     = (settings as any)?.luluClientKey    ?? process.env.LULU_CLIENT_KEY
       const luluSecret  = (settings as any)?.luluClientSecret  ?? process.env.LULU_CLIENT_SECRET
       const luluPodPkg  = (settings as any)?.luluPodPackageId  ?? process.env.LULU_POD_PACKAGE_ID
-      if ((settings as any)?.enablePrintOnDemand && luluKey && luluSecret && luluPodPkg) {
+      if ((settings as any)?.enablePrintOnDemand) {
         for (const sub of publishable) {
           prisma.output.findFirst({
             where: { submissionId: sub.id, format: 'PDF_PRINT', status: 'COMPLETED' },
@@ -565,13 +559,15 @@ export const issueRouter = router({
             const interiorUrl = await ctx.minio.client.presignedGetObject(
               ctx.minio.bucket, pdfOut.minioKey, 3600,
             )
-            return submitToLulu({
+            return printJob(rawPrisma, {
+              tenantId: user.tenantId, tenantSlug: owner?.slug,
+              subject: { type: 'submission', id: sub.id },
               title:        sub.title,
               interiorUrl,
               contactEmail: process.env.SMTP_FROM ?? 'noreply@pubflow.local',
               externalId:   sub.id,
               creds:        { clientKey: luluKey, clientSecret: luluSecret, podPackageId: luluPodPkg },
-            }).then(r => console.info(`[Lulu] Print job ${r.id} (${r.status}) for ${sub.id}`))
+            }).then(r => { if (r.mode !== 'off' && !r.ok) console.warn(`[Lulu] ${sub.id} (${r.mode}): ${r.error}`) })
           }).catch(err => console.error(`[Lulu] ${sub.id}:`, err.message))
         }
       }

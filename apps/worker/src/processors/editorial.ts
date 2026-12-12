@@ -15,7 +15,7 @@
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
-import { EditorialJobSchema } from '@pubflow/types'
+import { EditorialJobSchema, adapterMode, runIntegration, similarityMock } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { aiEnabled, aiJSON } from '../lib/ai.js'
 import { downloadFromMinio } from '../lib/storage.js'
@@ -163,14 +163,35 @@ async function runRebuttal(submissionId: string): Promise<Report> {
 // ── SIMILARITY (provider adapter) ────────────────────────
 
 async function runSimilarity(submissionId: string): Promise<Report> {
-  // Adapter seam: only Copyleaks is wired; iThenticate/Crossref Similarity
-  // Check slot in the same way. Without credentials the bot records exactly
-  // why it did not run instead of failing the pipeline.
-  if (!copyleaksEnabled()) {
+  // Adapter layer (X3): Copyleaks' real service, its sandbox, or the local
+  // mock with fixed scores; iThenticate/Crossref Similarity Check slot in the
+  // same way. When it is off (no keys on a live site) the bot records
+  // exactly why it did not run instead of failing the pipeline.
+  const owner = await prisma.submission.findUnique({ where: { id: submissionId }, select: { tenantId: true, tenant: { select: { slug: true } } } })
+  const mode = adapterMode('similarity', { tenantSlug: owner?.tenant.slug, configured: copyleaksEnabled() })
+  if (mode === 'off') {
     return {
       status: 'skipped',
       reason: 'No similarity provider configured (set COPYLEAKS_API_KEY and COPYLEAKS_EMAIL)',
       provider: null,
+    }
+  }
+  const call = { service: 'similarity' as const, operation: 'scan', tenantId: owner?.tenantId ?? null, subject: { type: 'submission' as const, id: submissionId } }
+
+  if (mode === 'mock') {
+    const manuscript = await prisma.manuscript.findFirst({ where: { submissionId, isLatest: true }, orderBy: { uploadedAt: 'desc' } })
+    if (!manuscript) return { status: 'skipped', reason: 'No manuscript uploaded yet', provider: 'mock' }
+    const content = await downloadFromMinio(manuscript.minioKey)
+    const scanId = randomUUID()
+    const r = await runIntegration(prisma, {
+      ...call, adapter: { configured: false }, request: { scanId, format: manuscript.format },
+      ref: s => s.scanId, summary: s => ({ aggregatedScore: s.score.aggregatedScore }),
+    }, { mock: () => similarityMock.scan(content, scanId) })
+    if (!r.ok) return { status: 'error', provider: 'mock', error: r.mode === 'off' ? 'off' : r.error }
+    return {
+      status: 'done', provider: 'mock', mock: true, scanId,
+      reason: 'Mock result with fixed scores: no real similarity check was run',
+      score: r.result.score, matches: r.result.matches,
     }
   }
 
@@ -210,18 +231,28 @@ async function runSimilarity(submissionId: string): Promise<Report> {
   const scanId = randomUUID()
   const webhookBaseUrl = `${apiUrl}/webhooks/copyleaks/${submissionId}/${token}`
 
+  let content: Buffer
   try {
-    const content = await downloadFromMinio(manuscript.minioKey)
-    await submitScan({ scanId, content, format: manuscript.format, webhookBaseUrl })
-    return {
-      status: 'pending',
-      provider: 'copyleaks',
-      scanId,
-      tokenHash,
-      submittedAt: new Date().toISOString(),
-    }
+    content = await downloadFromMinio(manuscript.minioKey)
   } catch (err) {
     return { status: 'error', provider: 'copyleaks', error: String(err) }
+  }
+  // Results arrive later at the webhook; this records the submission.
+  const r = await runIntegration(prisma, {
+    ...call, adapter: { tenantSlug: owner?.tenant.slug, configured: true },
+    request: { scanId, format: manuscript.format }, ref: () => scanId,
+  }, {
+    sandbox: () => submitScan({ scanId, content, format: manuscript.format, webhookBaseUrl, sandbox: true }),
+    live: () => submitScan({ scanId, content, format: manuscript.format, webhookBaseUrl, sandbox: false }),
+  })
+  if (!r.ok) return { status: 'error', provider: 'copyleaks', error: r.mode === 'off' ? 'off' : `Error: ${r.error}` }
+  return {
+    status: 'pending',
+    provider: 'copyleaks',
+    ...(r.mode === 'sandbox' ? { sandbox: true } : {}),
+    scanId,
+    tokenHash,
+    submittedAt: new Date().toISOString(),
   }
 }
 

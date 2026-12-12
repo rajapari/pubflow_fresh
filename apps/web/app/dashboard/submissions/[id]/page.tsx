@@ -18,7 +18,8 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { hasMinRole, isEditorialStaff, isAuditViewer, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, isAuditViewer, isProductionManager, type UserRole } from '@pubflow/types'
+import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
 
 function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: ReturnType<typeof useRouter> }) {
   const downloadQ = trpc.submission.getManuscriptDownloadUrl.useQuery(
@@ -540,6 +541,8 @@ export default function SubmissionDetailPage() {
             </Link>
           )}
         </div>
+
+        {user && (isEditorial || isProductionManager(user.role)) && <IntegrationCalls submissionId={sub.id} />}
 
         {!isVendor && <div className="bg-white rounded-lg p-6 shadow">
           <h3 className="text-sm text-gray-600 mb-3">Decisions</h3>

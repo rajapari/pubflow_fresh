@@ -59,6 +59,8 @@ export async function submitScan(params: {
   /** Full URL Copyleaks should POST to on completion, MINUS the trailing
    *  /{STATUS} segment — Copyleaks appends the literal status word itself. */
   webhookBaseUrl: string
+  /** Copyleaks' own test mode (adapter mode "sandbox"). */
+  sandbox: boolean
 }): Promise<void> {
   const token = await login()
   const ext = FORMAT_EXT[params.format] ?? 'txt'
@@ -75,10 +77,9 @@ export async function submitScan(params: {
       properties: {
         webhooks: { status: `${params.webhookBaseUrl}/{STATUS}` },
         // Sandbox mode returns synthetic results without consuming real
-        // credits or actually indexing/crawling — set COPYLEAKS_SANDBOX=true
-        // to verify the integration end-to-end before relying on it for
-        // real submissions.
-        sandbox: process.env.COPYLEAKS_SANDBOX === 'true',
+        // credits or actually indexing/crawling. Chosen by the adapter mode
+        // (ADAPTER_SIMILARITY, or the older COPYLEAKS_SANDBOX).
+        sandbox: params.sandbox,
       },
     }),
   })

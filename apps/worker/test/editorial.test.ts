@@ -109,13 +109,16 @@ describe('similarity adapter', () => {
     delete process.env.COPYLEAKS_EMAIL
   })
 
-  it('records why it did not run when no provider configured', async () => {
+  it('records why it did not run when no provider is configured on a live site', async () => {
     delete process.env.COPYLEAKS_API_KEY
     delete process.env.COPYLEAKS_EMAIL
-    const report = await run('SIMILARITY')
-    expect(report).toMatchObject({ status: 'skipped', provider: null })
-    const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })
-    expect((sub.similarityReport as { reason: string }).reason).toMatch(/No similarity provider/)
+    vi.stubEnv('NODE_ENV', 'production')
+    try {
+      const report = await run('SIMILARITY')
+      expect(report).toMatchObject({ status: 'skipped', provider: null })
+      const sub = await prisma.submission.findUniqueOrThrow({ where: { id: fx.submissionId } })
+      expect((sub.similarityReport as { reason: string }).reason).toMatch(/No similarity provider/)
+    } finally { vi.unstubAllEnvs() }
   })
 
   it.each(['http://localhost:3001', 'http://127.0.0.1:3001', 'http://192.168.1.5', 'http://pubflow-api'])(
@@ -186,6 +189,20 @@ describe('similarity adapter', () => {
 
     const report = await run('SIMILARITY')
     expect(report).toMatchObject({ status: 'error', provider: 'copyleaks' })
+    const call = await prisma.integrationCall.findFirst({ where: { submissionId: fx.submissionId, service: 'similarity' }, orderBy: { createdAt: 'desc' } })
+    expect(call).toMatchObject({ mode: 'sandbox', status: 'FAILED', attempts: 1 })
+  })
+
+  it('without keys in development, the mock gives fixed, clearly-marked scores and records the call', async () => {
+    delete process.env.COPYLEAKS_API_KEY
+    delete process.env.COPYLEAKS_EMAIL
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const report = await run('SIMILARITY') as Record<string, unknown>
+    expect(report).toMatchObject({ status: 'done', provider: 'mock', mock: true, score: { aggregatedScore: 12 }, reason: expect.stringMatching(/no real similarity check/) })
+    expect(fetchMock).not.toHaveBeenCalled()
+    const call = await prisma.integrationCall.findFirst({ where: { submissionId: fx.submissionId, service: 'similarity' }, orderBy: { createdAt: 'desc' } })
+    expect(call).toMatchObject({ mode: 'mock', status: 'SUCCEEDED', operation: 'scan' })
   })
 })
 

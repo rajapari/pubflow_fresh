@@ -167,6 +167,7 @@ export default function IntegrityPage() {
                             {labelFor(n.type)}
                             {n.crossref === 'FAILED' && ' (Crossref failed)'}
                             {n.crossref === 'NOT_SET_UP' && ' (Crossref not set up)'}
+                            {n.crossref === 'MOCK' && ' (Crossref mock: not really sent)'}
                           </span>
                         ))}
                       </div>

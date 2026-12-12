@@ -61,13 +61,32 @@ describe('APC invoicing bot', () => {
     expect(stripeMocks.customersList).not.toHaveBeenCalled()
   })
 
-  it('skips when Stripe is not configured, even with an APC amount set', async () => {
+  it('skips on a live site when Stripe is not configured, even with an APC amount set', async () => {
     delete process.env.STRIPE_SECRET_KEY
     await prisma.publication.update({ where: { id: fx.publicationId }, data: { apcAmountCents: 150000 } })
 
-    const report = await run()
-    expect(report).toMatchObject({ status: 'skipped' })
-    expect(String((report as { reason: string }).reason)).toMatch(/Stripe not configured/)
+    vi.stubEnv('NODE_ENV', 'production')
+    try {
+      const report = await run()
+      expect(report).toMatchObject({ status: 'skipped' })
+      expect(String((report as { reason: string }).reason)).toMatch(/Stripe not configured/)
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  it('in development without keys, makes a mock invoice that is marked as such and sends nothing', async () => {
+    delete process.env.STRIPE_SECRET_KEY
+    const report = await run() as Record<string, unknown>
+    expect(report).toMatchObject({ status: 'invoiced', mode: 'mock', stripeInvoiceId: expect.stringMatching(/^in_mock_/), amountCents: 150000 })
+    expect(stripeMocks.customersList).not.toHaveBeenCalled()
+    const call = await prisma.integrationCall.findFirst({ where: { submissionId: fx.submissionId, service: 'payments' } })
+    expect(call).toMatchObject({ mode: 'mock', status: 'SUCCEEDED', operation: 'apcInvoice' })
+  })
+
+  it('refuses a live Stripe key while set to the test system', async () => {
+    process.env.STRIPE_SECRET_KEY = 'sk_live_wrong'
+    const report = await run() as Record<string, unknown>
+    expect(report).toMatchObject({ status: 'error', error: expect.stringMatching(/not a test key/) })
+    expect(stripeMocks.customersList).not.toHaveBeenCalled()
   })
 
   it('creates a customer, invoice item, and sends the invoice on the happy path', async () => {

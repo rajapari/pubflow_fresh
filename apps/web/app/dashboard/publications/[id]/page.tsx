@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { useActionLock } from '@/hooks/useActionLock'
 import { useAuth } from '@/hooks/useAuth'
+import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
 import { hasMinRole, isSetupManager, type UserRole } from '@pubflow/types'
 
 const CURRENT_YEAR = new Date().getFullYear()
@@ -421,6 +422,7 @@ export default function PublicationDetailPage() {
                       <div className="space-y-5 border-t border-gray-100 px-5 py-4">
                         <IssuePrintPanel issueId={issue.id} />
                         <SetupFilesPanel scope={{ issueId: issue.id }} kind="COVER" canEdit={canEditProduction} compact />
+                        {isPublished && <IntegrationCalls issueId={issue.id} />}
                       </div>
                     )}
 

@@ -1,3 +1,4 @@
+import { adapterMode } from '@pubflow/types'
 // ── Shared AI client ─────────────────────────────────────
 // Thin, dependency-free wrapper over the Anthropic Messages API (called with
 // the global fetch). Every LLM-powered bot (intake classifier, AI copyeditor,
@@ -17,9 +18,9 @@ const TIMEOUT  = Number(process.env.ANTHROPIC_TIMEOUT_MS ?? 60_000)
 // limit with production. Selected by NODE_ENV, read fresh on every call
 // (not cached at module load) so tests can flip it at runtime.
 function resolveApiKey(): string | undefined {
-  return process.env.NODE_ENV === 'production'
+  return aiAllowed(process.env.NODE_ENV === 'production'
     ? process.env.ANTHROPIC_API_KEY_PROD
-    : process.env.ANTHROPIC_API_KEY_DEV
+    : process.env.ANTHROPIC_API_KEY_DEV)
 }
 
 export interface AiImage {
@@ -40,6 +41,12 @@ export interface AiOptions {
 /** True when an API key is configured. Bots should check this and fall back. */
 export function aiEnabled(): boolean {
   return Boolean(resolveApiKey())
+}
+
+/** ADAPTER_AI=mock (or off) makes every bot use its deterministic fallback
+ *  even with a key present, as CI and demos need. */
+function aiAllowed(key: string | undefined): string | undefined {
+  return key && adapterMode('ai', { configured: true }) === 'live' ? key : undefined
 }
 
 type ContentBlock =

@@ -78,7 +78,8 @@ export const financeRouter = router({
         where: { id: input.submissionId, tenantId: ctx.user.tenantId }, select: { id: true, apcReport: true },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      if (BILLED.has(reportStatus(sub.apcReport)))
+      // A mock invoice (X3) never reached anyone, so it doesn't block a waiver.
+      if (BILLED.has(reportStatus(sub.apcReport)) && (sub.apcReport as { mode?: unknown } | null)?.mode !== 'mock')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Already invoiced: void the invoice in Stripe first' })
       return ctx.prisma.submission.update({
         where:  { id: sub.id },

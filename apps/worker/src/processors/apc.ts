@@ -13,10 +13,8 @@
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
 import Stripe from 'stripe'
-import { ApcInvoiceJobSchema } from '@pubflow/types'
+import { ApcInvoiceJobSchema, adapterMode, missingCredentials, paymentsMock, runIntegration, stripeKeyProblem, type AdapterMode } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? 'sk_test_placeholder')
 
 type Report = Record<string, unknown>
 
@@ -86,14 +84,25 @@ export async function apcProcessor(job: Job) {
       status: 'covered', reason: `Covered by ${agreement!.name}`, amountCents: 0, currency: sub.publication.apcCurrency, ...discount,
     })
   }
-  if (!process.env.STRIPE_SECRET_KEY) {
+  // Adapter layer (X3): Stripe's test mode (sandbox), the real one, or the
+  // local mock; off on a live site without keys.
+  const tenant = await prisma.tenant.findUnique({ where: { id: sub.tenantId }, select: { slug: true } })
+  const configured = missingCredentials('payments').length === 0
+  const mode = adapterMode('payments', { tenantSlug: tenant?.slug, configured })
+  if (mode === 'off') {
     return saveReport(d.submissionId, {
       status: 'skipped',
       reason: 'Stripe not configured (STRIPE_SECRET_KEY missing)',
     })
   }
+  const description = `Article Processing Charge — "${sub.title}" (${sub.publication.title})`
+    + (agreement ? ` — ${agreement.discountPercent}% discount: ${agreement.name}` : '')
 
-  try {
+  type Sent = { invoiceId: string; customerId: string; hostedInvoiceUrl: string | null }
+  const viaStripe = async (ctx: { mode: AdapterMode }): Promise<Sent> => {
+    const problem = stripeKeyProblem(process.env.STRIPE_SECRET_KEY, ctx.mode)
+    if (problem) throw new Error(problem)
+    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!)
     // Authors don't carry their own Stripe customer id (Tenant already uses
     // one for the org's PubFlow subscription — reusing it here would mix an
     // organization's subscription billing with an individual author's APC).
@@ -109,8 +118,7 @@ export async function apcProcessor(job: Job) {
       customer: customer.id,
       amount: amountCents,
       currency: sub.publication.apcCurrency,
-      description: `Article Processing Charge — "${sub.title}" (${sub.publication.title})`
-        + (agreement ? ` — ${agreement.discountPercent}% discount: ${agreement.name}` : ''),
+      description,
     })
 
     const draft = await stripe.invoices.create({
@@ -122,12 +130,33 @@ export async function apcProcessor(job: Job) {
     })
     await stripe.invoices.finalizeInvoice(draft.id)
     const sent = await stripe.invoices.sendInvoice(draft.id)
+    return { invoiceId: sent.id, customerId: customer.id, hostedInvoiceUrl: sent.hosted_invoice_url ?? null }
+  }
 
+  // Never retried here: a second attempt could send the author two invoices.
+  const r = await runIntegration(prisma, {
+    service: 'payments', operation: 'apcInvoice', tenantId: sub.tenantId,
+    subject: { type: 'submission', id: sub.id }, adapter: { tenantSlug: tenant?.slug, configured },
+    request: { amountCents, currency: sub.publication.apcCurrency }, retries: 0,
+    ref: s => s.invoiceId,
+  }, {
+    mock: () => paymentsMock.sendInvoice({
+      email: sub.author.email, amountCents, currency: sub.publication.apcCurrency, description,
+      metadata: { submissionId: sub.id, tenantId: sub.tenantId },
+    }),
+    sandbox: viaStripe,
+    live: viaStripe,
+  })
+
+  try {
+    if (!r.ok) throw new Error(r.mode === 'off' ? 'off' : r.error)
     const report = await saveReport(d.submissionId, {
       status: 'invoiced',
-      stripeInvoiceId: sent.id,
-      stripeCustomerId: customer.id,
-      hostedInvoiceUrl: sent.hosted_invoice_url ?? null,
+      ...(r.mode === 'live' ? {} : { mode: r.mode }),
+      ...(r.mode === 'mock' ? { reason: 'Mock invoice: nothing was sent to the author' } : {}),
+      stripeInvoiceId: r.result.invoiceId,
+      stripeCustomerId: r.result.customerId,
+      hostedInvoiceUrl: r.result.hostedInvoiceUrl,
       amountCents,
       currency: sub.publication.apcCurrency,
       ...discount,
@@ -139,7 +168,7 @@ export async function apcProcessor(job: Job) {
         submissionId: d.submissionId,
         toStatus: sub.status,
         performedBy: 'SYSTEM',
-        note: `APC invoice sent (${(amountCents / 100).toFixed(2)} ${sub.publication.apcCurrency.toUpperCase()})`,
+        note: `APC invoice ${r.mode === 'mock' ? 'created (mock, not sent)' : 'sent'} (${(amountCents / 100).toFixed(2)} ${sub.publication.apcCurrency.toUpperCase()})`,
         metadata: report as Prisma.InputJsonValue,
       },
     })

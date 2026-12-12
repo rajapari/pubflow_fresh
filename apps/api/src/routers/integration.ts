@@ -1,0 +1,102 @@
+import { z } from 'zod'
+import { TRPCError } from '@trpc/server'
+import {
+  INTEGRATION_KEYS, INTEGRATION_SERVICES, adapterMode, isAuditViewer, missingCredentials,
+  type AdapterChoice, type IntegrationKey,
+} from '@pubflow/types'
+import { router, protectedProcedure, workflowProcedure } from '../trpc/procedures.js'
+import { prisma as rootPrisma } from '../lib/prisma.js'
+
+// Outside services (X3): which implementation each service uses for this
+// organisation (live, test system, mock or off), and every call made, shown
+// on the article or issue it concerns. Credential values never leave the
+// server: only the names of missing settings do.
+
+const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
+  if (!isAuditViewer(ctx.user.role))
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Outside services are for organisation admins and the editor-in-chief' })
+  return next({ ctx })
+})
+
+export type ServiceStatus = {
+  key: IntegrationKey
+  name: string
+  usedBy: string[]
+  mode: AdapterChoice
+  built: string[]
+  hasSandbox: boolean
+  pending: string | null
+  /** Set up through the organisation's own settings rather than the server. */
+  viaSettings: boolean
+  missing: string[]
+  last30: { succeeded: number; failed: number; pending: number }
+}
+
+export type CallRow = {
+  id: string
+  service: string
+  serviceName: string
+  mode: string
+  operation: string
+  subjectType: string
+  status: string
+  attempts: number
+  externalRef: string | null
+  error: string | null
+  createdAt: Date
+  finishedAt: Date | null
+}
+
+export const integrationRouter = router({
+  services: adminProcedure.query(async ({ ctx }): Promise<ServiceStatus[]> => {
+    const [tenant, settings] = await Promise.all([
+      rootPrisma.tenant.findUnique({ where: { id: ctx.user.tenantId }, select: { slug: true } }),
+      rootPrisma.tenantSettings.findUnique({ where: { tenantId: ctx.user.tenantId } }),
+    ])
+    // Services whose login can also live in the organisation's settings.
+    const viaSettings: Partial<Record<IntegrationKey, boolean>> = {
+      crossref: Boolean(settings?.crossrefLoginId && settings.crossrefLoginPassword),
+      pmc: Boolean(settings?.pmcFtpHost && settings.pmcFtpUsername && settings.pmcFtpPassword),
+      print: Boolean(settings?.luluClientKey && settings.luluClientSecret && settings.luluPodPackageId),
+    }
+    const since = new Date(Date.now() - 30 * 24 * 3600 * 1000)
+    const counts = await rootPrisma.integrationCall.groupBy({
+      by: ['service', 'status'], where: { tenantId: ctx.user.tenantId, createdAt: { gte: since } }, _count: { _all: true },
+    })
+    return INTEGRATION_KEYS.map(key => {
+      const svc = INTEGRATION_SERVICES[key]
+      const missing = viaSettings[key] ? [] : missingCredentials(key)
+      const n = (s: string) => counts.filter(c => c.service === key && c.status === s).reduce((a, c) => a + c._count._all, 0)
+      return {
+        key, name: svc.name, usedBy: [...svc.usedBy], hasSandbox: svc.hasSandbox, built: [...svc.built],
+        pending: 'pending' in svc ? svc.pending : null,
+        mode: adapterMode(key, { tenantSlug: tenant?.slug, configured: missing.length === 0 }),
+        viaSettings: Boolean(viaSettings[key]), missing,
+        last30: { succeeded: n('SUCCEEDED'), failed: n('FAILED'), pending: n('PENDING') + n('RETRYING') },
+      }
+    })
+  }),
+
+  /** Calls about one article (including its issue's) or one issue. */
+  forSubject: workflowProcedure
+    .input(z.union([z.object({ submissionId: z.string().uuid() }), z.object({ issueId: z.string().uuid() })]))
+    .query(async ({ ctx, input }): Promise<CallRow[]> => {
+      let or: Array<Record<string, unknown>>
+      if ('submissionId' in input) {
+        // The scoped client: a vendor sees only articles assigned to it.
+        const sub = await ctx.prisma.submission.findFirst({ where: { id: input.submissionId, tenantId: ctx.user.tenantId }, select: { id: true, issueId: true } })
+        if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+        or = [{ submissionId: sub.id }, ...(sub.issueId ? [{ subjectType: 'issue', subjectId: sub.issueId }] : [])]
+      } else {
+        const issue = await ctx.prisma.issue.findFirst({ where: { id: input.issueId, publication: { tenantId: ctx.user.tenantId } }, select: { id: true } })
+        if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
+        or = [{ subjectType: 'issue', subjectId: issue.id }]
+      }
+      const rows = await rootPrisma.integrationCall.findMany({
+        where: { tenantId: ctx.user.tenantId, OR: or },
+        orderBy: { createdAt: 'desc' }, take: 100,
+        select: { id: true, service: true, mode: true, operation: true, subjectType: true, status: true, attempts: true, externalRef: true, error: true, createdAt: true, finishedAt: true },
+      })
+      return rows.map(r => ({ ...r, serviceName: INTEGRATION_SERVICES[r.service as IntegrationKey]?.name ?? r.service }))
+    }),
+})

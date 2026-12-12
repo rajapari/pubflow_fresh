@@ -1,3 +1,4 @@
+import { pmcMock, runIntegration, type IntegrationCallDb } from '@pubflow/types'
 import { createConnection } from 'node:net'
 import type { Socket } from 'node:net'
 
@@ -82,6 +83,35 @@ class FtpClient {
     this.sock.write('QUIT\r\n')
     await new Promise(resolve => this.sock.once('close', resolve))
   }
+}
+
+/** One JATS deposit through the adapter layer, recorded on the article.
+ *  PMC has no test system: mock until the participation agreement. The
+ *  same file name overwrites, so retrying is safe. */
+export function pmcDeposit(db: IntegrationCallDb, p: {
+  tenantId: string
+  tenantSlug?: string | null
+  submissionId: string
+  jatsXml: string
+  filename: string
+  creds: Partial<PubMedCredentials>
+}) {
+  const configured = Boolean(p.creds.ftpHost && p.creds.ftpUsername && p.creds.ftpPassword)
+  return runIntegration(db, {
+    service: 'pmc', operation: 'deposit', tenantId: p.tenantId,
+    subject: { type: 'submission', id: p.submissionId },
+    adapter: { tenantSlug: p.tenantSlug, configured },
+    request: { filename: p.filename },
+    retries: 2, retryDelayMs: 5000,
+    ref: () => p.filename,
+  }, {
+    mock: () => pmcMock.deposit(p.jatsXml, p.filename),
+    live: async () => {
+      if (!configured) throw new Error('PubMed Central FTP login is not set up')
+      await depositToPubMed(p.jatsXml, p.filename, p.creds as PubMedCredentials)
+      return { filename: p.filename }
+    },
+  })
 }
 
 export async function depositToPubMed(
