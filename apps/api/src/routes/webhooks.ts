@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import Stripe from 'stripe'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { prisma } from '../lib/prisma.js'
+import { auditEvent } from '../lib/audit.js'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? 'sk_test_placeholder')
 
@@ -245,6 +246,13 @@ export async function webhookRoutes(app: FastifyInstance) {
     }
     // Other statuses (credits-checked, indexed, export-completed, …) are
     // intermediate lifecycle events we don't act on yet — ack without change.
+    if (status === 'completed' || status === 'error') {
+      await auditEvent({
+        submissionId, action: 'similarity.result', tool: 'copyleaks', ok: status === 'completed',
+        error: status === 'error' ? 'Copyleaks reported an error' : undefined,
+        details: status === 'completed' ? { score: body.results?.score?.aggregatedScore ?? -1 } : {},
+      })
+    }
 
     reply.status(200).send({ received: true })
   })

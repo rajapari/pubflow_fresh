@@ -3,6 +3,7 @@ import { ZodError } from 'zod'
 import { Prisma } from '@pubflow/db'
 import type { Context } from './context.js'
 import { hideBotReports } from '../lib/author-view.js'
+import { auditMutation } from '../lib/audit.js'
 import type { UserRole } from '@pubflow/types'
 import {
   hasMinRole, isProductionManager, isSetupManager, isEditorialStaff, isIntegrityStaff,
@@ -51,10 +52,18 @@ const catchNotFound = middleware(async ({ next }) => {
   return result
 })
 
-const isAuth = catchNotFound.unstable_pipe(async ({ ctx, next }) => {
+const isAuth = catchNotFound.unstable_pipe(async ({ ctx, next, type, path, getRawInput }) => {
   if (!ctx.user) throw new TRPCError({ code: 'UNAUTHORIZED' })
   const user = ctx.user as NonNullable<typeof ctx.user>
   const result = await next({ ctx: { ...ctx, user } })
+  // Audit trail (X7): every change a person makes, allowed or refused.
+  if (type === 'mutation') {
+    await auditMutation({
+      user, path, input: await getRawInput().catch(() => undefined), ok: result.ok,
+      data: result.ok ? result.data : undefined,
+      error: result.ok ? undefined : { code: result.error.code, message: result.error.message },
+    })
+  }
   // Bot reports never reach a paper's author or reviewers (lib/author-view.ts).
   return result.ok ? { ...result, data: hideBotReports(result.data, user) } : result
 })

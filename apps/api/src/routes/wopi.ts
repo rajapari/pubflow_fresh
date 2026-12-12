@@ -7,6 +7,7 @@ import { prismaFor } from '../lib/access-scope.js'
 import { requireEnv } from '../lib/env.js'
 import { canAccessManuscript } from '../lib/submission-access.js'
 import { isBlindReviewer } from '../lib/blind-review.js'
+import { auditEvent } from '../lib/audit.js'
 
 function verifyJwt(token: string, secret: string): boolean {
   const parts = token.split('.')
@@ -187,7 +188,7 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
 
         await app.minio.putObject(newKey, fileBuffer)
 
-        await prisma.$transaction([
+        const [, created] = await prisma.$transaction([
           prisma.manuscript.updateMany({ where: { submissionId, isLatest: true }, data: { isLatest: false } }),
           prisma.manuscript.create({
             data: {
@@ -201,6 +202,10 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
             },
           }),
         ])
+        await auditEvent({
+          submissionId, action: 'manuscript.saveFromEditor', userId: authUser.id,
+          ids: { manuscriptId: manuscript.id, resultId: created.id }, details: { version: newVersion },
+        })
 
         return reply.send({ ItemVersion: newVersion.toString() })
       } catch (err) {
@@ -312,6 +317,14 @@ export const wopiRoutes = fp(async (app: FastifyInstance) => {
           })
 
           app.log.info({ submissionId, bytes: fileBuffer.length }, 'OnlyOffice save persisted to MinIO')
+          // Who edited: OnlyOffice reports the editors' ids (ours, from the
+          // editor config). The first is recorded; all are in the details.
+          await auditEvent({
+            submissionId: manuscript.submissionId, action: 'manuscript.editedInOnlyOffice',
+            userId: body.users?.[0] ?? null, tool: 'onlyoffice',
+            ids: { manuscriptId: manuscript.id },
+            details: { version: manuscript.version, editors: (body.users ?? []).length, forced: body.status === 6 },
+          })
         } catch (err) {
           app.log.error({ err, submissionId }, 'OnlyOffice callback: failed to persist save')
           // Still return {error:0} — returning an error causes OnlyOffice to retry endlessly

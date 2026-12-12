@@ -91,6 +91,11 @@ export const STATS_ROLES: readonly UserRole[] =
 export const isStatsViewer = (role: string | null | undefined): boolean =>
   !!role && (STATS_ROLES as readonly string[]).includes(role)
 
+/** Who reads and exports the organisation's audit trail (X7). */
+export const AUDIT_ROLES: readonly UserRole[] = ['SUPER_ADMIN', 'EDITOR_IN_CHIEF']
+export const isAuditViewer = (role: string | null | undefined): boolean =>
+  !!role && (AUDIT_ROLES as readonly string[]).includes(role)
+
 /** Roles a vendor's staff can have (User.vendorId set). */
 export const VENDOR_STAFF_ROLES: readonly UserRole[] =
   ['VENDOR_MANAGER', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'PROOF_READER']

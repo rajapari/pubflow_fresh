@@ -18,7 +18,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { hasMinRole, isEditorialStaff, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, isAuditViewer, type UserRole } from '@pubflow/types'
 
 function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: ReturnType<typeof useRouter> }) {
   const downloadQ = trpc.submission.getManuscriptDownloadUrl.useQuery(
@@ -534,6 +534,11 @@ export default function SubmissionDetailPage() {
           ) : workflowQ.data ? (
             <WorkflowTimeline steps={workflowQ.data} />
           ) : <div className="text-sm text-gray-500">No workflow history yet.</div>}
+          {user && isAuditViewer(user.role) && sub.authorId !== user.id && (
+            <Link href={`/dashboard/settings/audit?submissionId=${sub.id}`} className="mt-3 inline-block text-xs text-brand-600 hover:underline">
+              Full audit trail: every change and tool run →
+            </Link>
+          )}
         </div>
 
         {!isVendor && <div className="bg-white rounded-lg p-6 shadow">

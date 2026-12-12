@@ -308,6 +308,7 @@ model Tenant {
   vendors            Vendor[]
   agreements         InstitutionalAgreement[]
   emailTemplates     EmailTemplate[]
+  auditEvents        AuditEvent[]
 
   @@map("tenants")
 }
@@ -1213,4 +1214,43 @@ model EmailTemplate {
 
   @@index([tenantId, key])
   @@map("email_templates")
+}
+
+enum AuditActorType {
+  USER // a person, through the API
+  TOOL // a bot or job in the worker
+}
+
+// Audit trail (X7): every action a person takes through the API and every
+// job a tool runs, with who or what did it and which version. Read by
+// tenant admins and exported as CSV. Never updated or deleted by the app.
+// submissionId is a plain column, not a relation, so an article's history
+// outlives the article. tenantId is NULL only for platform jobs that belong
+// to no organisation (e.g. the daily scheduler run).
+model AuditEvent {
+  id           String         @id @default(uuid())
+  tenantId     String?
+  submissionId String?
+  actorType    AuditActorType
+  // USER: the person (id, plus email and role as they were at the time).
+  actorId      String?
+  actorEmail   String?
+  actorRole    String?
+  // TOOL: queue/job type (e.g. "latex/LATEX") and the version that ran.
+  tool         String?
+  toolVersion  String?
+  // API procedure (e.g. "submission.makeDecision") or "job".
+  action       String
+  ok           Boolean        @default(true)
+  error        String?
+  // Ids the action was about, and short choices made (decision, status…).
+  ids          Json           @default("{}")
+  details      Json           @default("{}")
+  createdAt    DateTime       @default(now())
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@index([submissionId, createdAt])
+  @@map("audit_events")
 }

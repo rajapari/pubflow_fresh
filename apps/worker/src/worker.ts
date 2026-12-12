@@ -20,6 +20,7 @@ import { marketingProcessor }    from './processors/marketing.js'
 import { complianceProcessor }   from './processors/compliance.js'
 import { apcProcessor }          from './processors/apc.js'
 import { ensureBucket }          from './lib/storage.js'
+import { audited }               from './lib/audit.js'
 
 function parseRedisUrl(url: string) {
   try {
@@ -63,24 +64,24 @@ await ensureBucket()
 console.info('✅ MinIO: bucket ready')
 
 const workers = [
-  new Worker(QUEUES.PANDOC,       pandocProcessor,       { ...workerOpts, concurrency: 5 }),
-  new Worker(QUEUES.LATEX,        latexProcessor,        { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.SCRIBUS,      scribusProcessor,      { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.IMAGE,        imageProcessor,        { ...workerOpts, concurrency: 8 }),
-  new Worker(QUEUES.NOTIFICATION, notificationProcessor, { ...workerOpts, concurrency: 10 }),
-  new Worker(QUEUES.SCHEDULER,    schedulerProcessor,    { ...workerOpts, concurrency: 1 }),
-  new Worker(QUEUES.INTAKE,       intakeProcessor,       { ...workerOpts, concurrency: 3 }),
-  new Worker(QUEUES.COPYEDIT,     copyeditProcessor,     { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.TEMPLATE,     templateProcessor,     { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.CORRECTION,   correctionProcessor,   { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.REVISION,     revisionProcessor,     { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.PREFLIGHT,    preflightProcessor,    { ...workerOpts, concurrency: 3 }),
-  new Worker(QUEUES.XMLVALIDATE,  xmlvalidateProcessor,  { ...workerOpts, concurrency: 3 }),
-  new Worker(QUEUES.ISSUE,        issueProcessor,        { ...workerOpts, concurrency: 1 }),
-  new Worker(QUEUES.EDITORIAL,    editorialProcessor,    { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.MARKETING,    marketingProcessor,    { ...workerOpts, concurrency: 2 }),
-  new Worker(QUEUES.COMPLIANCE,   complianceProcessor,   { ...workerOpts, concurrency: 3 }),
-  new Worker(QUEUES.APC,          apcProcessor,          { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.PANDOC,       audited(QUEUES.PANDOC, pandocProcessor),       { ...workerOpts, concurrency: 5 }),
+  new Worker(QUEUES.LATEX,        audited(QUEUES.LATEX, latexProcessor),        { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.SCRIBUS,      audited(QUEUES.SCRIBUS, scribusProcessor),      { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.IMAGE,        audited(QUEUES.IMAGE, imageProcessor),        { ...workerOpts, concurrency: 8 }),
+  new Worker(QUEUES.NOTIFICATION, audited(QUEUES.NOTIFICATION, notificationProcessor), { ...workerOpts, concurrency: 10 }),
+  new Worker(QUEUES.SCHEDULER,    audited(QUEUES.SCHEDULER, schedulerProcessor),    { ...workerOpts, concurrency: 1 }),
+  new Worker(QUEUES.INTAKE,       audited(QUEUES.INTAKE, intakeProcessor),       { ...workerOpts, concurrency: 3 }),
+  new Worker(QUEUES.COPYEDIT,     audited(QUEUES.COPYEDIT, copyeditProcessor),     { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.TEMPLATE,     audited(QUEUES.TEMPLATE, templateProcessor),     { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.CORRECTION,   audited(QUEUES.CORRECTION, correctionProcessor),   { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.REVISION,     audited(QUEUES.REVISION, revisionProcessor),     { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.PREFLIGHT,    audited(QUEUES.PREFLIGHT, preflightProcessor),    { ...workerOpts, concurrency: 3 }),
+  new Worker(QUEUES.XMLVALIDATE,  audited(QUEUES.XMLVALIDATE, xmlvalidateProcessor),  { ...workerOpts, concurrency: 3 }),
+  new Worker(QUEUES.ISSUE,        audited(QUEUES.ISSUE, issueProcessor),        { ...workerOpts, concurrency: 1 }),
+  new Worker(QUEUES.EDITORIAL,    audited(QUEUES.EDITORIAL, editorialProcessor),    { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.MARKETING,    audited(QUEUES.MARKETING, marketingProcessor),    { ...workerOpts, concurrency: 2 }),
+  new Worker(QUEUES.COMPLIANCE,   audited(QUEUES.COMPLIANCE, complianceProcessor),   { ...workerOpts, concurrency: 3 }),
+  new Worker(QUEUES.APC,          audited(QUEUES.APC, apcProcessor),          { ...workerOpts, concurrency: 2 }),
 ]
 
 // Register the daily review-reminder cron job.
