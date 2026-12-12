@@ -350,6 +350,14 @@ export const ApcInvoiceJobSchema = z.object({
 })
 export type ApcInvoiceJob = z.infer<typeof ApcInvoiceJobSchema>
 
+// A third-party tool (X2) run on one article.
+export const ToolRunJobSchema = z.object({
+  type: z.literal('TOOL_RUN'),
+  submissionId: z.string().uuid(),
+  registrationId: z.string().uuid(),
+})
+export type ToolRunJob = z.infer<typeof ToolRunJobSchema>
+
 export const QUEUES = {
   PANDOC: 'pandoc',
   LATEX: 'latex',
@@ -369,5 +377,6 @@ export const QUEUES = {
   MARKETING: 'marketing',
   COMPLIANCE: 'compliance',
   APC: 'apc',
+  TOOL: 'tool',
 } as const
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]

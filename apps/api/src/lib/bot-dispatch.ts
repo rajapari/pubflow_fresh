@@ -10,6 +10,7 @@ import type { QueueName, SubmissionStatus } from '@pubflow/types'
 import { QUEUES, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES } from '@pubflow/types'
 import { prepareBlindCopyForLatest } from './blind-review.js'
 import { defaultStyleProfile } from './production-scope.js'
+import { externalToolsAt, toolSwitches } from './tools.js'
 import type { PrismaClient } from '@pubflow/db'
 
 type Queues = Record<QueueName, Queue>
@@ -52,6 +53,15 @@ export async function dispatchStageBots(
   toStatus: SubmissionStatus,
 ): Promise<void> {
   try {
+    // Tools (X2): each runs only if switched on for the article's journal.
+    const owner = await prisma.submission.findUnique({ where: { id: submissionId }, select: { tenantId: true, publicationId: true } })
+    if (!owner) return
+    const on = await toolSwitches(prisma, owner.tenantId, owner.publicationId)
+    // Third-party tools registered for this stage.
+    for (const reg of await externalToolsAt(prisma, owner.tenantId, toStatus, on)) {
+      await queues[QUEUES.TOOL].add('tool-run', { type: 'TOOL_RUN', submissionId, registrationId: reg.id })
+    }
+
     switch (toStatus) {
       // On submission: run the format & completeness checker, then classify
       // the uploaded bundle — separate supplementary material and the
@@ -63,24 +73,24 @@ export async function dispatchStageBots(
 
         // Completeness first: it has no asset dependency, so it must run even
         // for create-in-editor submissions that uploaded nothing.
-        await queues[QUEUES.INTAKE].add('completeness-check', {
+        if (on('completeness')) await queues[QUEUES.INTAKE].add('completeness-check', {
           type: 'COMPLETENESS',
           submissionId,
         })
 
         // Phase C: AI desk-triage + similarity check (both degrade to a
         // 'skipped' report when no AI key / provider is configured).
-        await queues[QUEUES.EDITORIAL].add('screening', { type: 'SCREENING', submissionId })
-        await queues[QUEUES.EDITORIAL].add('similarity', { type: 'SIMILARITY', submissionId })
-        await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
-        await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
+        if (on('screening')) await queues[QUEUES.EDITORIAL].add('screening', { type: 'SCREENING', submissionId })
+        if (on('similarity')) await queues[QUEUES.EDITORIAL].add('similarity', { type: 'SIMILARITY', submissionId })
+        if (on('references')) await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
+        if (on('integrity')) await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
 
         // Compliance: ethics/funding/COI plausibility, data-availability link
         // checks, and the license/copyright completeness gate.
-        await queues[QUEUES.COMPLIANCE].add('ethics', { type: 'ETHICS', submissionId })
-        await queues[QUEUES.COMPLIANCE].add('data-availability', { type: 'DATA_AVAILABILITY', submissionId })
-        await queues[QUEUES.COMPLIANCE].add('license', { type: 'LICENSE', submissionId })
-        await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })
+        if (on('ethics')) await queues[QUEUES.COMPLIANCE].add('ethics', { type: 'ETHICS', submissionId })
+        if (on('data-availability')) await queues[QUEUES.COMPLIANCE].add('data-availability', { type: 'DATA_AVAILABILITY', submissionId })
+        if (on('license')) await queues[QUEUES.COMPLIANCE].add('license', { type: 'LICENSE', submissionId })
+        if (on('permissions')) await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })
 
         const assets = await prisma.asset.findMany({
           where: { submissionId },
@@ -89,7 +99,7 @@ export async function dispatchStageBots(
             mimeType: true, fileSizeBytes: true, uploadedById: true,
           },
         })
-        if (assets.length === 0) return
+        if (assets.length === 0 || !on('intake-classify')) return
         await queues[QUEUES.INTAKE].add('classify-intake', {
           type: 'INTAKE',
           submissionId,
@@ -120,16 +130,16 @@ export async function dispatchStageBots(
       case 'REVISED': {
         // The revised version needs its own blind copy for the next round.
         await prepareBlindCopyForLatest(prisma, queues, submissionId)
-        await queues[QUEUES.REVISION].add('revision-diff', {
+        if (on('revision-diff')) await queues[QUEUES.REVISION].add('revision-diff', {
           type: 'REVISION_DIFF',
           submissionId,
         })
         // Phase C: verify every reviewer point was addressed (uses the diff
         // the revision bot just produced, so it runs on the same transition).
-        await queues[QUEUES.EDITORIAL].add('rebuttal', { type: 'REBUTTAL', submissionId })
-        await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
-        await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
-        await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })
+        if (on('rebuttal')) await queues[QUEUES.EDITORIAL].add('rebuttal', { type: 'REBUTTAL', submissionId })
+        if (on('references')) await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
+        if (on('integrity')) await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
+        if (on('permissions')) await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })
         break
       }
 
@@ -152,7 +162,7 @@ export async function dispatchStageBots(
           },
           select: { id: true, minioKey: true },
         })
-        for (const img of images) {
+        for (const img of on('artwork-qa') ? images : []) {
           await queues[QUEUES.IMAGE].add('artwork-qa', {
             type: 'IMAGE',
             assetId: img.id,
@@ -177,7 +187,7 @@ export async function dispatchStageBots(
           },
           select: { id: true },
         })
-        for (const a of blankAlt) {
+        for (const a of on('alt-text') ? blankAlt : []) {
           await queues[QUEUES.MARKETING].add('alt-text', {
             type: 'ALT_TEXT', submissionId, assetId: a.id,
           })
@@ -219,15 +229,15 @@ export async function dispatchStageBots(
       // Accepted: bill the Article Processing Charge, if the publication has
       // one configured — the bot itself checks and skips cleanly otherwise.
       case 'ACCEPTED': {
-        await queues[QUEUES.APC].add('apc-invoice', { type: 'APC_INVOICE', submissionId })
+        if (on('apc-invoice')) await queues[QUEUES.APC].add('apc-invoice', { type: 'APC_INVOICE', submissionId })
         break
       }
 
       // Published: build the promotion kit (lay summary, social drafts, SEO
       // tags) and record archival-deposit status.
       case 'PUBLISHED': {
-        await queues[QUEUES.MARKETING].add('promo-kit', { type: 'PROMO_KIT', submissionId })
-        await queues[QUEUES.MARKETING].add('archival', { type: 'ARCHIVAL', submissionId })
+        if (on('promo-kit')) await queues[QUEUES.MARKETING].add('promo-kit', { type: 'PROMO_KIT', submissionId })
+        if (on('archival')) await queues[QUEUES.MARKETING].add('archival', { type: 'ARCHIVAL', submissionId })
         break
       }
 
@@ -268,8 +278,9 @@ export async function dispatchCopyEditStyleBot(
     if (!inputFormat) return // PDF/RTF/ZIP manuscripts: bot can't analyze these
 
     const profile = await defaultStyleProfile(prisma, params.tenantId, params.publicationId)
+    const on = await toolSwitches(prisma, params.tenantId, params.publicationId)
 
-    await queues[QUEUES.COPYEDIT].add('style-bot', {
+    if (on('style-manual')) await queues[QUEUES.COPYEDIT].add('style-bot', {
       type: 'COPYEDIT',
       submissionId: params.submissionId,
       copyEditId: params.copyEditId,
@@ -281,7 +292,7 @@ export async function dispatchCopyEditStyleBot(
       houseRules: [],
       applyAi: true,
     })
-    await queues[QUEUES.COPYEDIT].add('reference-style', {
+    if (on('reference-style')) await queues[QUEUES.COPYEDIT].add('reference-style', {
       type: 'REFERENCE_STYLE',
       submissionId: params.submissionId,
       copyEditId: params.copyEditId,
@@ -289,7 +300,7 @@ export async function dispatchCopyEditStyleBot(
       inputFormat,
       cslStyle: profile?.cslStyle ?? 'apa',
     })
-    await queues[QUEUES.COPYEDIT].add('author-queries', {
+    if (on('author-queries')) await queues[QUEUES.COPYEDIT].add('author-queries', {
       type: 'AUTHOR_QUERIES', submissionId: params.submissionId, copyEditId: params.copyEditId,
     })
   } catch (err) {

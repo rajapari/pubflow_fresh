@@ -17,12 +17,14 @@ import { StyleProfilesPanel } from '@/components/ui/StyleProfilesPanel'
 import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
 import { SetupFilesPanel } from '@/components/ui/SetupFilesPanel'
 import { EmailTemplatesPanel } from '@/components/ui/EmailTemplatesPanel'
+import { ToolsPanel } from '@/components/ui/ToolsPanel'
 
 const TABS = [
   { key: 'settings',  label: 'Production settings' },
   { key: 'templates', label: 'Templates & style' },
   { key: 'files',     label: 'Files & branding' },
   { key: 'emails',    label: 'Emails' },
+  { key: 'tools',     label: 'Tools' },
   { key: 'journals',  label: 'Journals' },
 ] as const
 type Tab = typeof TABS[number]['key']
@@ -157,6 +159,12 @@ export default function PublisherSetupPage() {
       {tab === 'emails' && (
         <div className="rounded-xl border border-gray-200 bg-white">
           <EmailTemplatesPanel scope={scope} canEdit={canEdit} />
+        </div>
+      )}
+
+      {tab === 'tools' && (
+        <div className="rounded-xl border border-gray-200 bg-white">
+          <ToolsPanel scope={scope} canEdit={canEdit} />
         </div>
       )}
 

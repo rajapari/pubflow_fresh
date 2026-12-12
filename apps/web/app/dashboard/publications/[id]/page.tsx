@@ -14,6 +14,7 @@ import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
 import { ProductionSettingsPanel } from '@/components/ui/ProductionSettingsPanel'
 import { SetupFilesPanel } from '@/components/ui/SetupFilesPanel'
 import { EmailTemplatesPanel } from '@/components/ui/EmailTemplatesPanel'
+import { ToolsPanel } from '@/components/ui/ToolsPanel'
 import { IssuePrintPanel } from '@/components/ui/IssuePrintPanel'
 import { SpecialIssuePanel } from '@/components/ui/SpecialIssuePanel'
 import { StatusBadge } from '@/components/ui/StatusBadge'
@@ -602,6 +603,14 @@ export default function PublicationDetailPage() {
               <h2 className="text-base font-semibold text-gray-900">Emails</h2>
               <div className="rounded-xl border border-gray-200 bg-white">
                 <EmailTemplatesPanel scope={productionScope} canEdit={canEditProduction} />
+              </div>
+            </section>
+          )}
+          {canEditProduction && (
+            <section className="space-y-2">
+              <h2 className="text-base font-semibold text-gray-900">Tools</h2>
+              <div className="rounded-xl border border-gray-200 bg-white">
+                <ToolsPanel scope={productionScope} canEdit={canEditProduction} />
               </div>
             </section>
           )}

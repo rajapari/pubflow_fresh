@@ -309,6 +309,8 @@ model Tenant {
   agreements         InstitutionalAgreement[]
   emailTemplates     EmailTemplate[]
   auditEvents        AuditEvent[]
+  toolRegistrations  ToolRegistration[]
+  toolSettings       ToolSetting[]
   integrationCalls   IntegrationCall[]
 
   @@map("tenants")
@@ -332,6 +334,7 @@ model Publisher {
   styleProfiles     StyleProfile[]
   layoutTemplates   LayoutTemplate[]
   emailTemplates    EmailTemplate[]
+  toolSettings      ToolSetting[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -444,6 +447,7 @@ model Publication {
   setupFiles        SetupFile[]
   alerts            AlertSubscription[]
   emailTemplates    EmailTemplate[]
+  toolSettings      ToolSetting[]
 
   @@unique([tenantId, title])
   @@index([tenantId])
@@ -582,6 +586,7 @@ model Submission {
   authorshipConfirmations AuthorshipConfirmation[]
   coAuthorAccess          CoAuthorAccess[]
   notices                 ArticleNotice[]
+  toolRuns                ToolRun[]
 
   // Also serves the public, unauthenticated article-by-DOI portal lookup
   // (indexed instead of a sequential scan) and rules out two PUBLISHED
@@ -1262,6 +1267,80 @@ model IntegrationCall {
   @@index([submissionId, createdAt])
   @@index([tenantId, createdAt])
   @@map("integration_calls")
+}
+
+// A third-party tool an organisation registered (X2): its manifest (see
+// ToolManifestSchema in @pubflow/types) and where PubFlow calls it. The
+// secret signs each request so the tool can tell it really came from here.
+model ToolRegistration {
+  id          String   @id @default(uuid())
+  tenantId    String
+  key         String
+  manifest    Json
+  endpointUrl String
+  secret      String
+  active      Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+  @@map("tool_registrations")
+}
+
+// A tool switched on or off for the organisation, a publisher or a journal;
+// the most specific row wins, and without one the tool is on.
+model ToolSetting {
+  id            String   @id @default(uuid())
+  tenantId      String
+  publisherId   String?
+  publicationId String?
+  toolKey       String
+  enabled       Boolean
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
+  publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, toolKey])
+  @@map("tool_settings")
+}
+
+enum ToolRunStatus {
+  RUNNING
+  DONE
+  FAILED
+}
+
+// One run of a tool on an article, in the contract's shape: suggestions,
+// report, confidence. Suggestions are for people to accept or not.
+model ToolRun {
+  id           String        @id @default(uuid())
+  tenantId     String
+  submissionId String
+  toolKey      String
+  toolName     String
+  toolVersion  String
+  vendor       String
+  external     Boolean       @default(false)
+  status       ToolRunStatus @default(RUNNING)
+  suggestions  Json          @default("[]")
+  report       Json          @default("{}")
+  confidence   Float?
+  error        String?
+  createdAt    DateTime      @default(now())
+  finishedAt   DateTime?
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, createdAt])
+  @@index([tenantId, toolKey, createdAt])
+  @@map("tool_runs")
 }
 
 model AuditEvent {

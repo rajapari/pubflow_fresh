@@ -9,6 +9,7 @@ import { STYLE_MANUALS, getStyleManual } from '../src/lib/style-manuals.js'
 import { copyeditProcessor, runLanguageTool } from '../src/processors/copyedit.js'
 import { prisma } from '../src/lib/prisma.js'
 import { createFixture, uploadFixture, type Fixture } from './helpers.js'
+import { ToolResultSchema } from '@pubflow/types'
 
 describe('style-manual registry', () => {
   it('covers every StyleManual enum value with complete config', () => {
@@ -107,6 +108,15 @@ describe('copyeditProcessor (end-to-end, markdown, AI off)', () => {
       where: { submissionId: fx.submissionId, note: { contains: 'Style bot' } },
     })
     expect(log).toBeTruthy()
+
+    // X2: the engine ran through the tool contract.
+    const run = await prisma.toolRun.findFirstOrThrow({ where: { submissionId: fx.submissionId, toolKey: 'style-manual' }, orderBy: { createdAt: 'desc' } })
+    expect(run).toMatchObject({ status: 'DONE', toolName: 'Style-Manual Engine', toolVersion: '2.0.0', vendor: 'PubFlow', external: false, confidence: 0.6 })
+    expect(ToolResultSchema.safeParse({ suggestions: run.suggestions, report: run.report, confidence: run.confidence }).success).toBe(true)
+    const sug = run.suggestions as Array<{ suggestion: string; rule?: string; severity: string }>
+    expect(sug.length).toBe(report.languageTool.matchCount)
+    expect(sug.every(x => x.suggestion && x.rule)).toBe(true)
+    expect(result.suggestions).toBe(sug.length)
   })
 
   it('resolves manual from a StyleProfile row (profile beats inline manual)', async () => {
@@ -140,6 +150,7 @@ describe('copyeditProcessor (end-to-end, markdown, AI off)', () => {
     expect(result.manual).toBe('AMA11')
     const ce = await prisma.copyEdit.findUniqueOrThrow({ where: { id: copyEditId } })
     expect(ce.styleManual).toBe('AMA11')
+    expect((ce.botReport as Record<string, unknown>).cslStyle).toBe('american-medical-association')
   })
 
   it('records the error on the copyedit row and rethrows on failure', async () => {
@@ -156,5 +167,7 @@ describe('copyeditProcessor (end-to-end, markdown, AI off)', () => {
 
     const ce = await prisma.copyEdit.findUniqueOrThrow({ where: { id: copyEditId } })
     expect((ce.botReport as Record<string, unknown>).error).toBeTruthy()
+    const run = await prisma.toolRun.findFirstOrThrow({ where: { submissionId: fx.submissionId, toolKey: 'style-manual' }, orderBy: { createdAt: 'desc' } })
+    expect(run).toMatchObject({ status: 'FAILED', error: expect.any(String) })
   })
 })
