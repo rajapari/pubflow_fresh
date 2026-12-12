@@ -360,8 +360,9 @@ export const submissionRouter = router({
         },
       })
 
+      // A revision gets its own email (it used to arrive as "New submission").
       await queues[QUEUES.NOTIFICATION].add('submission-received', {
-        type: 'NOTIFICATION', to: [], template: 'SUBMISSION_RECEIVED',
+        type: 'NOTIFICATION', to: [], template: toStatus === 'REVISED' ? 'REVISION_RECEIVED' : 'SUBMISSION_RECEIVED',
         data: { submissionId: sub.id, title: sub.title },
       })
 

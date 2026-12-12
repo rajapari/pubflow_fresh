@@ -16,11 +16,13 @@ import { ProductionSettingsPanel } from '@/components/ui/ProductionSettingsPanel
 import { StyleProfilesPanel } from '@/components/ui/StyleProfilesPanel'
 import { LayoutTemplatesPanel } from '@/components/ui/LayoutTemplatesPanel'
 import { SetupFilesPanel } from '@/components/ui/SetupFilesPanel'
+import { EmailTemplatesPanel } from '@/components/ui/EmailTemplatesPanel'
 
 const TABS = [
   { key: 'settings',  label: 'Production settings' },
   { key: 'templates', label: 'Templates & style' },
   { key: 'files',     label: 'Files & branding' },
+  { key: 'emails',    label: 'Emails' },
   { key: 'journals',  label: 'Journals' },
 ] as const
 type Tab = typeof TABS[number]['key']
@@ -149,6 +151,12 @@ export default function PublisherSetupPage() {
           <SetupFilesPanel scope={{ publisherId: p.id }} kind="AUTHOR_KIT" canEdit={canEdit} />
           <SetupFilesPanel scope={{ publisherId: p.id }} kind="FONT" canEdit={canEdit} />
           <SetupFilesPanel scope={{ publisherId: p.id }} kind="ICC_PROFILE" canEdit={canEdit} />
+        </div>
+      )}
+
+      {tab === 'emails' && (
+        <div className="rounded-xl border border-gray-200 bg-white">
+          <EmailTemplatesPanel scope={scope} canEdit={canEdit} />
         </div>
       )}
 

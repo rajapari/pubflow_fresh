@@ -318,7 +318,7 @@ export const tenantRouter = router({
         type:     'NOTIFICATION',
         to:       [input.email],
         template: 'USER_INVITED',
-        data:     { email: input.email, role: input.role, firstName: input.firstName },
+        data:     { email: input.email, role: input.role, firstName: input.firstName, tenantId: ctx.user.tenantId },
       })
 
       return user

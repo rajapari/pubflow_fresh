@@ -25,6 +25,7 @@ import { financeRouter } from './finance.js'
 import { authorQueryRouter } from './authorQuery.js'
 import { alertsRouter } from './alerts.js'
 import { marketingRouter } from './marketing.js'
+import { emailTemplateRouter } from './emailTemplate.js'
 
 export const appRouter = router({
   analytics:   analyticsRouter,
@@ -53,6 +54,7 @@ export const appRouter = router({
   marketing: marketingRouter,
   authorQuery: authorQueryRouter,
   alerts: alertsRouter,
+  emailTemplate: emailTemplateRouter,
 })
 
 export type AppRouter = typeof appRouter

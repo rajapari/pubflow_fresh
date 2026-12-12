@@ -307,6 +307,7 @@ model Tenant {
   setupFiles         SetupFile[]
   vendors            Vendor[]
   agreements         InstitutionalAgreement[]
+  emailTemplates     EmailTemplate[]
 
   @@map("tenants")
 }
@@ -328,6 +329,7 @@ model Publisher {
   setupFiles        SetupFile[]
   styleProfiles     StyleProfile[]
   layoutTemplates   LayoutTemplate[]
+  emailTemplates    EmailTemplate[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -439,6 +441,7 @@ model Publication {
   productionProfile ProductionProfile?
   setupFiles        SetupFile[]
   alerts            AlertSubscription[]
+  emailTemplates    EmailTemplate[]
 
   @@unique([tenantId, title])
   @@index([tenantId])
@@ -1186,4 +1189,28 @@ model SetupFile {
   @@index([publicationId])
   @@index([issueId])
   @@map("setup_files")
+}
+
+// A tenant's own wording for one email (L5). Organisation-wide when both
+// publisherId and publicationId are NULL; the most specific one wins. The
+// built-in wording and the variables live in @pubflow/types
+// (email-templates.ts); this row only exists once someone edits it.
+model EmailTemplate {
+  id            String   @id @default(uuid())
+  tenantId      String
+  publisherId   String?
+  publicationId String?
+  key           String
+  subject       String
+  body          String
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
+  publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, key])
+  @@map("email_templates")
 }

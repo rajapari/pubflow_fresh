@@ -14,21 +14,26 @@ import type { PrismaClient } from '@pubflow/db'
 
 type Queues = Record<QueueName, Queue>
 
-/** Email every active tenant user holding one of the given roles. */
-async function notifyRole(
+/** Email every active tenant user holding one of the given roles. A
+ *  vendor's staff only hear about the journals outsourced to their vendor. */
+export async function notifyRole(
   prisma: PrismaClient,
   queues: Queues,
   submissionId: string,
   roles: string[],
-  template: 'COPY_EDIT_ASSIGNED' | 'PROOF_READY' | 'ARTWORK_READY',
+  template: 'COPYEDIT_READY' | 'PROOF_READY' | 'ARTWORK_READY' | 'TYPESETTING_READY' | 'PROOF_APPROVED',
 ): Promise<void> {
   const sub = await prisma.submission.findUnique({
     where: { id: submissionId },
-    select: { title: true, tenantId: true },
+    select: { title: true, tenantId: true, publication: { select: { vendorId: true } } },
   })
   if (!sub) return
+  const vendorId = sub.publication?.vendorId ?? null
   const staff = await prisma.user.findMany({
-    where: { tenantId: sub.tenantId, role: { in: roles as any }, status: 'ACTIVE' },
+    where: {
+      tenantId: sub.tenantId, role: { in: roles as any }, status: 'ACTIVE',
+      OR: [{ vendorId: null }, ...(vendorId ? [{ vendorId }] : [])],
+    },
     select: { email: true },
   })
   if (staff.length === 0) return
@@ -131,7 +136,7 @@ export async function dispatchStageBots(
       // Entering copyediting: alert the tenant's copy editors that a
       // manuscript is waiting for assignment.
       case 'COPY_EDITING': {
-        await notifyRole(prisma, queues, submissionId, ['COPY_EDITOR'], 'COPY_EDIT_ASSIGNED')
+        await notifyRole(prisma, queues, submissionId, ['COPY_EDITOR'], 'COPYEDIT_READY')
         break
       }
 
@@ -183,7 +188,8 @@ export async function dispatchStageBots(
       // Entering typesetting: alert typesetters. Composition itself stays a
       // human action (engine/template choice via typesetting.triggerJob).
       case 'TYPESETTING': {
-        await notifyRole(prisma, queues, submissionId, ['TYPESETTER'], 'COPY_EDIT_ASSIGNED')
+        // Its own template (this used to send the copyediting one).
+        await notifyRole(prisma, queues, submissionId, ['TYPESETTER'], 'TYPESETTING_READY')
         break
       }
 
@@ -201,6 +207,12 @@ export async function dispatchStageBots(
           })
         }
         await notifyRole(prisma, queues, submissionId, ['PROOF_READER', 'EDITOR_IN_CHIEF'], 'PROOF_READY')
+        break
+      }
+
+      // Proof approved: the article is ready to publish or go into an issue.
+      case 'APPROVED': {
+        await notifyRole(prisma, queues, submissionId, ['EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR'], 'PROOF_APPROVED')
         break
       }
 

@@ -44,7 +44,7 @@ export const alertsRouter = router({
         update: { frequency: input.frequency, requestedAt: now },
       })
       await ctx.queues[QUEUES.NOTIFICATION].add(`alert-confirm-${randomBytes(6).toString('hex')}`, {
-        type: 'NOTIFICATION', to: [input.email], template: 'ALERT_CONFIRM', data: { journal: pub.title, token },
+        type: 'NOTIFICATION', to: [input.email], template: 'ALERT_CONFIRM', data: { journal: pub.title, publicationId: pub.id, token },
       })
       return { ok: true }
     }),

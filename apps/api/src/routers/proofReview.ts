@@ -333,7 +333,7 @@ export const proofReviewRouter = router({
           await ctx.queues[QUEUES.NOTIFICATION].add('proof-revision-requested', {
             type: 'NOTIFICATION',
             to: [author.email],
-            template: 'REVISION_REQUESTED',
+            template: 'PROOF_CHANGES_REQUESTED',
             data: { submissionId: review.submissionId, title: updatedReview.submission.title },
           })
         }

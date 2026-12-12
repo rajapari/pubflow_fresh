@@ -71,7 +71,7 @@ export async function sendArticleAlerts(
       // The job id stops a second send if marking it below fails.
       await queue.add('article-alert', {
         type: 'NOTIFICATION', to: [s.email], template: 'ARTICLE_ALERT',
-        data: { journal: s.publication.title, token: s.token, ...news },
+        data: { journal: s.publication.title, publicationId: s.publicationId, token: s.token, ...news },
       }, { jobId: `alert-${s.id}-${now.toISOString().slice(0, 10)}` })
       await prisma.alertSubscription.updateMany({ where: { id: s.id }, data: { lastSentAt: now } })
       sent++
