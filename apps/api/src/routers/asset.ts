@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure } from '../trpc/procedures.js'
-import { coAuthorAccess } from '../lib/submission-access.js'
+import { authorMayWrite, coAuthorAccess } from '../lib/submission-access.js'
 import { MinioStorage } from '../plugins/minio.js'
 import {
-  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, isEditorialStaff, isProductionManager, type AssetType,
+  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, isEditorialStaff, isProductionManager, workflowFor, type AssetType,
 } from '@pubflow/types'
 import { checkAsset, minioReader } from '../lib/file-inspect.js'
 import type { Prisma } from '@pubflow/db'
@@ -97,8 +97,11 @@ export const assetRouter = router({
       // DRAFT/SUBMITTED: authors attach figures, supplementary material and the
       // graphical abstract with the manuscript so the intake bot can classify
       // them. ACCEPTED/ARTWORK_PROCESSING: production-stage artwork uploads.
+      // Books (X4): also wherever the author writes the manuscript
+      // (manuscript delivery, the editing rounds, a volume's front matter).
       const UPLOAD_STATUSES = ['DRAFT', 'SUBMITTED', 'ACCEPTED', 'ARTWORK_PROCESSING']
-      if (!UPLOAD_STATUSES.includes(submission.status)) {
+      const bookWriting = (workflowFor(submission.workflowKey).publicationTypes as readonly string[]).includes('BOOK') && authorMayWrite(submission)
+      if (!UPLOAD_STATUSES.includes(submission.status) && !bookWriting) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Asset upload not allowed while submission is ${submission.status}` })
       }
       assertAcceptedType(input.assetType, input.mimeType, input.filename)

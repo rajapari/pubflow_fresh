@@ -4,10 +4,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import {
   WORKFLOWS, VALID_TRANSITIONS, PRODUCTION_STATUSES, BUILTIN_TOOL_KEYS, SubmissionStatusSchema,
-  definitionProblems, decisionOnlyStatuses, stageOf, workflowFor, transitionTable, startableWorkflows,
+  definitionProblems, decisionOnlyStatuses, stageOf, workflowFor, transitionTable, startableWorkflows, starterDocument,
 } from '@pubflow/types'
 import { prisma } from '../src/lib/prisma.js'
-import { makeCaller, registerTestFileForCleanup } from './caller.js'
+import { makeCaller, getMinio, registerTestFileForCleanup } from './caller.js'
+import { authorMayWrite } from '../src/lib/submission-access.js'
 import { createProofFixture, type ApiFixture } from './fixtures.js'
 
 // The journal table as it was before X4, frozen.
@@ -60,6 +61,34 @@ describe('the definitions', () => {
     expect(bots('ARTWORK_PROCESSING')).toEqual(['alt-text', 'artwork-qa'])
     expect(bots('ACCEPTED')).toEqual(['apc-invoice'])
     expect(bots('PUBLISHED')).toEqual(['archival', 'promo-kit'])
+  })
+
+  it('the journal author still writes only in the draft and the revision', () => {
+    const journal = workflowFor('journal-article')
+    expect(journal.stages.filter(s => s.authorWrites).map(s => s.status)).toEqual(['DRAFT', 'REVISION_REQUIRED', 'REVISED'])
+    expect(journal.stages.filter(s => s.startsManuscript).map(s => s.status)).toEqual(['DRAFT'])
+    expect(starterDocument(journal, 'DRAFT')).toBe('blank')
+  })
+
+  it('book authors write through manuscript delivery and the editing rounds, not under review', () => {
+    const at = (key: string, status: string) => authorMayWrite({ workflowKey: key, status })
+    expect(at('book', 'MANUSCRIPT_DELIVERY')).toBe(true)
+    expect(at('textbook', 'DEVELOPMENTAL_EDIT')).toBe(true)
+    expect(at('trade-fiction', 'LINE_EDIT')).toBe(true)
+    expect(at('trade-nonfiction', 'FACT_CHECK')).toBe(true)
+    expect(at('trade-nonfiction', 'LEGAL_READ')).toBe(false)
+    expect(at('book', 'PROPOSAL_REVIEW')).toBe(false)
+    expect(at('book', 'COPY_EDITING')).toBe(false)
+    expect(at('edited-volume', 'CHAPTERS_IN_PROGRESS')).toBe(true)
+    expect(at('chapter', 'DRAFT')).toBe(true)
+    // What the online editor starts from.
+    expect(starterDocument(WORKFLOWS.book, 'DRAFT')).toBe('proposal')
+    expect(starterDocument(WORKFLOWS['trade-fiction'], 'DRAFT')).toBe('fiction-proposal')
+    expect(starterDocument(WORKFLOWS['multi-volume-set'], 'DRAFT')).toBe('volume-proposal')
+    expect(starterDocument(WORKFLOWS.book, 'MANUSCRIPT_DELIVERY')).toBe('book')
+    expect(starterDocument(WORKFLOWS['edited-volume'], 'CHAPTERS_IN_PROGRESS')).toBe('front-matter')
+    expect(starterDocument(WORKFLOWS.chapter, 'DRAFT')).toBe('chapter')
+    expect(starterDocument(WORKFLOWS['reference-entry'], 'DRAFT')).toBe('entry')
   })
 
   it('every definition is sound', () => {
@@ -346,5 +375,50 @@ describe('a multi-volume set', () => {
     expect(await statusOf(ch.id)).toBe('PUBLISHED')
     // Volume one kept its own publication date.
     expect(await prisma.workflowLog.count({ where: { submissionId: v1.id, toStatus: 'PUBLISHED' } })).toBe(1)
+  })
+})
+
+describe('writing in the online editor', () => {
+  const docText = async (submissionId: string) => {
+    const ms = await prisma.manuscript.findFirstOrThrow({ where: { submissionId, isLatest: true } })
+    // Stored uncompressed, so the XML reads straight out of the file.
+    return (await getMinio().download(ms.minioKey)).toString('utf8')
+  }
+
+  it('a chapter author starts from the chapter headings', async () => {
+    const volume = await draft('A volume for editor tests', { workflowKey: 'edited-volume' })
+    await underContract(volume.id)
+    await advance(volume.id, 'CHAPTERS_IN_PROGRESS')
+    const chapter = await draft('A chapter written online', { parentId: volume.id })
+    await author().submission.createBlankManuscript({ submissionId: chapter.id })
+    const xml = await docText(chapter.id)
+    expect(xml).toContain('A chapter written online')
+    expect(xml).toContain('<w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t xml:space="preserve">Abstract</w:t>')
+    expect(xml).toContain('word/styles.xml')
+    // The volume editor writes the introduction and front matter.
+    await author().submission.createBlankManuscript({ submissionId: volume.id })
+    expect(await docText(volume.id)).toContain('List of contributors')
+  })
+
+  it('a book author starts the full manuscript after the contract, once per stage', async () => {
+    const book = await draft('A monograph written online')
+    await author().submission.createBlankManuscript({ submissionId: book.id })
+    expect(await docText(book.id)).toContain('Readership and market')
+    await author().submission.submit({ id: book.id })
+    await expect(author().submission.createBlankManuscript({ submissionId: book.id })).rejects.toThrow(/own DRAFT/)
+    await chief().submission.makeDecision({ submissionId: book.id, decision: 'ACCEPT' })
+    await advance(book.id, 'MANUSCRIPT_DELIVERY')
+    await author().submission.createBlankManuscript({ submissionId: book.id })
+    expect(await docText(book.id)).toContain('Bibliography')
+    expect(await prisma.manuscript.count({ where: { submissionId: book.id } })).toBe(2)
+    await expect(author().submission.createBlankManuscript({ submissionId: book.id })).rejects.toThrow(/already have a document for this stage/)
+  })
+
+  it('a journal article still opens blank', async () => {
+    const article = await author().submission.create({ publicationId: fx.publicationId, title: 'A blank journal article', keywords: ['xx'], coAuthors: [] })
+    await author().submission.createBlankManuscript({ submissionId: article.id })
+    const xml = await docText(article.id)
+    expect(xml).not.toContain('styles.xml')
+    expect(xml).toContain('<w:body><w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>')
   })
 })

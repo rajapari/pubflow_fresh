@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { OptionalOrcidSchema } from '@pubflow/types'
+import { OptionalOrcidSchema, movesFrom, workflowFor } from '@pubflow/types'
 import { AuthorKitList, licenceOptions, useAuthorInfo } from '@/components/ui/AuthorJournalInfo'
 import { trpc } from '@/lib/trpc-client'
 import { FormField, TextArea, Select, Button } from '@/components/ui/Form'
@@ -150,6 +150,25 @@ export default function EditSubmissionPage() {
   }
 
   const handleSubmitForReview = async () => {
+    // Only workflows whose submission needs a licence ask for one here
+    // (journal articles); a book proposal's licence comes with the contract.
+    const needsLicence = movesFrom(workflowFor(submissionData?.workflowKey), submissionData?.status ?? 'DRAFT', 'submit')[0]?.gates?.includes('licence') ?? true
+    if (!needsLicence) {
+      if (!(await confirm({
+        title: 'Submit for Review',
+        message: 'Send this to the editors? You will not be able to edit it until they ask for changes.',
+        confirmLabel: 'Submit',
+      }))) return
+      try {
+        await submitM.mutateAsync({ id: submissionId })
+        await utils.submission.byId.invalidate({ id: submissionId })
+        toast.success('Sent to the editors')
+        router.push(`/dashboard/submissions/${submissionId}`)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to submit')
+      }
+      return
+    }
     setComplianceTouched(true)
     if (!complianceValid) {
       toast.error('Choose a license and agree to the copyright terms before submitting — see the Metadata tab')

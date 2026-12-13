@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server'
 import type { PrismaClient } from '@pubflow/db'
-import { NO_SUBMISSION_LIST_ROLES, type AuthUser } from '@pubflow/types'
+import { NO_SUBMISSION_LIST_ROLES, authorWritesAt, workflowFor, type AuthUser } from '@pubflow/types'
 import { coAuthoredSubmissionIds } from './access-scope.js'
 
 export type CoAuthorLevel = 'VIEW' | 'EDIT'
@@ -49,14 +49,17 @@ export function reviewsForAuthor<T extends { status: string }>(reviews: T[], sub
     .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null, qualityReport: null }))
 }
 
-/** Statuses in which the author's side may change the manuscript. */
-export const AUTHOR_EDIT_STATUSES: readonly string[] = ['DRAFT', 'REVISION_REQUIRED', 'REVISED']
+/** May the author's side change the manuscript at this stage? Each
+ *  workflow says (X4): a journal article's draft and revision, a book's
+ *  manuscript delivery and editing rounds, a volume editor's front matter. */
+export const authorMayWrite = (sub: { status: string; workflowKey?: string | null }): boolean =>
+  authorWritesAt(workflowFor(sub.workflowKey), sub.status)
 
 /** May this co-author change the manuscript right now? */
 export async function canCoAuthorEdit(
-  prisma: PrismaClient, user: AuthUser, sub: { id: string; status: string },
+  prisma: PrismaClient, user: AuthUser, sub: { id: string; status: string; workflowKey?: string | null },
 ): Promise<boolean> {
-  return AUTHOR_EDIT_STATUSES.includes(sub.status) && (await coAuthorAccess(prisma, user, sub.id)) === 'EDIT'
+  return authorMayWrite(sub) && (await coAuthorAccess(prisma, user, sub.id)) === 'EDIT'
 }
 
 /**

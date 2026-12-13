@@ -45,7 +45,16 @@ export type WorkflowStage = {
   roles: readonly string[]
   /** Tools (by manifest key) that run when an article enters the stage. */
   bots: readonly string[]
+  /** The author's side (author, co-authors with edit access) may change
+   *  the manuscript: upload a version or write in the online editor. */
+  authorWrites?: boolean
+  /** …and may start a fresh document here (a book's full manuscript after
+   *  the proposal, a volume editor's introduction). */
+  startsManuscript?: boolean
 }
+
+/** The starting document the online editor opens with. */
+export type StarterDocument = 'blank' | 'proposal' | 'fiction-proposal' | 'volume-proposal' | 'book' | 'chapter' | 'entry' | 'front-matter'
 
 export type WorkflowTransition = {
   from: SubmissionStatus
@@ -103,6 +112,9 @@ const NOBODY = [] as const
 
 const stage = (status: SubmissionStatus, phase: WorkflowPhase, roles: readonly string[], bots: readonly string[] = []): WorkflowStage =>
   ({ status, phase, roles, bots })
+/** The author writes here; `starts`: may begin a fresh document. */
+const writes = (st: WorkflowStage, starts = false): WorkflowStage =>
+  ({ ...st, authorWrites: true, ...(starts ? { startsManuscript: true } : {}) })
 const t = (from: SubmissionStatus, to: SubmissionStatus, action: WorkflowAction, extra: Partial<WorkflowTransition> = {}): WorkflowTransition =>
   ({ from, to, action, ...extra })
 
@@ -151,13 +163,13 @@ const journalArticle: WorkflowDefinition = {
   publicationTypes: ['JOURNAL', 'PROCEEDINGS'],
   initial: 'DRAFT',
   stages: [
-    stage('DRAFT', 'author', AUTHOR),
+    writes(stage('DRAFT', 'author', AUTHOR), true),
     stage('SUBMITTED', 'editorial', EDITORIAL, SUBMISSION_BOTS),
     // Reviewers may be invited from desk review on.
     stage('DESK_REVIEW', 'editorial', [...EDITORIAL, 'PEER_REVIEWER']),
     stage('PEER_REVIEW', 'editorial', [...EDITORIAL, 'PEER_REVIEWER']),
-    stage('REVISION_REQUIRED', 'author', AUTHOR),
-    stage('REVISED', 'editorial', [...EDITORIAL, 'PEER_REVIEWER'], REVISION_BOTS),
+    writes(stage('REVISION_REQUIRED', 'author', AUTHOR)),
+    writes(stage('REVISED', 'editorial', [...EDITORIAL, 'PEER_REVIEWER'], REVISION_BOTS)),
     stage('ACCEPTED', 'production', PRODUCTION, ['apc-invoice']),
     ...productionStages(),
     stage('APPROVED', 'production', PRODUCTION),
@@ -213,9 +225,9 @@ const specialIssueArticle: WorkflowDefinition = {
 // typesetting → first proofs → index → final proofs → publication.
 
 const proposalStages = (): WorkflowStage[] => [
-  stage('DRAFT', 'author', AUTHOR),
+  writes(stage('DRAFT', 'author', AUTHOR), true),
   stage('PROPOSAL_REVIEW', 'editorial', [...EDITORIAL, 'PEER_REVIEWER', 'BOARD_MEMBER']),
-  stage('REVISION_REQUIRED', 'author', AUTHOR),
+  writes(stage('REVISION_REQUIRED', 'author', AUTHOR)),
   stage('CONTRACT', 'editorial', EDITORIAL),
 ]
 const proposalMoves = (): WorkflowTransition[] => [
@@ -256,7 +268,7 @@ const book: WorkflowDefinition = {
   initial: 'DRAFT',
   stages: [
     ...proposalStages(),
-    stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    writes(stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
     ...productionStages(),
     ...bookEndStages(),
   ],
@@ -279,8 +291,8 @@ const textbook: WorkflowDefinition = {
   name: 'Textbook',
   stages: [
     ...proposalStages(),
-    stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']),
-    stage('DEVELOPMENTAL_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    writes(stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
+    writes(stage('DEVELOPMENTAL_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR'])),
     ...productionStages(),
     ...bookEndStages(),
   ],
@@ -305,7 +317,8 @@ const editedVolume: WorkflowDefinition = {
   initial: 'DRAFT',
   stages: [
     ...proposalStages(),
-    stage('CHAPTERS_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    // The volume's own document: the editor's introduction and front matter.
+    writes(stage('CHAPTERS_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
     stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER']),
     ...bookEndStages(),
   ],
@@ -330,11 +343,11 @@ const chapter: WorkflowDefinition = {
   publicationTypes: ['BOOK', 'BOOK_SERIES'],
   initial: 'DRAFT',
   stages: [
-    stage('DRAFT', 'author', AUTHOR),
+    writes(stage('DRAFT', 'author', AUTHOR), true),
     stage('SUBMITTED', 'editorial', EDITORIAL, ['completeness', 'similarity', 'references', 'integrity', 'permissions', 'intake-classify']),
     stage('PEER_REVIEW', 'editorial', [...EDITORIAL, 'PEER_REVIEWER']),
-    stage('REVISION_REQUIRED', 'author', AUTHOR),
-    stage('REVISED', 'editorial', [...EDITORIAL, 'PEER_REVIEWER'], REVISION_BOTS),
+    writes(stage('REVISION_REQUIRED', 'author', AUTHOR)),
+    writes(stage('REVISED', 'editorial', [...EDITORIAL, 'PEER_REVIEWER'], REVISION_BOTS)),
     stage('ACCEPTED', 'production', PRODUCTION),
     ...productionStages(),
     stage('READY_FOR_ASSEMBLY', 'production', PRODUCTION),
@@ -376,11 +389,11 @@ const chapter: WorkflowDefinition = {
 // copyediting and production as for any book.
 
 const editRounds = (): WorkflowStage[] => [
-  stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']),
+  writes(stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
   // The big picture: plot, structure, pacing, argument.
-  stage('STRUCTURAL_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR']),
+  writes(stage('STRUCTURAL_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR'])),
   // Sentence by sentence: voice, clarity, flow.
-  stage('LINE_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR']),
+  writes(stage('LINE_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR'])),
 ]
 const editRoundMoves = (): WorkflowTransition[] => [
   t('CONTRACT', 'MANUSCRIPT_DELIVERY', 'advance'),
@@ -401,7 +414,7 @@ const tradeFiction: WorkflowDefinition = {
     ...proposalStages(),
     ...editRounds(),
     // Optional: readers with lived experience check representation.
-    stage('SENSITIVITY_READ', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    writes(stage('SENSITIVITY_READ', 'editorial', [...EDITORIAL, 'AUTHOR'])),
     ...productionStages(),
     stage('FINAL_PROOFS', 'production', [...PRODUCTION, 'PROOF_READER', 'AUTHOR']),
     stage('APPROVED', 'production', PRODUCTION),
@@ -434,7 +447,7 @@ const tradeNonfiction: WorkflowDefinition = {
   stages: [
     ...proposalStages(),
     ...editRounds(),
-    stage('FACT_CHECK', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    writes(stage('FACT_CHECK', 'editorial', [...EDITORIAL, 'AUTHOR'])),
     stage('LEGAL_READ', 'editorial', EDITORIAL),
     ...productionStages(),
     ...bookEndStages(),
@@ -466,7 +479,7 @@ const referenceWork: WorkflowDefinition = {
   initial: 'DRAFT',
   stages: [
     ...proposalStages(),
-    stage('ENTRIES_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    writes(stage('ENTRIES_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
     stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER']),
     ...bookEndStages(),
   ],
@@ -507,7 +520,7 @@ const multiVolumeSet: WorkflowDefinition = {
   initial: 'DRAFT',
   stages: [
     ...proposalStages(),
-    stage('VOLUMES_IN_PROGRESS', 'editorial', EDITORIAL),
+    writes(stage('VOLUMES_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
     ...bookEndStages(),
   ],
   transitions: [
@@ -555,6 +568,25 @@ export function startableWorkflows(publicationType: string): WorkflowDefinition[
 
 /** Workflows that hold parts (edited volumes, reference works, sets). */
 export const parentWorkflows = (): WorkflowDefinition[] => Object.values(WORKFLOWS).filter(w => w.children)
+
+/** May the author's side change the manuscript at this stage? */
+export const authorWritesAt = (def: WorkflowDefinition, status: string): boolean =>
+  Boolean(stageOf(def, status)?.authorWrites)
+
+/** The document the online editor starts from at this stage: headings to
+ *  write under for a proposal, a book, a chapter or an entry. Journal
+ *  articles start blank, as they always have. */
+export function starterDocument(def: WorkflowDefinition, status: string): StarterDocument {
+  if (def.key === 'journal-article' || def.key === 'special-issue-article') return 'blank'
+  if (def.key === 'chapter') return 'chapter'
+  if (def.key === 'reference-entry') return 'entry'
+  if (status === 'DRAFT' || status === 'REVISION_REQUIRED') {
+    if (def.key === 'trade-fiction') return 'fiction-proposal'
+    return def.children ? 'volume-proposal' : 'proposal'
+  }
+  if (def.children && status === def.children.waitAt) return 'front-matter'
+  return 'book'
+}
 
 /** Stages at which peer reviewers can be invited. */
 export const reviewStages = (def: WorkflowDefinition): SubmissionStatus[] =>

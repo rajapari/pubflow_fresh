@@ -12,6 +12,12 @@ import { FileUpload } from '@/components/ui/FileUpload'
 import { AssetUpload } from '@/components/ui/AssetUpload'
 import { Button, Select, TextArea } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
+import { movesFrom, starterDocument, workflowFor, type StarterDocument } from '@pubflow/types'
+
+const STARTER_WORDS: Record<StarterDocument, string> = {
+  'blank': 'manuscript', 'proposal': 'book proposal', 'fiction-proposal': 'submission (pitch, synopsis, opening chapters)',
+  'volume-proposal': 'proposal for the collection', 'book': 'book', 'chapter': 'chapter', 'entry': 'entry', 'front-matter': 'introduction and front matter',
+}
 
 type AssetType = 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'COVER'
 type ManuscriptMode = 'upload' | 'editor'
@@ -84,6 +90,9 @@ export default function UploadManuscriptPage() {
     toast.success('Manuscript saved. You can optionally upload artwork below.')
   }
 
+  // What the editor opens with for this kind of work (X4).
+  const starter = starterDocument(workflowFor((sub as any)?.workflowKey), (sub as any)?.status ?? 'DRAFT')
+
   const handleOpenEditor = async () => {
     try {
       await createBlankM.mutateAsync({ submissionId })
@@ -99,9 +108,13 @@ export default function UploadManuscriptPage() {
     setAssetCount(c => c + 1)
   }
 
+  // A book proposal or a chapter is sent without a licence: that is agreed
+  // with the contract (X4). Journal articles still need one.
+  const needsLicence = movesFrom(workflowFor((sub as any)?.workflowKey), (sub as any)?.status ?? 'DRAFT', 'submit')[0]?.gates?.includes('licence') ?? true
+
   const handleSubmit = async () => {
     setComplianceTouched(true)
-    if (!complianceValid) {
+    if (needsLicence && !complianceValid) {
       toast.error('Choose a license and agree to the copyright terms before submitting')
       return
     }
@@ -111,7 +124,7 @@ export default function UploadManuscriptPage() {
       confirmLabel: 'Submit',
     }))) return
     try {
-      await complianceM.mutateAsync({
+      if (needsLicence || complianceValid) await complianceM.mutateAsync({
         id: submissionId,
         licenseType: compliance.licenseType as any,
         agreeToCopyright: compliance.agreeToCopyright,
@@ -304,8 +317,10 @@ export default function UploadManuscriptPage() {
                   <div>
                     <p className="font-semibold text-gray-900">Write directly in OnlyOffice</p>
                     <p className="text-sm text-gray-500 mt-1">
-                      A blank Word-compatible document opens in the browser editor.
-                      Your work is auto-saved and stored securely.
+                      {starter === 'blank'
+                        ? 'A blank Word-compatible document opens in the browser editor.'
+                        : `A Word-compatible document opens in the browser editor, with headings to start your ${STARTER_WORDS[starter]} from.`}
+                      {' '}Your work is auto-saved and stored securely.
                     </p>
                   </div>
                   <Button
@@ -397,7 +412,7 @@ export default function UploadManuscriptPage() {
             {complianceValid ? '✓' : '3'}
           </div>
           <h2 className="text-sm font-semibold text-gray-900">Compliance &amp; Licensing</h2>
-          <span className="ml-auto text-xs text-gray-400">Required</span>
+          <span className="ml-auto text-xs text-gray-400">{needsLicence ? 'Required' : 'Optional now: agreed with the contract'}</span>
         </div>
 
         <div className="px-6 pb-6 space-y-4">

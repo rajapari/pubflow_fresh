@@ -4,7 +4,7 @@ import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus,
-         workflowFor, stageOf, findMove, movesFrom, decisionOnlyStatuses, startableWorkflows, parentWorkflows,
+         workflowFor, stageOf, findMove, movesFrom, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
          type WorkflowAction, type WorkflowDefinition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
@@ -111,7 +111,8 @@ async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publ
     })
 }
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
-import { AUTHOR_EDIT_STATUSES, canAccessManuscript, canCoAuthorEdit, coAuthorAccess, isOwnPaper, reviewsForAuthor } from '../lib/submission-access.js'
+import { starterParagraphs, starterBodyXml, STARTER_STYLES_XML, type StarterParagraph } from '../lib/starter-docs.js'
+import { authorMayWrite, canAccessManuscript, canCoAuthorEdit, coAuthorAccess, isOwnPaper, reviewsForAuthor } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
@@ -163,7 +164,10 @@ function _zipCentral(name: string, data: Buffer, offset: number): Buffer {
   return h
 }
 
-function createBlankDocxBuffer(): Buffer {
+function createBlankDocxBuffer(starter: StarterParagraph[] = []): Buffer {
+  // A starter outline (X4) brings heading styles with it; a blank document
+  // stays exactly as it always was.
+  const styled = starter.length > 0
   const files: Array<[string, Buffer]> = [
     ['[Content_Types].xml', Buffer.from(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -171,6 +175,7 @@ function createBlankDocxBuffer(): Buffer {
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      (styled ? '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' : '') +
       '</Types>'
     )],
     ['_rels/.rels', Buffer.from(
@@ -182,15 +187,20 @@ function createBlankDocxBuffer(): Buffer {
     ['word/document.xml', Buffer.from(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-      '<w:body><w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>' +
+      '<w:body>' + (styled ? starterBodyXml(starter) : '<w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>') +
       '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>' +
       '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>' +
       '</w:sectPr></w:body></w:document>'
     )],
-    ['word/_rels/document.xml.rels', Buffer.from(
-      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'
+    ['word/_rels/document.xml.rels', Buffer.from(styled
+      ? '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        '</Relationships>'
+      : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>'
     )],
+    ...(styled ? [['word/styles.xml', Buffer.from(STARTER_STYLES_XML)] as [string, Buffer]] : []),
   ]
 
   const locals: Buffer[] = [], centrals: Buffer[] = []
@@ -873,14 +883,30 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
 
-      // Authors can only create for their own DRAFT; editors/admins can create for any
+      // Authors start a document for their own draft, or where their workflow
+      // has them start the full text (a book's manuscript after the proposal,
+      // a volume editor's introduction); editors/admins can create for any.
       const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
+      const def = workflowFor(sub.workflowKey)
+      const here = stageOf(def, sub.status)
       const mayWrite = sub.authorId === user.id || (await canCoAuthorEdit(prisma, user, sub))
-      if (!isEditorialRole && (!mayWrite || sub.status !== 'DRAFT')) {
+      if (!isEditorialRole && (!mayWrite || !here?.startsManuscript)) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Can only open the editor for your own DRAFT submissions' })
       }
+      // Past the draft, one fresh document per stage: a second click must
+      // not bury the one the author has started writing.
+      if (!isEditorialRole && sub.status !== 'DRAFT') {
+        const entered = await prisma.workflowLog.findFirst({
+          where: { submissionId: sub.id, toStatus: sub.status }, orderBy: { createdAt: 'desc' }, select: { createdAt: true },
+        })
+        const since = await prisma.manuscript.findFirst({
+          where: { submissionId: sub.id, ...(entered ? { uploadedAt: { gte: entered.createdAt } } : {}) }, select: { id: true },
+        })
+        if (entered && since)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'You already have a document for this stage. Open it in the editor instead.' })
+      }
 
-      const docxBuffer = createBlankDocxBuffer()
+      const docxBuffer = createBlankDocxBuffer(starterParagraphs(starterDocument(def, sub.status), sub.title))
       const filename   = `manuscript-${Date.now()}.docx`
       const key        = MinioStorage.buildKey(user.tenantId, input.submissionId, filename, {
         publisher: sub.publication?.publisher?.name,
@@ -1044,20 +1070,22 @@ export const submissionRouter = router({
 
       // Determine whether the user can edit the document at this workflow stage.
       // Read-only access is always granted to see the document.
-      const COPY_EDITOR_STATUSES    = ['COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW']
-      const EDITOR_EDIT_STATUSES    = ['SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISION_REQUIRED',
-                                       'REVISED', 'ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING',
-                                       'TYPESETTING', 'PROOF_REVIEW', 'APPROVED']
+      // Books (X4) add their own stages: final proofs, assembly, the index.
+      const COPY_EDITOR_STATUSES    = ['COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'FINAL_PROOFS']
+      const TYPESETTER_STATUSES     = ['TYPESETTING', 'PROOF_REVIEW', 'ASSEMBLY', 'INDEXING', 'FINAL_PROOFS']
+      // Editors: everything between submission and publication (for a
+      // journal: SUBMITTED to APPROVED, as before).
+      const editorStage = sub.status !== 'DRAFT' && stageOf(workflowFor(sub.workflowKey), sub.status)?.phase !== 'closed'
       const isAdmin  = user.role === 'SUPER_ADMIN'
       const canEdit  =
         isAdmin ||
         // Whoever owns the submission edits it at author stages, whatever their role
-        (sub.authorId === user.id          && AUTHOR_EDIT_STATUSES.includes(sub.status)) ||
+        (sub.authorId === user.id          && authorMayWrite(sub)) ||
         (await canCoAuthorEdit(prisma, user, sub)) ||
         (user.role === 'COPY_EDITOR'       && COPY_EDITOR_STATUSES.includes(sub.status)) ||
         (user.role === 'ARTWORK_EDITOR'    && ['ARTWORK_PROCESSING'].includes(sub.status)) ||
-        (user.role === 'TYPESETTER'        && ['TYPESETTING', 'PROOF_REVIEW'].includes(sub.status)) ||
-        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && EDITOR_EDIT_STATUSES.includes(sub.status)) ||
+        (user.role === 'TYPESETTER'        && TYPESETTER_STATUSES.includes(sub.status)) ||
+        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && editorStage) ||
         (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
 
       // Get the latest manuscript

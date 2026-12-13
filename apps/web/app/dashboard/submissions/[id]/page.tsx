@@ -18,7 +18,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { hasMinRole, isEditorialStaff, isAuditViewer, isProductionManager, workflowFor, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, isAuditViewer, isProductionManager, workflowFor, stageOf, type UserRole } from '@pubflow/types'
 import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
 import { ToolRuns } from '@/components/ui/ToolRuns'
 
@@ -305,6 +305,23 @@ export default function SubmissionDetailPage() {
   const { prompt, PromptDialog } = usePrompt()
   const [showUpload, setShowUpload] = useState(false)
 
+  const createBlankMutation = trpc.submission.createBlankManuscript.useMutation()
+  // A fresh document with this stage's starting headings (the full book
+  // after the proposal, a volume editor's introduction).
+  const handleStartDocument = async () => {
+    if (!(await confirm({
+      title: 'Start a new document',
+      message: 'Open a new document in the online editor, with headings to start from? Your earlier files stay in the version history.',
+      confirmLabel: 'Start',
+    }))) return
+    try {
+      await createBlankMutation.mutateAsync({ submissionId })
+      router.push(`/dashboard/submissions/${submissionId}/edit`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not start a document')
+    }
+  }
+
   const handleSubmit = async () => {
     if (!(await confirm({
       title: 'Submit for review',
@@ -367,6 +384,12 @@ export default function SubmissionDetailPage() {
   const canWithdraw = WITHDRAWABLE.includes(sub.status)
     && (isAuthor || (!!user && hasMinRole(user.role as UserRole, 'EDITOR_IN_CHIEF')))
   const isEditorial = isEditorialStaff(user?.role)
+  // Book stages where the author writes the full text (X4): manuscript
+  // delivery, the editing rounds, a volume editor's front matter. The draft
+  // and journal revisions have their own panels.
+  const stageNow = stageOf(workflowFor(sub.workflowKey), sub.status)
+  const bookWriting = !!stageNow?.authorWrites && !['DRAFT', 'REVISION_REQUIRED', 'REVISED'].includes(sub.status)
+    && (isAuthor || coAuthorEdits)
   // Vendor staff work on production only: no reviews, decisions or reports.
   const isVendor = !!user?.vendorId
 
@@ -513,6 +536,29 @@ export default function SubmissionDetailPage() {
             <div className="p-4 text-sm text-gray-600">No reviews available.</div>
           )}
         </div>}
+
+        {bookWriting && (
+          <div className="bg-white rounded-lg p-6 shadow space-y-4">
+            <div>
+              <h3 className="text-lg font-semibold">Write the manuscript</h3>
+              <p className="text-sm text-gray-500 mt-1">
+                Write in the online editor (Word-compatible; download as Word or OpenDocument at any time) or upload a file.
+                Each save is kept as a version.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {latestVersion && (
+                <Button onClick={() => router.push(`/dashboard/submissions/${sub.id}/edit`)}>Open in the online editor</Button>
+              )}
+              {stageNow?.startsManuscript && isAuthor && (
+                <Button variant="secondary" loading={createBlankMutation.isPending} onClick={handleStartDocument}>
+                  Start a new document in the editor
+                </Button>
+              )}
+            </div>
+            <FileUpload submissionId={sub.id} onUploadComplete={async () => { await handleUploadComplete() }} />
+          </div>
+        )}
 
         {((sub.status === 'REVISION_REQUIRED' && (isAuthor || coAuthorEdits)) || (isDraft && coAuthorEdits)) && (
           <div className="bg-white rounded-lg p-6 shadow">
