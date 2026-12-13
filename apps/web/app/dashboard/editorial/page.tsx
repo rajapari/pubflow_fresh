@@ -14,9 +14,9 @@ import { useActionLock } from '@/hooks/useActionLock'
 import { hasMinRole, isEditorialStaff, workflowFor, stageOf, nextAdvance, takesDecision, type UserRole } from '@pubflow/types'
 
 const TABS = [
-  // Books (X4): contracted books waiting for their manuscript, a
-  // developmental edit or their chapters sit with the incoming work.
-  { key: 'incoming',   label: 'Incoming',    statuses: ['SUBMITTED', 'DESK_REVIEW', 'CONTRACT', 'MANUSCRIPT_DELIVERY', 'DEVELOPMENTAL_EDIT', 'CHAPTERS_IN_PROGRESS'] },
+  // Books (X4): contracted books in their editing rounds, or waiting for
+  // their manuscript or parts, sit with the incoming work.
+  { key: 'incoming',   label: 'Incoming',    statuses: ['SUBMITTED', 'DESK_REVIEW', 'CONTRACT', 'MANUSCRIPT_DELIVERY', 'DEVELOPMENTAL_EDIT', 'STRUCTURAL_EDIT', 'LINE_EDIT', 'SENSITIVITY_READ', 'FACT_CHECK', 'LEGAL_READ', 'CHAPTERS_IN_PROGRESS', 'ENTRIES_IN_PROGRESS', 'VOLUMES_IN_PROGRESS'] },
   { key: 'review',     label: 'Peer Review', statuses: ['PEER_REVIEW', 'REVISED', 'PROPOSAL_REVIEW'] },
   // APPROVED belongs here too — it's the final production stage (ready to
   // publish), not a dead end. It used to fall into neither this tab nor

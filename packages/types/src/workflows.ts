@@ -21,7 +21,7 @@ export type WorkflowAction =
   | 'start-proof'        // assigning a proofreader starts proof review
   | 'proof-outcome'      // the proofreaders' verdict
   | 'publish-issue'      // publishing the issue the article is in
-  | 'volume-published'   // a chapter, when its edited volume is published
+  | 'parent-published'   // a chapter, entry or volume, published with the book or set it belongs to
 
 /** Checks a move must pass. Each is implemented once, in the API. */
 export type WorkflowGate =
@@ -31,7 +31,7 @@ export type WorkflowGate =
   | 'artwork-reviewed'   // every file approved (a warning the editor can acknowledge)
   | 'print-preflight'    // the print PDF passed preflight
   | 'proof-approved'     // a proofreader approved the proof
-  | 'chapters-ready'     // every chapter of the volume is ready for assembly
+  | 'children-ready'     // every chapter, entry or volume it holds is ready
 
 /** Who moves an article on at a stage. Production staff move only
  *  production stages; the editorial office (managing and guest editors)
@@ -71,15 +71,27 @@ export type WorkflowDefinition = {
   decisions: Readonly<Partial<Record<EditorialDecisionKey, SubmissionStatus>>>
   /** Where the proofreaders' verdict leads. */
   proofOutcomes?: { approved: SubmissionStatus; changes: SubmissionStatus }
-  /** A chapter: the stage at which it is ready to join its volume. */
-  joinsParentAt?: SubmissionStatus
-  /** A volume: the stage at which it waits for its chapters. */
-  waitsForChildrenAt?: SubmissionStatus
-  /** Who may follow it as a child (chapters of an edited volume). */
-  childWorkflow?: WorkflowKey
+  /** A work made of parts that run their own workflows: an edited
+   *  volume's chapters, a reference work's entries, a set's volumes. */
+  children?: {
+    /** Workflows a part may follow (the first is the default). */
+    workflows: readonly WorkflowKey[]
+    /** The stage at which this work takes new parts and waits for them. */
+    waitAt: SubmissionStatus
+    /** A part counts as ready at any of these stages (of its own workflow). */
+    readyAt: readonly SubmissionStatus[]
+    noun: string
+    plural: string
+  }
+  /** Only ever started inside a parent (chapters, entries). */
+  childOnly?: boolean
 }
 
-export const WORKFLOW_KEYS = ['journal-article', 'special-issue-article', 'book', 'textbook', 'edited-volume', 'chapter'] as const
+export const WORKFLOW_KEYS = [
+  'journal-article', 'special-issue-article',
+  'book', 'textbook', 'trade-fiction', 'trade-nonfiction',
+  'edited-volume', 'chapter', 'reference-work', 'reference-entry', 'multi-volume-set',
+] as const
 export type WorkflowKey = typeof WORKFLOW_KEYS[number]
 
 // ── Building blocks ─────────────────────────────────────
@@ -300,13 +312,12 @@ const editedVolume: WorkflowDefinition = {
   transitions: [
     ...proposalMoves(),
     t('CONTRACT', 'CHAPTERS_IN_PROGRESS', 'advance'),
-    t('CHAPTERS_IN_PROGRESS', 'ASSEMBLY', 'advance', { gates: ['chapters-ready'] }),
+    t('CHAPTERS_IN_PROGRESS', 'ASSEMBLY', 'advance', { gates: ['children-ready'] }),
     t('ASSEMBLY', 'INDEXING', 'advance'),
     ...bookEndMoves('ASSEMBLY'),
   ],
   decisions: PROPOSAL_DECISIONS,
-  waitsForChildrenAt: 'CHAPTERS_IN_PROGRESS',
-  childWorkflow: 'chapter',
+  children: { workflows: ['chapter'], waitAt: 'CHAPTERS_IN_PROGRESS', readyAt: ['READY_FOR_ASSEMBLY'], noun: 'chapter', plural: 'chapters' },
 }
 
 // A chapter of an edited volume: reviewed and produced on its own up to
@@ -352,11 +363,164 @@ const chapter: WorkflowDefinition = {
     t('REVISED', 'WITHDRAWN', 'withdraw'),
     t('ACCEPTED', 'COPY_EDITING', 'assign-copyeditor'),
     ...productionMoves('READY_FOR_ASSEMBLY'),
-    t('READY_FOR_ASSEMBLY', 'PUBLISHED', 'volume-published'),
+    t('READY_FOR_ASSEMBLY', 'PUBLISHED', 'parent-published'),
   ],
   decisions: JOURNAL_DECISIONS,
   proofOutcomes: { approved: 'READY_FOR_ASSEMBLY', changes: 'TYPESETTING' },
-  joinsParentAt: 'READY_FOR_ASSEMBLY',
+  childOnly: true,
+}
+
+// ── Trade books ─────────────────────────────────────────
+// Acquired from a submission or a proposal, without peer review; the
+// editing happens in rounds with the author (structural, then line), then
+// copyediting and production as for any book.
+
+const editRounds = (): WorkflowStage[] => [
+  stage('MANUSCRIPT_DELIVERY', 'editorial', [...EDITORIAL, 'AUTHOR']),
+  // The big picture: plot, structure, pacing, argument.
+  stage('STRUCTURAL_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR']),
+  // Sentence by sentence: voice, clarity, flow.
+  stage('LINE_EDIT', 'editorial', [...EDITORIAL, 'AUTHOR']),
+]
+const editRoundMoves = (): WorkflowTransition[] => [
+  t('CONTRACT', 'MANUSCRIPT_DELIVERY', 'advance'),
+  t('MANUSCRIPT_DELIVERY', 'STRUCTURAL_EDIT', 'advance'),
+  t('STRUCTURAL_EDIT', 'LINE_EDIT', 'advance'),
+  // Back to the author for a rewrite.
+  t('STRUCTURAL_EDIT', 'MANUSCRIPT_DELIVERY', 'advance'),
+]
+
+// Fiction: optional sensitivity read after the line edit; no index.
+const tradeFiction: WorkflowDefinition = {
+  key: 'trade-fiction',
+  name: 'Fiction (trade)',
+  version: '1.0.0',
+  publicationTypes: ['BOOK', 'BOOK_SERIES'],
+  initial: 'DRAFT',
+  stages: [
+    ...proposalStages(),
+    ...editRounds(),
+    // Optional: readers with lived experience check representation.
+    stage('SENSITIVITY_READ', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    ...productionStages(),
+    stage('FINAL_PROOFS', 'production', [...PRODUCTION, 'PROOF_READER', 'AUTHOR']),
+    stage('APPROVED', 'production', PRODUCTION),
+    ...closedStages(),
+  ],
+  transitions: [
+    ...proposalMoves(),
+    ...editRoundMoves(),
+    t('LINE_EDIT', 'SENSITIVITY_READ', 'advance'),
+    t('LINE_EDIT', 'COPY_EDITING', 'assign-copyeditor'),
+    t('SENSITIVITY_READ', 'COPY_EDITING', 'assign-copyeditor'),
+    t('SENSITIVITY_READ', 'LINE_EDIT', 'advance'),
+    ...productionMoves('FINAL_PROOFS'),
+    t('FINAL_PROOFS', 'APPROVED', 'advance'),
+    t('FINAL_PROOFS', 'TYPESETTING', 'advance'),
+    t('APPROVED', 'PUBLISHED', 'advance', { minRole: 'EDITOR_IN_CHIEF' }),
+  ],
+  decisions: PROPOSAL_DECISIONS,
+  proofOutcomes: { approved: 'FINAL_PROOFS', changes: 'TYPESETTING' },
+}
+
+// Non-fiction for a general readership: a fact-check and an optional legal
+// read (defamation, privacy, quotations) after the line edit; indexed.
+const tradeNonfiction: WorkflowDefinition = {
+  key: 'trade-nonfiction',
+  name: 'Non-fiction (trade)',
+  version: '1.0.0',
+  publicationTypes: ['BOOK', 'BOOK_SERIES'],
+  initial: 'DRAFT',
+  stages: [
+    ...proposalStages(),
+    ...editRounds(),
+    stage('FACT_CHECK', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    stage('LEGAL_READ', 'editorial', EDITORIAL),
+    ...productionStages(),
+    ...bookEndStages(),
+  ],
+  transitions: [
+    ...proposalMoves(),
+    ...editRoundMoves(),
+    t('LINE_EDIT', 'FACT_CHECK', 'advance'),
+    t('FACT_CHECK', 'LEGAL_READ', 'advance'),
+    t('FACT_CHECK', 'COPY_EDITING', 'assign-copyeditor'),
+    t('LEGAL_READ', 'COPY_EDITING', 'assign-copyeditor'),
+    t('LEGAL_READ', 'LINE_EDIT', 'advance'),
+    ...productionMoves('INDEXING'),
+    ...bookEndMoves('TYPESETTING'),
+  ],
+  decisions: PROPOSAL_DECISIONS,
+  proofOutcomes: { approved: 'INDEXING', changes: 'TYPESETTING' },
+}
+
+// ── Reference works ─────────────────────────────────────
+// Handbooks, encyclopedias, dictionaries: many short contributed entries,
+// each commissioned, reviewed and produced on its own, then assembled.
+
+const referenceWork: WorkflowDefinition = {
+  key: 'reference-work',
+  name: 'Reference work',
+  version: '1.0.0',
+  publicationTypes: ['BOOK', 'BOOK_SERIES'],
+  initial: 'DRAFT',
+  stages: [
+    ...proposalStages(),
+    stage('ENTRIES_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']),
+    stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER']),
+    ...bookEndStages(),
+  ],
+  transitions: [
+    ...proposalMoves(),
+    t('CONTRACT', 'ENTRIES_IN_PROGRESS', 'advance'),
+    t('ENTRIES_IN_PROGRESS', 'ASSEMBLY', 'advance', { gates: ['children-ready'] }),
+    t('ASSEMBLY', 'INDEXING', 'advance'),
+    ...bookEndMoves('ASSEMBLY'),
+  ],
+  decisions: PROPOSAL_DECISIONS,
+  children: { workflows: ['reference-entry'], waitAt: 'ENTRIES_IN_PROGRESS', readyAt: ['READY_FOR_ASSEMBLY'], noun: 'entry', plural: 'entries' },
+}
+
+// An entry: reviewed by the section editor (outside review optional), then
+// produced and held for assembly like a chapter.
+const referenceEntry: WorkflowDefinition = {
+  ...chapter,
+  key: 'reference-entry',
+  name: 'Reference entry',
+  stages: chapter.stages.map(st => st.status === 'SUBMITTED'
+    ? stage('SUBMITTED', 'editorial', EDITORIAL, ['completeness', 'similarity', 'references', 'permissions'])
+    : st),
+}
+
+// ── Multi-volume sets ───────────────────────────────────
+// A set of volumes under one title (a three-volume history, a multi-volume
+// encyclopedia). Each volume runs as its own book (monograph, textbook,
+// edited volume or reference work) and may be published as it is ready;
+// the set gets a cumulative index once every volume is approved, and
+// volumes still waiting are published with it.
+
+const multiVolumeSet: WorkflowDefinition = {
+  key: 'multi-volume-set',
+  name: 'Multi-volume set',
+  version: '1.0.0',
+  publicationTypes: ['BOOK', 'BOOK_SERIES'],
+  initial: 'DRAFT',
+  stages: [
+    ...proposalStages(),
+    stage('VOLUMES_IN_PROGRESS', 'editorial', EDITORIAL),
+    ...bookEndStages(),
+  ],
+  transitions: [
+    ...proposalMoves(),
+    t('CONTRACT', 'VOLUMES_IN_PROGRESS', 'advance'),
+    t('VOLUMES_IN_PROGRESS', 'INDEXING', 'advance', { gates: ['children-ready'] }),
+    ...bookEndMoves('INDEXING'),
+  ],
+  decisions: PROPOSAL_DECISIONS,
+  children: {
+    workflows: ['book', 'edited-volume', 'textbook', 'reference-work'],
+    waitAt: 'VOLUMES_IN_PROGRESS', readyAt: ['APPROVED', 'PUBLISHED'], noun: 'volume', plural: 'volumes',
+  },
 }
 
 export const WORKFLOWS: Readonly<Record<WorkflowKey, WorkflowDefinition>> = {
@@ -364,8 +528,13 @@ export const WORKFLOWS: Readonly<Record<WorkflowKey, WorkflowDefinition>> = {
   'special-issue-article': specialIssueArticle,
   book,
   textbook,
+  'trade-fiction': tradeFiction,
+  'trade-nonfiction': tradeNonfiction,
   'edited-volume': editedVolume,
   chapter,
+  'reference-work': referenceWork,
+  'reference-entry': referenceEntry,
+  'multi-volume-set': multiVolumeSet,
 }
 
 // ── Reading a definition ────────────────────────────────
@@ -377,11 +546,15 @@ export function workflowFor(key: string | null | undefined): WorkflowDefinition 
 }
 
 /** Workflows an author may choose when starting something in a publication
- *  of this type (chapters are started inside a volume instead). */
+ *  of this type (chapters and entries are started inside their book; a
+ *  special-issue article by choosing the issue). */
 export function startableWorkflows(publicationType: string): WorkflowDefinition[] {
   return Object.values(WORKFLOWS).filter(w =>
-    (w.publicationTypes as readonly string[]).includes(publicationType) && w.key !== 'chapter' && w.key !== 'special-issue-article')
+    (w.publicationTypes as readonly string[]).includes(publicationType) && !w.childOnly && w.key !== 'special-issue-article')
 }
+
+/** Workflows that hold parts (edited volumes, reference works, sets). */
+export const parentWorkflows = (): WorkflowDefinition[] => Object.values(WORKFLOWS).filter(w => w.children)
 
 /** Stages at which peer reviewers can be invited. */
 export const reviewStages = (def: WorkflowDefinition): SubmissionStatus[] =>
@@ -460,8 +633,20 @@ export function definitionProblems(def: WorkflowDefinition, knownStatuses: reado
       if (!findMove(def, 'PROOF_REVIEW', to, 'proof-outcome')) p.push(`proof outcome ${to} has no proof-outcome move`)
     }
   }
-  if (def.joinsParentAt && !statuses.has(def.joinsParentAt)) p.push('joinsParentAt is not a stage')
-  if (def.waitsForChildrenAt && !statuses.has(def.waitsForChildrenAt)) p.push('waitsForChildrenAt is not a stage')
+  if (def.children) {
+    if (!statuses.has(def.children.waitAt)) p.push(`children wait at ${def.children.waitAt}, which is not a stage`)
+    if (!def.transitions.some(tr => tr.from === def.children!.waitAt && tr.gates?.includes('children-ready')))
+      p.push('no move out of the waiting stage checks its parts are ready')
+    for (const key of def.children.workflows) {
+      const child = (WORKFLOWS as Record<string, WorkflowDefinition>)[key]
+      if (!child) { p.push(`unknown part workflow ${key}`); continue }
+      for (const r of def.children.readyAt) {
+        if (!child.stages.some(st => st.status === r)) p.push(`${key} has no stage ${r}`)
+      }
+    }
+  }
+  if (def.transitions.some(tr => tr.action === 'parent-published') && !def.childOnly)
+    p.push('only a part can be published with its parent')
   return p
 }
 

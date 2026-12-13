@@ -122,6 +122,14 @@ enum SubmissionStatus {
   ASSEMBLY
   INDEXING
   FINAL_PROOFS
+  // Trade books, reference works, multi-volume sets (X4)
+  STRUCTURAL_EDIT
+  LINE_EDIT
+  SENSITIVITY_READ
+  FACT_CHECK
+  LEGAL_READ
+  ENTRIES_IN_PROGRESS
+  VOLUMES_IN_PROGRESS
 }
 
 enum LicenseType {
@@ -574,11 +582,11 @@ model Submission {
   // When this article went public. An issue can be published in several
   // rounds, so issue.publishedAt is only the date of the first one.
   publishedAt               DateTime?
-  // The workflow definition it follows (packages/types/src/workflows.ts):
-  // journal-article, special-issue-article, book, textbook, edited-volume
-  // or chapter.
+  // The workflow definition it follows (packages/types/src/workflows.ts),
+  // e.g. journal-article, book, trade-fiction, edited-volume, chapter.
   workflowKey               String       @default("journal-article")
-  // A chapter's edited volume.
+  // The book or set it is part of: a chapter's edited volume, an entry's
+  // reference work, a volume's multi-volume set.
   parentId                  String?
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @updatedAt

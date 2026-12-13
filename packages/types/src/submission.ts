@@ -9,6 +9,9 @@ export const SubmissionStatusSchema = z.enum([
   // Books and edited volumes (X4); see workflows.ts.
   'PROPOSAL_REVIEW','CONTRACT','MANUSCRIPT_DELIVERY','DEVELOPMENTAL_EDIT',
   'CHAPTERS_IN_PROGRESS','READY_FOR_ASSEMBLY','ASSEMBLY','INDEXING','FINAL_PROOFS',
+  // Trade books, reference works, multi-volume sets.
+  'STRUCTURAL_EDIT','LINE_EDIT','SENSITIVITY_READ','FACT_CHECK','LEGAL_READ',
+  'ENTRIES_IN_PROGRESS','VOLUMES_IN_PROGRESS',
 ])
 export type SubmissionStatus = z.infer<typeof SubmissionStatusSchema>
 

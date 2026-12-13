@@ -28,10 +28,12 @@ const CreateSubmissionSchema = z.object({
   })).default([]),
   // Optional: submit to an open special issue (its guest editors handle it).
   targetIssueId: z.preprocess(v => (v === '' ? undefined : v), z.string().uuid().optional()),
-  // Book lists: a book, textbook, edited volume, or a chapter of one.
-  workflowKey: z.preprocess(v => (v === '' ? undefined : v), z.enum(['book', 'textbook', 'edited-volume', 'chapter']).optional()),
+  // Book lists: which kind of book (a workflow key), or 'part' for a
+  // chapter, entry or volume of a book or set already under way.
+  workflowKey: z.preprocess(v => (v === '' ? undefined : v), z.string().optional()),
   parentId: z.preprocess(v => (v === '' ? undefined : v), z.string().uuid().optional()),
-}).refine(d => d.workflowKey !== 'chapter' || d.parentId, { path: ['parentId'], message: 'Choose the volume this chapter is for' })
+  partWorkflow: z.preprocess(v => (v === '' ? undefined : v), z.string().optional()),
+}).refine(d => d.workflowKey !== 'part' || d.parentId, { path: ['parentId'], message: 'Choose the book this is part of' })
 
 type FormData = z.infer<typeof CreateSubmissionSchema>
 
@@ -66,8 +68,9 @@ export default function NewSubmissionPage() {
       keywords: [],
       coAuthors: [],
       targetIssueId: '',
-      workflowKey: '' as any,
+      workflowKey: '',
       parentId: '',
+      partWorkflow: '',
     },
   })
 
@@ -102,12 +105,13 @@ export default function NewSubmissionPage() {
   )
   const specialIssues = specialQ.data ?? []
   const isBook = selectedPub?.type === 'BOOK' || selectedPub?.type === 'BOOK_SERIES'
-  const volumesQ = trpc.submission.openVolumes.useQuery(
+  const parentsQ = trpc.submission.openParents.useQuery(
     { publicationId: selectedPubId }, { enabled: !!selectedPub && isBook },
   )
-  const volumes = volumesQ.data ?? []
+  const parents = parentsQ.data ?? []
   const bookFlows = isBook ? startableWorkflows(selectedPub!.type) : []
   const chosenFlow = watch('workflowKey')
+  const chosenParent = parents.find(p => p.id === watch('parentId'))
 
   const createSubmission = trpc.submission.create.useMutation()
 
@@ -132,11 +136,13 @@ export default function NewSubmissionPage() {
 
   const onSubmit = async (data: FormData) => {
     try {
-      const { workflowKey, parentId, ...rest } = data
+      const { workflowKey, parentId, partWorkflow, ...rest } = data
       const submission = await createSubmission.mutateAsync({
         ...rest,
-        // A chapter's workflow comes from its volume.
-        ...(isBook ? (workflowKey === 'chapter' ? { parentId } : { workflowKey: workflowKey ?? 'book' }) : {}),
+        // A part follows what its book allows (the first, unless chosen).
+        ...(isBook
+          ? (workflowKey === 'part' ? { parentId, workflowKey: partWorkflow as never } : { workflowKey: (workflowKey ?? 'book') as never })
+          : {}),
       })
       toast.success('Submission created — now upload your manuscript file.')
       router.push(`/dashboard/submissions/${submission.id}/upload`)
@@ -259,19 +265,27 @@ export default function NewSubmissionPage() {
                   {...register('workflowKey')}
                   options={[
                     ...bookFlows.map(w => ({ value: w.key, label: w.name })),
-                    ...(volumes.length ? [{ value: 'chapter', label: 'A chapter for an edited volume' }] : []),
+                    ...(parents.length ? [{ value: 'part', label: 'Part of a book under way (chapter, entry or volume)' }] : []),
                   ]}
                 />
-                <p className="text-xs text-gray-400">Books start with a proposal, which the editors review before a contract.</p>
+                <p className="text-xs text-gray-400">Leave blank for a monograph. Books start with a proposal or sample, which the editors review before a contract.</p>
               </div>
             )}
 
-            {isBook && chosenFlow === 'chapter' && (
+            {isBook && chosenFlow === 'part' && (
               <Select
-                label="Volume"
+                label="Part of"
                 {...register('parentId')}
-                options={volumes.map(v => ({ value: v.id, label: v.title }))}
+                options={parents.map(p => ({ value: p.id, label: `${p.title} (${p.kind}: add a ${p.noun})` }))}
                 error={errors.parentId?.message}
+              />
+            )}
+
+            {isBook && chosenFlow === 'part' && chosenParent && chosenParent.partWorkflows.length > 1 && (
+              <Select
+                label={`Kind of ${chosenParent.noun}`}
+                {...register('partWorkflow')}
+                options={chosenParent.partWorkflows.map(w => ({ value: w.key, label: w.name }))}
               />
             )}
 

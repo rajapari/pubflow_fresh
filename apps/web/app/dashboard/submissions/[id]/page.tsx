@@ -380,10 +380,10 @@ export default function SubmissionDetailPage() {
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{sub.title}</h1>
               <p className="text-sm text-gray-600 mt-1">{sub.publication?.title ?? 'No publication'}</p>
-              {/* The workflow it follows (X4); a chapter links to its volume. */}
+              {/* The workflow it follows (X4); a part links to its book or set. */}
               <p className="text-xs text-gray-400 mt-0.5">
                 {workflowFor(sub.workflowKey).name}
-                {sub.parentId && <> · <Link href={`/dashboard/submissions/${sub.parentId}`} className="text-brand-600 hover:underline">its volume</Link></>}
+                {sub.parentId && <> · <Link href={`/dashboard/submissions/${sub.parentId}`} className="text-brand-600 hover:underline">part of a book</Link></>}
               </p>
             </div>
             <div className="text-right">

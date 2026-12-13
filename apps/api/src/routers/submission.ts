@@ -4,7 +4,7 @@ import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus,
-         workflowFor, stageOf, findMove, movesFrom, decisionOnlyStatuses, startableWorkflows,
+         workflowFor, stageOf, findMove, movesFrom, decisionOnlyStatuses, startableWorkflows, parentWorkflows,
          type WorkflowAction, type WorkflowDefinition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
@@ -22,30 +22,32 @@ const OTHER_PATH: Partial<Record<WorkflowAction, string>> = {
   'publish-issue':     'Publish articles by adding them to an issue and publishing the issue.',
   'withdraw':          'Use the Withdraw submission action instead.',
   'assign-copyeditor': 'Assign a copy editor first (copyEdit.assign) — this transitions the submission for you.',
-  'volume-published':  'A chapter is published together with its volume.',
+  'parent-published':  'This is published together with the book it is part of.',
 }
 
 /** The workflow a new submission follows (X4). Journals: journal-article,
  *  or special-issue-article for a special issue. Books: the chosen book
- *  workflow. Inside an edited volume: chapter. */
+ *  workflow. Inside a book or set that holds parts: one its parts follow
+ *  (a chapter, an entry, a volume). */
 async function workflowForNew(
   prisma: PrismaClient, tenantId: string,
   pub: { id: string; type: string },
   input: { workflowKey?: string; parentId?: string; targetIssueId?: string },
 ): Promise<string> {
   if (input.parentId) {
-    const volume = await prisma.submission.findFirst({
+    const parent = await prisma.submission.findFirst({
       where: { id: input.parentId, tenantId, publicationId: pub.id },
       select: { workflowKey: true, status: true },
     })
-    const def = volume && workflowFor(volume.workflowKey)
-    if (!volume || !def?.childWorkflow)
-      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapters can only be added to an edited volume of this book list' })
-    if (volume.status !== def.waitsForChildrenAt)
-      throw new TRPCError({ code: 'BAD_REQUEST', message: 'This volume is not taking chapters at the moment' })
-    if (input.workflowKey && input.workflowKey !== def.childWorkflow)
-      throw new TRPCError({ code: 'BAD_REQUEST', message: 'A chapter follows the chapter workflow' })
-    return def.childWorkflow
+    const parts = parent && workflowFor(parent.workflowKey).children
+    if (!parent || !parts)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Parts can only be added to an edited volume, reference work or multi-volume set of this book list' })
+    if (parent.status !== parts.waitAt)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `This book is not taking ${parts.plural} at the moment` })
+    const key = input.workflowKey ?? parts.workflows[0]
+    if (!(parts.workflows as readonly string[]).includes(key))
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `A ${parts.noun} here follows one of: ${parts.workflows.map(k => workflowFor(k).name).join(', ')}` })
+    return key
   }
   const startable = startableWorkflows(pub.type).map(w => w.key as string)
   if (pub.type === 'BOOK' || pub.type === 'BOOK_SERIES') {
@@ -59,19 +61,33 @@ async function workflowForNew(
   return input.targetIssueId ? 'special-issue-article' : 'journal-article'
 }
 
-/** Why an edited volume can't be assembled yet; null when every chapter
- *  (rejected and withdrawn ones aside) is ready to join it. */
-async function chaptersNotReady(prisma: PrismaClient, volumeId: string, def: WorkflowDefinition): Promise<string | null> {
-  const childDef = workflowFor(def.childWorkflow)
-  const chapters = await prisma.submission.findMany({
-    where: { parentId: volumeId, status: { notIn: ['REJECTED', 'WITHDRAWN'] } },
+/** Why a book's parts aren't ready yet; null when every part (rejected and
+ *  withdrawn ones aside) is ready. */
+async function partsNotReady(prisma: PrismaClient, parentId: string, def: WorkflowDefinition): Promise<string | null> {
+  const parts = def.children!
+  const rows = await prisma.submission.findMany({
+    where: { parentId, status: { notIn: ['REJECTED', 'WITHDRAWN'] } },
     select: { title: true, status: true },
   })
-  if (!chapters.length) return 'The volume has no chapters yet.'
-  const waiting = chapters.filter(c => c.status !== childDef.joinsParentAt)
+  if (!rows.length) return `There are no ${parts.plural} yet.`
+  const waiting = rows.filter(c => !(parts.readyAt as readonly string[]).includes(c.status))
   if (!waiting.length) return null
   const list = waiting.slice(0, 5).map(c => `${c.title} (${c.status.toLowerCase().replace(/_/g, ' ')})`).join(', ')
-  return `${waiting.length} chapter${waiting.length === 1 ? ' is' : 's are'} not ready for assembly: ${list}${waiting.length > 5 ? ', …' : ''}.`
+  return `${waiting.length} ${waiting.length === 1 ? `${parts.noun} is` : `${parts.plural} are`} not ready: ${list}${waiting.length > 5 ? ', …' : ''}.`
+}
+
+/** Parts published with their book: ready, not yet published, and their
+ *  own ready parts in turn (a set's edited volume and its chapters). */
+async function partsToPublish(prisma: PrismaClient, parentId: string, def: WorkflowDefinition): Promise<Array<{ id: string; from: SubmissionStatus }>> {
+  if (!def.children) return []
+  const ready = def.children.readyAt.filter(st => st !== 'PUBLISHED')
+  const rows = await prisma.submission.findMany({ where: { parentId, status: { in: ready } }, select: { id: true, status: true, workflowKey: true } })
+  const out: Array<{ id: string; from: SubmissionStatus }> = []
+  for (const r of rows) {
+    out.push({ id: r.id, from: r.status })
+    out.push(...await partsToPublish(prisma, r.id, workflowFor(r.workflowKey)))
+  }
+  return out
 }
 const noList = (role: string) => (NO_SUBMISSION_LIST_ROLES as readonly string[]).includes(role)
 
@@ -384,15 +400,26 @@ export const submissionRouter = router({
       })
     }),
 
-  // Edited volumes of a book list now taking chapters (X4): what a chapter
-  // author can submit into.
-  openVolumes: protectedProcedure
+  // Books of a book list now taking parts (X4): edited volumes taking
+  // chapters, reference works taking entries, sets taking volumes.
+  openParents: protectedProcedure
     .input(z.object({ publicationId: z.string().uuid() }))
-    .query(async ({ ctx, input }): Promise<Array<{ id: string; title: string }>> => {
-      return ctx.prisma.submission.findMany({
-        where: { tenantId: ctx.user.tenantId, publicationId: input.publicationId, workflowKey: 'edited-volume', status: 'CHAPTERS_IN_PROGRESS' },
-        select: { id: true, title: true },
+    .query(async ({ ctx, input }): Promise<Array<{ id: string; title: string; kind: string; noun: string; partWorkflows: Array<{ key: string; name: string }> }>> => {
+      const parents = parentWorkflows()
+      const rows = await ctx.prisma.submission.findMany({
+        where: {
+          tenantId: ctx.user.tenantId, publicationId: input.publicationId,
+          OR: parents.map(w => ({ workflowKey: w.key, status: w.children!.waitAt })),
+        },
+        select: { id: true, title: true, workflowKey: true },
         orderBy: { title: 'asc' },
+      })
+      return rows.map(r => {
+        const def = workflowFor(r.workflowKey)
+        return {
+          id: r.id, title: r.title, kind: def.name, noun: def.children!.noun,
+          partWorkflows: def.children!.workflows.map(k => ({ key: k, name: workflowFor(k).name })),
+        }
       })
     }),
 
@@ -1397,27 +1424,26 @@ export const submissionRouter = router({
       // failed) preflight before the submission can move into PROOF_REVIEW.
       if (gates.includes('print-preflight')) await assertPrintPreflightPassed(prisma, input.submissionId)
 
-      // An edited volume is assembled only once every chapter is ready.
-      if (gates.includes('chapters-ready')) {
-        const problem = await chaptersNotReady(prisma, sub.id, def)
+      // An edited volume or reference work is assembled, and a set indexed,
+      // only once every part is ready.
+      if (gates.includes('children-ready')) {
+        const problem = await partsNotReady(prisma, sub.id, def)
         if (problem) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: problem })
       }
 
-      // A book is published directly (books have no issues). An edited
-      // volume's ready chapters are published with it.
+      // A book is published directly (books have no issues). Its ready
+      // parts (chapters, entries, volumes waiting for the set) go with it.
       if (input.toStatus === 'PUBLISHED') {
         const now = new Date()
-        const joinAt = def.childWorkflow ? workflowFor(def.childWorkflow).joinsParentAt : undefined
-        const chapterIds = joinAt
-          ? (await prisma.submission.findMany({ where: { parentId: sub.id, status: joinAt }, select: { id: true } })).map(c => c.id)
-          : []
+        const parts = await partsToPublish(prisma, sub.id, def)
+        const chapterIds = parts.map(p => p.id)
         const updated = await prisma.$transaction(async (tx) => {
-          for (const id of chapterIds) {
+          for (const part of parts) {
             await tx.submission.update({
-              where: { id },
+              where: { id: part.id },
               data: {
                 status: 'PUBLISHED', publishedAt: now,
-                workflowLogs: { create: { fromStatus: joinAt!, toStatus: 'PUBLISHED', performedBy: user.id, note: 'Published with its volume' } },
+                workflowLogs: { create: { fromStatus: part.from, toStatus: 'PUBLISHED', performedBy: user.id, note: 'Published with the book it is part of' } },
               },
             })
           }

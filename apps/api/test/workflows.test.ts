@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import {
   WORKFLOWS, VALID_TRANSITIONS, PRODUCTION_STATUSES, BUILTIN_TOOL_KEYS, SubmissionStatusSchema,
-  definitionProblems, decisionOnlyStatuses, stageOf, workflowFor, transitionTable,
+  definitionProblems, decisionOnlyStatuses, stageOf, workflowFor, transitionTable, startableWorkflows,
 } from '@pubflow/types'
 import { prisma } from '../src/lib/prisma.js'
 import { makeCaller, registerTestFileForCleanup } from './caller.js'
@@ -81,7 +81,31 @@ describe('the definitions', () => {
     expect(WORKFLOWS.book.decisions.ACCEPT).toBe('CONTRACT')
     expect(transitionTable(WORKFLOWS.textbook).MANUSCRIPT_DELIVERY).toEqual(['DEVELOPMENTAL_EDIT'])
     expect(WORKFLOWS.chapter.proofOutcomes?.approved).toBe('READY_FOR_ASSEMBLY')
-    expect(WORKFLOWS['edited-volume'].childWorkflow).toBe('chapter')
+    expect(WORKFLOWS['edited-volume'].children?.workflows).toEqual(['chapter'])
+  })
+
+  it('trade books are edited in rounds; fiction has no index, non-fiction is fact-checked', () => {
+    const fiction = transitionTable(WORKFLOWS['trade-fiction'])
+    expect(fiction.STRUCTURAL_EDIT?.sort()).toEqual(['LINE_EDIT', 'MANUSCRIPT_DELIVERY'])
+    expect(fiction.LINE_EDIT?.sort()).toEqual(['COPY_EDITING', 'SENSITIVITY_READ'])
+    expect(fiction.PROOF_REVIEW?.sort()).toEqual(['FINAL_PROOFS', 'TYPESETTING'])
+    expect(stageOf(WORKFLOWS['trade-fiction'], 'INDEXING')).toBeUndefined()
+    const nonfiction = transitionTable(WORKFLOWS['trade-nonfiction'])
+    expect(nonfiction.LINE_EDIT).toEqual(['FACT_CHECK'])
+    expect(nonfiction.FACT_CHECK?.sort()).toEqual(['COPY_EDITING', 'LEGAL_READ'])
+    expect(nonfiction.PROOF_REVIEW?.sort()).toEqual(['INDEXING', 'TYPESETTING'])
+  })
+
+  it('reference works hold entries, sets hold volumes, and parts are never started on their own', () => {
+    expect(WORKFLOWS['reference-work'].children).toMatchObject({ workflows: ['reference-entry'], waitAt: 'ENTRIES_IN_PROGRESS' })
+    expect(WORKFLOWS['multi-volume-set'].children).toMatchObject({
+      workflows: ['book', 'edited-volume', 'textbook', 'reference-work'], readyAt: ['APPROVED', 'PUBLISHED'],
+    })
+    const startable = startableWorkflows('BOOK').map(w => w.key)
+    expect(startable).toEqual(expect.arrayContaining(['book', 'textbook', 'trade-fiction', 'trade-nonfiction', 'edited-volume', 'reference-work', 'multi-volume-set']))
+    expect(startable).not.toContain('chapter')
+    expect(startable).not.toContain('reference-entry')
+    expect(startableWorkflows('JOURNAL').map(w => w.key)).toEqual(['journal-article'])
   })
 
   it('reports a broken definition', () => {
@@ -193,7 +217,9 @@ describe('an edited volume and its chapters', () => {
     await expect(section().submission.advanceStatus({ submissionId: volume.id, toStatus: 'ASSEMBLY' }))
       .rejects.toThrow(/no chapters yet/)
 
-    expect(await author().submission.openVolumes({ publicationId: bookListId })).toEqual([{ id: volume.id, title: volume.title }])
+    expect(await author().submission.openParents({ publicationId: bookListId })).toContainEqual({
+      id: volume.id, title: volume.title, kind: 'Edited volume', noun: 'chapter', partWorkflows: [{ key: 'chapter', name: 'Chapter (edited volume)' }],
+    })
     const chapter = await draft('Chapter one of the volume', { parentId: volume.id })
     expect(chapter).toMatchObject({ workflowKey: 'chapter', parentId: volume.id })
     await giveManuscript(chapter.id)
@@ -204,13 +230,13 @@ describe('an edited volume and its chapters', () => {
     expect(await statusOf(chapter.id)).toBe('ACCEPTED')
 
     await expect(section().submission.advanceStatus({ submissionId: volume.id, toStatus: 'ASSEMBLY' }))
-      .rejects.toThrow(/1 chapter is not ready for assembly: Chapter one of the volume \(accepted\)/)
+      .rejects.toThrow(/1 chapter is not ready: Chapter one of the volume \(accepted\)/)
 
     // Proofs approved → ready to join the volume, not published alone.
     await approveProof(chapter.id)
     expect(await statusOf(chapter.id)).toBe('READY_FOR_ASSEMBLY')
     await expect(chief().submission.advanceStatus({ submissionId: chapter.id, toStatus: 'PUBLISHED' }))
-      .rejects.toThrow(/published together with its volume/)
+      .rejects.toThrow(/published together with the book it is part of/)
 
     await section().submission.advanceStatus({ submissionId: volume.id, toStatus: 'ASSEMBLY' })
     await section().submission.advanceStatus({ submissionId: volume.id, toStatus: 'INDEXING' })
@@ -220,6 +246,105 @@ describe('an edited volume and its chapters', () => {
     expect(await statusOf(volume.id)).toBe('PUBLISHED')
     expect(await statusOf(chapter.id)).toBe('PUBLISHED')
     const log = await prisma.workflowLog.findFirst({ where: { submissionId: chapter.id, toStatus: 'PUBLISHED' } })
-    expect(log?.note).toBe('Published with its volume')
+    expect(log?.note).toBe('Published with the book it is part of')
+  })
+})
+
+/** Submit a proposal and accept it: the book is under contract. */
+async function underContract(id: string) {
+  await giveManuscript(id)
+  await author().submission.submit({ id })
+  await chief().submission.makeDecision({ submissionId: id, decision: 'ACCEPT' })
+  expect(await statusOf(id)).toBe('CONTRACT')
+}
+const advance = (id: string, toStatus: string) =>
+  section().submission.advanceStatus({ submissionId: id, toStatus: toStatus as never })
+
+describe('trade books', () => {
+  it('fiction: structural and line edits, an optional sensitivity read, no index', async () => {
+    const novel = await draft('A novel about a lighthouse', { workflowKey: 'trade-fiction' })
+    await underContract(novel.id)
+    await advance(novel.id, 'MANUSCRIPT_DELIVERY')
+    await advance(novel.id, 'STRUCTURAL_EDIT')
+    // Back to the author for a rewrite, then on again.
+    await advance(novel.id, 'MANUSCRIPT_DELIVERY')
+    await advance(novel.id, 'STRUCTURAL_EDIT')
+    await advance(novel.id, 'LINE_EDIT')
+    await advance(novel.id, 'SENSITIVITY_READ')
+    await section().copyEdit.assign({ submissionId: novel.id, editorId: fx.copyEditorId! })
+    expect(await statusOf(novel.id)).toBe('COPY_EDITING')
+    await approveProof(novel.id)
+    expect(await statusOf(novel.id)).toBe('FINAL_PROOFS')
+    await expect(advance(novel.id, 'INDEXING')).rejects.toThrow(/Cannot transition from FINAL_PROOFS to INDEXING/)
+    await advance(novel.id, 'APPROVED')
+    await chief().submission.advanceStatus({ submissionId: novel.id, toStatus: 'PUBLISHED' })
+    expect(await statusOf(novel.id)).toBe('PUBLISHED')
+  })
+
+  it('non-fiction: a fact-check, then copyediting with or without a legal read', async () => {
+    const memoir = await draft('A history of the printing press', { workflowKey: 'trade-nonfiction' })
+    await underContract(memoir.id)
+    for (const st of ['MANUSCRIPT_DELIVERY', 'STRUCTURAL_EDIT', 'LINE_EDIT', 'FACT_CHECK']) await advance(memoir.id, st)
+    await expect(advance(memoir.id, 'COPY_EDITING')).rejects.toThrow(/Assign a copy editor first/)
+    await advance(memoir.id, 'LEGAL_READ')
+    await section().copyEdit.assign({ submissionId: memoir.id, editorId: fx.copyEditorId! })
+    await approveProof(memoir.id)
+    expect(await statusOf(memoir.id)).toBe('INDEXING')
+  })
+})
+
+describe('a reference work and its entries', () => {
+  it('collects entries and publishes them with the work', async () => {
+    const handbook = await draft('A handbook of scholarly publishing', { workflowKey: 'reference-work' })
+    await underContract(handbook.id)
+    await advance(handbook.id, 'ENTRIES_IN_PROGRESS')
+    const entry = await draft('Entry on peer review', { parentId: handbook.id })
+    expect(entry.workflowKey).toBe('reference-entry')
+    await expect(draft('Entry as a chapter', { parentId: handbook.id, workflowKey: 'chapter' })).rejects.toThrow(/entry here follows one of: Reference entry/)
+    await giveManuscript(entry.id)
+    await author().submission.submit({ id: entry.id })
+    // The section editor may accept an entry without outside review.
+    await chief().submission.makeDecision({ submissionId: entry.id, decision: 'ACCEPT' })
+    await expect(advance(handbook.id, 'ASSEMBLY')).rejects.toThrow(/1 entry is not ready/)
+    await approveProof(entry.id)
+    for (const st of ['ASSEMBLY', 'INDEXING', 'FINAL_PROOFS', 'APPROVED']) await advance(handbook.id, st)
+    await chief().submission.advanceStatus({ submissionId: handbook.id, toStatus: 'PUBLISHED' })
+    expect(await statusOf(entry.id)).toBe('PUBLISHED')
+  })
+})
+
+describe('a multi-volume set', () => {
+  it('runs each volume as its own book and publishes the waiting ones with the set', async () => {
+    const set = await draft('A history of the book in three volumes', { workflowKey: 'multi-volume-set' })
+    await underContract(set.id)
+    await advance(set.id, 'VOLUMES_IN_PROGRESS')
+
+    // Volume 1: a monograph, published as soon as it is ready.
+    const v1 = await draft('Volume one: manuscripts', { parentId: set.id })
+    expect(v1).toMatchObject({ workflowKey: 'book', parentId: set.id })
+    // Volume 2: an edited volume with its own chapters.
+    const v2 = await draft('Volume two: print', { parentId: set.id, workflowKey: 'edited-volume' })
+    await expect(draft('Volume three as fiction', { parentId: set.id, workflowKey: 'trade-fiction' })).rejects.toThrow(/volume here follows one of/)
+
+    await underContract(v1.id)
+    await prisma.submission.update({ where: { id: v1.id }, data: { status: 'APPROVED' } })
+    await chief().submission.advanceStatus({ submissionId: v1.id, toStatus: 'PUBLISHED' })
+
+    await underContract(v2.id)
+    await advance(v2.id, 'CHAPTERS_IN_PROGRESS')
+    const ch = await draft('A chapter in volume two', { parentId: v2.id })
+    await prisma.submission.update({ where: { id: ch.id }, data: { status: 'READY_FOR_ASSEMBLY' } })
+    await expect(advance(set.id, 'INDEXING')).rejects.toThrow(/1 volume is not ready: Volume two: print \(chapters in progress\)/)
+    for (const st of ['ASSEMBLY', 'INDEXING', 'FINAL_PROOFS', 'APPROVED']) await advance(v2.id, st)
+
+    // The cumulative index waits for every volume; then the set is published,
+    // taking volume two and its chapter with it.
+    for (const st of ['INDEXING', 'FINAL_PROOFS', 'APPROVED']) await advance(set.id, st)
+    await chief().submission.advanceStatus({ submissionId: set.id, toStatus: 'PUBLISHED' })
+    expect(await statusOf(set.id)).toBe('PUBLISHED')
+    expect(await statusOf(v2.id)).toBe('PUBLISHED')
+    expect(await statusOf(ch.id)).toBe('PUBLISHED')
+    // Volume one kept its own publication date.
+    expect(await prisma.workflowLog.count({ where: { submissionId: v1.id, toStatus: 'PUBLISHED' } })).toBe(1)
   })
 })
