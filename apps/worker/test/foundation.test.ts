@@ -15,6 +15,8 @@ import {
   SubmissionStatusSchema,
   VALID_TRANSITIONS,
   isValidTransition,
+  WORKFLOWS,
+  transitionTable,
 } from '@pubflow/types'
 import { $Enums } from '@pubflow/db'
 
@@ -115,17 +117,22 @@ describe('workflow state machine', () => {
     }
   })
 
+  // Since X4 each workflow has its own table (the journal's is
+  // VALID_TRANSITIONS); every status is reachable in some workflow.
   it('every non-initial state is reachable', () => {
     const reachable = new Set<string>(['DRAFT'])
-    let grew = true
-    while (grew) {
-      grew = false
-      for (const from of ALL) {
-        if (!reachable.has(from)) continue
-        for (const to of VALID_TRANSITIONS[from]) {
-          if (!reachable.has(to)) { reachable.add(to); grew = true }
+    for (const def of Object.values(WORKFLOWS)) {
+      const table = transitionTable(def)
+      let grew = true
+      const seen = new Set<string>([def.initial])
+      while (grew) {
+        grew = false
+        for (const [from, tos] of Object.entries(table)) {
+          if (!seen.has(from)) continue
+          for (const to of tos ?? []) if (!seen.has(to)) { seen.add(to); grew = true }
         }
       }
+      for (const s of seen) reachable.add(s)
     }
     for (const status of ALL) expect(reachable, `${status} unreachable`).toContain(status)
   })

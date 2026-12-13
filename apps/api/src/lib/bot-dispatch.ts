@@ -7,7 +7,7 @@
 // block the editorial transition itself.
 import type { Queue } from 'bullmq'
 import type { QueueName, SubmissionStatus } from '@pubflow/types'
-import { QUEUES, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES } from '@pubflow/types'
+import { QUEUES, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, stageOf, workflowFor } from '@pubflow/types'
 import { prepareBlindCopyForLatest } from './blind-review.js'
 import { defaultStyleProfile } from './production-scope.js'
 import { externalToolsAt, toolSwitches } from './tools.js'
@@ -54,11 +54,15 @@ export async function dispatchStageBots(
 ): Promise<void> {
   try {
     // Tools (X2): each runs only if switched on for the article's journal.
-    const owner = await prisma.submission.findUnique({ where: { id: submissionId }, select: { tenantId: true, publicationId: true } })
+    const owner = await prisma.submission.findUnique({ where: { id: submissionId }, select: { tenantId: true, publicationId: true, workflowKey: true } })
     if (!owner) return
-    const on = await toolSwitches(prisma, owner.tenantId, owner.publicationId)
+    const switchedOn = await toolSwitches(prisma, owner.tenantId, owner.publicationId)
+    // Workflows (X4): a built-in tool runs only at the stages its article's
+    // workflow lists it for.
+    const stageBots = stageOf(workflowFor(owner.workflowKey), toStatus)?.bots ?? []
+    const on = (key: string) => switchedOn(key) && stageBots.includes(key)
     // Third-party tools registered for this stage.
-    for (const reg of await externalToolsAt(prisma, owner.tenantId, toStatus, on)) {
+    for (const reg of await externalToolsAt(prisma, owner.tenantId, toStatus, switchedOn)) {
       await queues[QUEUES.TOOL].add('tool-run', { type: 'TOOL_RUN', submissionId, registrationId: reg.id })
     }
 
@@ -278,7 +282,10 @@ export async function dispatchCopyEditStyleBot(
     if (!inputFormat) return // PDF/RTF/ZIP manuscripts: bot can't analyze these
 
     const profile = await defaultStyleProfile(prisma, params.tenantId, params.publicationId)
-    const on = await toolSwitches(prisma, params.tenantId, params.publicationId)
+    const switchedOn = await toolSwitches(prisma, params.tenantId, params.publicationId)
+    const owner = await prisma.submission.findUnique({ where: { id: params.submissionId }, select: { workflowKey: true } })
+    const stageBots = stageOf(workflowFor(owner?.workflowKey), 'COPY_EDITING')?.bots ?? []
+    const on = (key: string) => switchedOn(key) && stageBots.includes(key)
 
     if (on('style-manual')) await queues[QUEUES.COPYEDIT].add('style-bot', {
       type: 'COPYEDIT',

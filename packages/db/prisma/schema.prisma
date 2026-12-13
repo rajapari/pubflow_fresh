@@ -112,6 +112,16 @@ enum SubmissionStatus {
   PUBLISHED
   REJECTED
   WITHDRAWN
+  // Books and edited volumes (X4)
+  PROPOSAL_REVIEW
+  CONTRACT
+  MANUSCRIPT_DELIVERY
+  DEVELOPMENTAL_EDIT
+  CHAPTERS_IN_PROGRESS
+  READY_FOR_ASSEMBLY
+  ASSEMBLY
+  INDEXING
+  FINAL_PROOFS
 }
 
 enum LicenseType {
@@ -564,11 +574,19 @@ model Submission {
   // When this article went public. An issue can be published in several
   // rounds, so issue.publishedAt is only the date of the first one.
   publishedAt               DateTime?
+  // The workflow definition it follows (packages/types/src/workflows.ts):
+  // journal-article, special-issue-article, book, textbook, edited-volume
+  // or chapter.
+  workflowKey               String       @default("journal-article")
+  // A chapter's edited volume.
+  parentId                  String?
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @updatedAt
 
   tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   publication Publication @relation(fields: [publicationId], references: [id])
+  parent      Submission?  @relation("VolumeChapters", fields: [parentId], references: [id], onDelete: Cascade)
+  chapters    Submission[] @relation("VolumeChapters")
   issue       Issue?      @relation("IssueArticles", fields: [issueId], references: [id])
   targetIssue Issue?      @relation("TargetIssue", fields: [targetIssueId], references: [id], onDelete: SetNull)
   author      User        @relation("SubmissionAuthor", fields: [authorId], references: [id])
@@ -598,6 +616,7 @@ model Submission {
   @@index([authorId])
   @@index([status])
   @@index([targetIssueId])
+  @@index([parentId])
   @@map("submissions")
 }
 

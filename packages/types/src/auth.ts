@@ -108,4 +108,6 @@ export const NO_SUBMISSION_LIST_ROLES: readonly UserRole[] =
 /** Submission statuses a production editor may move an article out of. */
 export const PRODUCTION_STATUSES = [
   'ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'APPROVED',
+  // Book production (X4): the production-phase stages of workflows.ts.
+  'READY_FOR_ASSEMBLY', 'ASSEMBLY', 'INDEXING', 'FINAL_PROOFS',
 ] as const

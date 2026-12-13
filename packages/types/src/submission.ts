@@ -1,35 +1,25 @@
 import { z } from 'zod'
 import { OptionalOrcidSchema } from './orcid.js'
+import { WORKFLOWS, WORKFLOW_KEYS, transitionTable } from './workflows.js'
 
 export const SubmissionStatusSchema = z.enum([
   'DRAFT','SUBMITTED','DESK_REVIEW','PEER_REVIEW','REVISION_REQUIRED',
   'REVISED','ACCEPTED','COPY_EDITING','ARTWORK_PROCESSING','TYPESETTING',
   'PROOF_REVIEW','APPROVED','PUBLISHED','REJECTED','WITHDRAWN',
+  // Books and edited volumes (X4); see workflows.ts.
+  'PROPOSAL_REVIEW','CONTRACT','MANUSCRIPT_DELIVERY','DEVELOPMENTAL_EDIT',
+  'CHAPTERS_IN_PROGRESS','READY_FOR_ASSEMBLY','ASSEMBLY','INDEXING','FINAL_PROOFS',
 ])
 export type SubmissionStatus = z.infer<typeof SubmissionStatusSchema>
 
-export const VALID_TRANSITIONS: Record<SubmissionStatus, SubmissionStatus[]> = {
-  DRAFT:              ['SUBMITTED','WITHDRAWN'],
-  // DRAFT: author may reopen a submission for revision until editorial review begins
-  SUBMITTED:          ['DRAFT','DESK_REVIEW','REJECTED','WITHDRAWN'],
-  // An author may withdraw at any point before acceptance (submission.withdraw).
-  // After acceptance the paper is in production and withdrawal is a
-  // retraction-style editorial matter, not a workflow step.
-  DESK_REVIEW:        ['PEER_REVIEW','REVISION_REQUIRED','REJECTED','WITHDRAWN'],
-  PEER_REVIEW:        ['REVISION_REQUIRED','ACCEPTED','REJECTED','WITHDRAWN'],
-  REVISION_REQUIRED:  ['REVISED','WITHDRAWN'],
-  REVISED:            ['PEER_REVIEW','ACCEPTED','REJECTED','WITHDRAWN'],
-  ACCEPTED:           ['COPY_EDITING'],
-  COPY_EDITING:       ['ARTWORK_PROCESSING'],
-  ARTWORK_PROCESSING: ['TYPESETTING'],
-  TYPESETTING:        ['PROOF_REVIEW'],
-  PROOF_REVIEW:       ['APPROVED','TYPESETTING'],
-  APPROVED:           ['PUBLISHED'],
-  PUBLISHED:          [],
-  REJECTED:           [],
-  WITHDRAWN:          [],
-}
+/** The journal-article flow as a status → next statuses table. Derived from
+ *  the journal definition in workflows.ts; statuses that flow doesn't use
+ *  have no moves. Other workflows: use workflowFor(key) and canMove. */
+export const VALID_TRANSITIONS: Record<SubmissionStatus, SubmissionStatus[]> = Object.fromEntries(
+  SubmissionStatusSchema.options.map(s => [s, transitionTable(WORKFLOWS['journal-article'])[s] ?? []]),
+) as Record<SubmissionStatus, SubmissionStatus[]>
 
+/** A move in the journal-article flow. */
 export function isValidTransition(from: SubmissionStatus, to: SubmissionStatus): boolean {
   return VALID_TRANSITIONS[from]?.includes(to) ?? false
 }
@@ -47,6 +37,11 @@ export const CreateSubmissionSchema = z.object({
   })).default([]),
   // Optional: an open special issue of the same journal.
   targetIssueId: z.string().uuid().optional(),
+  // Books: which workflow (book, textbook or edited-volume; default book).
+  // Journals choose for themselves.
+  workflowKey: z.enum(WORKFLOW_KEYS).optional(),
+  // A chapter: the edited volume it belongs to.
+  parentId: z.string().uuid().optional(),
 })
 export type CreateSubmission = z.infer<typeof CreateSubmissionSchema>
 

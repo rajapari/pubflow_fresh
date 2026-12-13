@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { assertAssignable } from '../lib/access-scope.js'
 import { router, protectedProcedure, productionProcedure } from '../trpc/procedures.js'
-import { QUEUES } from '@pubflow/types'
+import { QUEUES, workflowFor } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
 import { dispatchCopyEditStyleBot, dispatchStageBots } from '../lib/bot-dispatch.js'
@@ -67,8 +67,12 @@ export const copyEditRouter = router({
         include: { author: true },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      if (sub.status !== 'ACCEPTED' && sub.status !== 'COPY_EDITING')
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Submission must be ACCEPTED or COPY_EDITING' })
+      // The workflow says which stage copyediting starts from (a journal
+      // article's ACCEPTED, a book's MANUSCRIPT_DELIVERY…).
+      const startsFrom = workflowFor(sub.workflowKey).transitions
+        .filter(t => t.to === 'COPY_EDITING' && t.action === 'assign-copyeditor').map(t => t.from as string)
+      if (sub.status !== 'COPY_EDITING' && !startsFrom.includes(sub.status))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `Submission must be ${[...startsFrom, 'COPY_EDITING'].join(' or ')}` })
 
       const copyEditor = await prisma.user.findFirst({
         where: { id: input.editorId, tenantId: user.tenantId, role: 'COPY_EDITOR' },
@@ -88,8 +92,8 @@ export const copyEditRouter = router({
         },
       })
 
-      // Transition submission to COPY_EDITING if it was ACCEPTED
-      if (sub.status === 'ACCEPTED') {
+      // Copyediting starts with the first copy editor.
+      if (sub.status !== 'COPY_EDITING') {
         await prisma.submission.update({
           where: { id: input.submissionId },
           data: {

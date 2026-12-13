@@ -11,15 +11,17 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
-import { hasMinRole, isEditorialStaff, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, workflowFor, stageOf, nextAdvance, takesDecision, type UserRole } from '@pubflow/types'
 
 const TABS = [
-  { key: 'incoming',   label: 'Incoming',    statuses: ['SUBMITTED', 'DESK_REVIEW'] },
-  { key: 'review',     label: 'Peer Review', statuses: ['PEER_REVIEW', 'REVISED'] },
+  // Books (X4): contracted books waiting for their manuscript, a
+  // developmental edit or their chapters sit with the incoming work.
+  { key: 'incoming',   label: 'Incoming',    statuses: ['SUBMITTED', 'DESK_REVIEW', 'CONTRACT', 'MANUSCRIPT_DELIVERY', 'DEVELOPMENTAL_EDIT', 'CHAPTERS_IN_PROGRESS'] },
+  { key: 'review',     label: 'Peer Review', statuses: ['PEER_REVIEW', 'REVISED', 'PROPOSAL_REVIEW'] },
   // APPROVED belongs here too — it's the final production stage (ready to
   // publish), not a dead end. It used to fall into neither this tab nor
   // "Incoming"/"Peer Review", only "All", with no action shown either way.
-  { key: 'production', label: 'Production',  statuses: ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'APPROVED'] },
+  { key: 'production', label: 'Production',  statuses: ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'READY_FOR_ASSEMBLY', 'ASSEMBLY', 'INDEXING', 'FINAL_PROOFS'] },
   { key: 'all',        label: 'All',         statuses: [] },
 ] as const
 
@@ -210,18 +212,6 @@ Assign this reviewer anyway?`,
     }
   }
 
-  const NEXT_STATUS: Record<string, string> = {
-    SUBMITTED:         'DESK_REVIEW',
-    DESK_REVIEW:       'PEER_REVIEW',
-    REVISED:           'PEER_REVIEW',
-    ACCEPTED:          'COPY_EDITING',
-    COPY_EDITING:      'ARTWORK_PROCESSING',
-    ARTWORK_PROCESSING:'TYPESETTING',
-    TYPESETTING:       'PROOF_REVIEW',
-    PROOF_REVIEW:      'APPROVED',
-    APPROVED:          'PUBLISHED',
-  }
-
   return (
     <div className="space-y-5">
       <div>
@@ -268,9 +258,14 @@ Assign this reviewer anyway?`,
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {submissions.map((sub: any) => {
-                  const next = NEXT_STATUS[sub.status]
-                  const editorialMove = ['SUBMITTED', 'DESK_REVIEW', 'REVISED'].includes(sub.status)
-                  const nextStatus = (editorialOnly && !editorialMove) || (productionOnly && editorialMove) ? undefined : next
+                  // Each article's own workflow (X4) says what comes next.
+                  const flow = workflowFor(sub.workflowKey)
+                  const nextMove = nextAdvance(flow, sub.status)
+                  const editorialMove = stageOf(flow, sub.status)?.phase === 'editorial'
+                  const allowed = nextMove && (!nextMove.minRole || canDecide)
+                  const nextStatus = (editorialOnly && !editorialMove) || (productionOnly && editorialMove) || !allowed ? undefined : nextMove.to
+                  const startsCopyEdit = flow.transitions.some(t => t.from === sub.status && t.action === 'assign-copyeditor')
+                  const viaIssue = flow.transitions.some(t => t.from === sub.status && t.action === 'publish-issue')
                   return (
                     <tr key={sub.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-4 py-3 max-w-xs">
@@ -296,7 +291,7 @@ Assign this reviewer anyway?`,
                           {/* PROOF_REVIEW is excluded too: approval comes from
                               the proofreader's decision, never a bare button
                               (the backend refuses it without one). */}
-                          {nextStatus && !['PEER_REVIEW', 'ACCEPTED', 'COPY_EDITING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'].includes(sub.status) && (
+                          {nextStatus && !['PEER_REVIEW', 'ACCEPTED', 'COPY_EDITING', 'PROOF_REVIEW', 'PUBLISHED'].includes(sub.status) && (
                             <button
                               onClick={guard(() => handleAdvance(sub.id, nextStatus))}
                               disabled={advanceMutation.isPending || locked}
@@ -310,7 +305,7 @@ Assign this reviewer anyway?`,
                           {/* Assign copy editor — the only way ACCEPTED should
                               move to COPY_EDITING; creates the actual CopyEdit
                               task instead of silently skipping it. */}
-                          {canAssignCopyEditor && sub.status === 'ACCEPTED' && (
+                          {canAssignCopyEditor && startsCopyEdit && (
                             <button
                               onClick={() => setCopyEditModal({ submissionId: sub.id, submissionTitle: sub.title })}
                               className="flex items-center gap-1 rounded-md bg-teal-50 px-2 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100 transition-colors"
@@ -324,7 +319,7 @@ Assign this reviewer anyway?`,
                               publish flow lives on the journal's own page
                               (New Issue → Assign → Publish), which nothing
                               here used to point to at all. */}
-                          {!user?.vendorId && sub.status === 'APPROVED' && sub.publication?.id && (
+                          {!user?.vendorId && viaIssue && sub.publication?.id && (
                             <Link href={`/dashboard/publications/${sub.publication.id}`}
                               className="flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 transition-colors">
                               <ArrowRight size={12} />
@@ -365,7 +360,7 @@ Assign this reviewer anyway?`,
                           )}
 
                           {/* Editorial decision (for DESK_REVIEW or PEER_REVIEW stage) */}
-                          {canDecide && ['SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISED'].includes(sub.status) && (
+                          {canDecide && takesDecision(flow, sub.status) && (
                             <button
                               onClick={() => setDecisionModal({ submissionId: sub.id, submissionTitle: sub.title, currentStatus: sub.status })}
                               className="flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 transition-colors"

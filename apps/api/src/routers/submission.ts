@@ -3,7 +3,9 @@ import { TRPCError } from '@trpc/server'
 import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
-         SubmissionStatusSchema, SubmissionStatus, isValidTransition } from '@pubflow/types'
+         SubmissionStatusSchema, SubmissionStatus,
+         workflowFor, stageOf, findMove, movesFrom, decisionOnlyStatuses, startableWorkflows,
+         type WorkflowAction, type WorkflowDefinition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
 import {
@@ -14,10 +16,63 @@ import { journalProductionSettings } from '../lib/production-scope.js'
 
 // Authors may only choose a licence the journal offers (production setup ›
 // Licence & copyright).
-// Statuses only an editorial decision (makeDecision, chief editor) may set.
-const DECISION_STATUSES = ['ACCEPTED', 'REJECTED', 'REVISION_REQUIRED']
-// Peer-review stages the editorial office (managing / guest editors) moves.
-const EDITORIAL_STATUSES = ['SUBMITTED', 'DESK_REVIEW', 'PEER_REVIEW', 'REVISED']
+
+// Moves the generic advance can't make, and what to use instead.
+const OTHER_PATH: Partial<Record<WorkflowAction, string>> = {
+  'publish-issue':     'Publish articles by adding them to an issue and publishing the issue.',
+  'withdraw':          'Use the Withdraw submission action instead.',
+  'assign-copyeditor': 'Assign a copy editor first (copyEdit.assign) — this transitions the submission for you.',
+  'volume-published':  'A chapter is published together with its volume.',
+}
+
+/** The workflow a new submission follows (X4). Journals: journal-article,
+ *  or special-issue-article for a special issue. Books: the chosen book
+ *  workflow. Inside an edited volume: chapter. */
+async function workflowForNew(
+  prisma: PrismaClient, tenantId: string,
+  pub: { id: string; type: string },
+  input: { workflowKey?: string; parentId?: string; targetIssueId?: string },
+): Promise<string> {
+  if (input.parentId) {
+    const volume = await prisma.submission.findFirst({
+      where: { id: input.parentId, tenantId, publicationId: pub.id },
+      select: { workflowKey: true, status: true },
+    })
+    const def = volume && workflowFor(volume.workflowKey)
+    if (!volume || !def?.childWorkflow)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Chapters can only be added to an edited volume of this book list' })
+    if (volume.status !== def.waitsForChildrenAt)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'This volume is not taking chapters at the moment' })
+    if (input.workflowKey && input.workflowKey !== def.childWorkflow)
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'A chapter follows the chapter workflow' })
+    return def.childWorkflow
+  }
+  const startable = startableWorkflows(pub.type).map(w => w.key as string)
+  if (pub.type === 'BOOK' || pub.type === 'BOOK_SERIES') {
+    if (input.targetIssueId) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Books are not published in issues' })
+    const key = input.workflowKey ?? 'book'
+    if (!startable.includes(key)) throw new TRPCError({ code: 'BAD_REQUEST', message: `A book list can't start a ${key} workflow` })
+    return key
+  }
+  if (input.workflowKey && !startable.includes(input.workflowKey))
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `A journal can't start a ${input.workflowKey} workflow` })
+  return input.targetIssueId ? 'special-issue-article' : 'journal-article'
+}
+
+/** Why an edited volume can't be assembled yet; null when every chapter
+ *  (rejected and withdrawn ones aside) is ready to join it. */
+async function chaptersNotReady(prisma: PrismaClient, volumeId: string, def: WorkflowDefinition): Promise<string | null> {
+  const childDef = workflowFor(def.childWorkflow)
+  const chapters = await prisma.submission.findMany({
+    where: { parentId: volumeId, status: { notIn: ['REJECTED', 'WITHDRAWN'] } },
+    select: { title: true, status: true },
+  })
+  if (!chapters.length) return 'The volume has no chapters yet.'
+  const waiting = chapters.filter(c => c.status !== childDef.joinsParentAt)
+  if (!waiting.length) return null
+  const list = waiting.slice(0, 5).map(c => `${c.title} (${c.status.toLowerCase().replace(/_/g, ' ')})`).join(', ')
+  return `${waiting.length} chapter${waiting.length === 1 ? ' is' : 's are'} not ready for assembly: ${list}${waiting.length > 5 ? ', …' : ''}.`
+}
 const noList = (role: string) => (NO_SUBMISSION_LIST_ROLES as readonly string[]).includes(role)
 
 /** A special issue the author may submit to: open, same journal. */
@@ -308,12 +363,15 @@ export const submissionRouter = router({
       })
       if (!pub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Publication not found' })
       if (input.targetIssueId) await assertSubmittableIssue(prisma, input.publicationId, input.targetIssueId)
+      const workflowKey = await workflowForNew(prisma, user.tenantId, pub, input)
 
       return prisma.submission.create({
         data: {
           tenantId:      user.tenantId,
           publicationId: input.publicationId,
           targetIssueId: input.targetIssueId ?? null,
+          workflowKey,
+          parentId:      input.parentId ?? null,
           authorId:      user.id,
           title:         input.title,
           abstract:      input.abstract,
@@ -323,6 +381,18 @@ export const submissionRouter = router({
           workflowLogs:  { create: { toStatus: 'DRAFT', performedBy: user.id, note: 'Created' } },
         },
         include: { publication: true },
+      })
+    }),
+
+  // Edited volumes of a book list now taking chapters (X4): what a chapter
+  // author can submit into.
+  openVolumes: protectedProcedure
+    .input(z.object({ publicationId: z.string().uuid() }))
+    .query(async ({ ctx, input }): Promise<Array<{ id: string; title: string }>> => {
+      return ctx.prisma.submission.findMany({
+        where: { tenantId: ctx.user.tenantId, publicationId: input.publicationId, workflowKey: 'edited-volume', status: 'CHAPTERS_IN_PROGRESS' },
+        select: { id: true, title: true },
+        orderBy: { title: 'asc' },
       })
     }),
 
@@ -336,20 +406,24 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      // First submission goes to SUBMITTED; resubmitting after an editorial
-      // revision request goes to REVISED (which re-enters peer review).
-      const toStatus = sub.status === 'REVISION_REQUIRED' ? 'REVISED' as const : 'SUBMITTED' as const
-      if (!isValidTransition(sub.status, toStatus))
+      // The workflow says where submitting leads: for a journal, a first
+      // submission goes to SUBMITTED and a resubmission after a revision
+      // request to REVISED (which re-enters peer review).
+      const move = movesFrom(workflowFor(sub.workflowKey), sub.status, 'submit')[0]
+      if (!move)
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot submit from ${sub.status} status` })
-      if (sub.manuscripts.length === 0)
+      const toStatus = move.to
+      if (move.gates?.includes('manuscript') && sub.manuscripts.length === 0)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Upload a manuscript file first' })
-      // Mirrors the LICENSE compliance bot's own "hard completeness gate"
-      // (apps/worker/src/processors/compliance.ts) — enforced here too so a
-      // submission can't reach editorial review already guaranteed to fail it.
-      if (!sub.licenseType || !sub.copyrightAgreedAt)
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose a license and agree to the copyright terms before submitting' })
-      // The journal may have narrowed its licences since this draft was made.
-      await assertLicenceOffered(prisma, user.tenantId, sub.publicationId, sub.licenseType)
+      if (move.gates?.includes('licence')) {
+        // Mirrors the LICENSE compliance bot's own "hard completeness gate"
+        // (apps/worker/src/processors/compliance.ts) — enforced here too so a
+        // submission can't reach editorial review already guaranteed to fail it.
+        if (!sub.licenseType || !sub.copyrightAgreedAt)
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Choose a license and agree to the copyright terms before submitting' })
+        // The journal may have narrowed its licences since this draft was made.
+        await assertLicenceOffered(prisma, user.tenantId, sub.publicationId, sub.licenseType)
+      }
       if (sub.targetIssueId && sub.status === 'DRAFT') await assertSubmittableIssue(prisma, sub.publicationId, sub.targetIssueId)
 
       const updated = await prisma.submission.update({
@@ -362,7 +436,7 @@ export const submissionRouter = router({
 
       // A revision gets its own email (it used to arrive as "New submission").
       await queues[QUEUES.NOTIFICATION].add('submission-received', {
-        type: 'NOTIFICATION', to: [], template: toStatus === 'REVISED' ? 'REVISION_RECEIVED' : 'SUBMISSION_RECEIVED',
+        type: 'NOTIFICATION', to: [], template: sub.status === 'REVISION_REQUIRED' ? 'REVISION_RECEIVED' : 'SUBMISSION_RECEIVED',
         data: { submissionId: sub.id, title: sub.title },
       })
 
@@ -370,7 +444,7 @@ export const submissionRouter = router({
       await dispatchStageBots(prisma, queues, sub.id, toStatus)
 
       // Ask each co-author to confirm their authorship (first submission only).
-      if (toStatus === 'SUBMITTED') {
+      if (sub.status === 'DRAFT') {
         const emails = [...new Set((Array.isArray(sub.coAuthors) ? sub.coAuthors as Array<{ email?: string }> : [])
           .map(c => (c?.email ?? '').trim().toLowerCase()).filter(e => e && e !== user.email.toLowerCase()))]
         if (emails.length) {
@@ -405,7 +479,7 @@ export const submissionRouter = router({
       const byAuthor = sub.authorId === user.id
       if (!byAuthor && !hasMinRole(user.role, 'EDITOR_IN_CHIEF'))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the author or the editor-in-chief can withdraw this submission' })
-      if (!isValidTransition(sub.status, 'WITHDRAWN')) {
+      if (!findMove(workflowFor(sub.workflowKey), sub.status, 'WITHDRAWN', 'withdraw')) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: ['PUBLISHED', 'REJECTED', 'WITHDRAWN'].includes(sub.status)
@@ -465,7 +539,7 @@ export const submissionRouter = router({
         where: { id: input.id, tenantId: user.tenantId, authorId: user.id },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      if (!isValidTransition(sub.status, 'DRAFT'))
+      if (!findMove(workflowFor(sub.workflowKey), sub.status, 'DRAFT', 'reopen'))
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: 'This submission is already in editorial review and can no longer be reopened. Wait for the editor\'s decision.',
@@ -526,15 +600,15 @@ export const submissionRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      const nextStatus = {
-        ACCEPT: 'ACCEPTED', MINOR_REVISION: 'REVISION_REQUIRED',
-        MAJOR_REVISION: 'REVISION_REQUIRED', REJECT: 'REJECTED', DESK_REJECT: 'REJECTED',
-      }[input.decision] as SubmissionStatus
+      // The workflow says where each decision leads (a journal article's
+      // ACCEPT → ACCEPTED, a book proposal's ACCEPT → CONTRACT).
+      const def = workflowFor(sub.workflowKey)
+      const nextStatus = def.decisions[input.decision] as SubmissionStatus | undefined
 
       // A decision is only meaningful while the manuscript is under evaluation.
       // Without this check an editor could re-decide a PUBLISHED article and
       // silently pull it back into production.
-      if (!isValidTransition(sub.status as SubmissionStatus, nextStatus))
+      if (!nextStatus || !findMove(def, sub.status, nextStatus, 'decision'))
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: `Cannot record a ${input.decision} decision while the submission is in ${sub.status} status`,
@@ -1237,34 +1311,42 @@ export const submissionRouter = router({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      // Every check below asks the article's own workflow (X4).
+      const def = workflowFor(sub.workflowKey)
+      const phase = stageOf(def, sub.status)?.phase
       // Production editors and vendor managers move articles through
       // production only — never through desk/peer review.
-      if (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && !(PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
+      if (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && phase !== 'production')
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Production staff can only move articles that are in production' })
       // The editorial office (managing / guest editors) runs screening and
       // peer review only, never production.
-      if (['MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && !EDITORIAL_STATUSES.includes(sub.status))
+      if (['MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && phase !== 'editorial')
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Production is handled by the production team' })
       // Accept / reject / revise are editorial decisions: chief editors record
       // them with makeDecision. This used to let anyone who could advance a
       // submission jump PEER_REVIEW → ACCEPTED/REJECTED without one.
-      if (DECISION_STATUSES.includes(input.toStatus))
+      if (decisionOnlyStatuses(def).includes(input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Record an editorial decision instead (editor-in-chief).' })
-      if (!isValidTransition(sub.status, input.toStatus))
+      if (!findMove(def, sub.status, input.toStatus))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot transition from ${sub.status} to ${input.toStatus}` })
 
-      // Both have dedicated paths with their own checks and side effects:
+      // Moves with dedicated paths, with their own checks and side effects:
       // publishing goes through an issue (DOIs, deposits, XML validation
-      // gate), withdrawing cancels open reviews and tells everyone involved.
-      if (input.toStatus === 'PUBLISHED')
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Publish articles by adding them to an issue and publishing the issue.' })
-      if (input.toStatus === 'WITHDRAWN')
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Use the Withdraw submission action instead.' })
+      // gate), withdrawing cancels open reviews and tells everyone involved,
+      // assigning a copy editor creates the task alongside the move.
+      const move = findMove(def, sub.status, input.toStatus, 'advance')
+      if (!move) {
+        const action = findMove(def, sub.status, input.toStatus)!.action
+        throw new TRPCError({ code: 'BAD_REQUEST', message: OTHER_PATH[action] ?? `Cannot transition from ${sub.status} to ${input.toStatus}` })
+      }
+      if (move.minRole && !hasMinRole(user.role, move.minRole))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the editor-in-chief can make this move' })
+      const gates = move.gates ?? []
 
       // Proofreading can't be skipped: APPROVED means a proofreader signed
       // off. A generic "Approved" button on the editorial queue used to move
       // a paper here with no proof review at all.
-      if (sub.status === 'PROOF_REVIEW' && input.toStatus === 'APPROVED' && !(await isProofApproved(prisma, input.submissionId))) {
+      if (gates.includes('proof-approved') && !(await isProofApproved(prisma, input.submissionId))) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
           message: 'A proofreader must approve the proof first. Open the Proof review page to assign one or check progress.',
@@ -1277,7 +1359,7 @@ export const submissionRouter = router({
       // them in the proof. Every asset counts, supplementary files included:
       // QA can't read those, so they wait for an editor's approval on the
       // Artwork Review page.
-      if (sub.status === 'ARTWORK_PROCESSING' && input.toStatus === 'TYPESETTING' && !input.acknowledgeArtworkIssues) {
+      if (gates.includes('artwork-reviewed') && !input.acknowledgeArtworkIssues) {
         const outstanding = await prisma.asset.findMany({
           where: {
             submissionId: input.submissionId,
@@ -1299,13 +1381,7 @@ export const submissionRouter = router({
       // generic transition must never be used to skip past either step, or a
       // paper reaches ARTWORK_PROCESSING with no copy edit ever having
       // happened at all.
-      if (sub.status === 'ACCEPTED' && input.toStatus === 'COPY_EDITING') {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'Assign a copy editor first (copyEdit.assign) — this transitions the submission for you.',
-        })
-      }
-      if (sub.status === 'COPY_EDITING' && input.toStatus === 'ARTWORK_PROCESSING') {
+      if (gates.includes('copyedit-approved')) {
         const approved = await prisma.copyEdit.findFirst({
           where: { submissionId: input.submissionId, status: 'APPROVED' },
         })
@@ -1319,7 +1395,44 @@ export const submissionRouter = router({
 
       // Preflight gate: a PDF_PRINT output must have passed (or warned — not
       // failed) preflight before the submission can move into PROOF_REVIEW.
-      if (input.toStatus === 'PROOF_REVIEW') await assertPrintPreflightPassed(prisma, input.submissionId)
+      if (gates.includes('print-preflight')) await assertPrintPreflightPassed(prisma, input.submissionId)
+
+      // An edited volume is assembled only once every chapter is ready.
+      if (gates.includes('chapters-ready')) {
+        const problem = await chaptersNotReady(prisma, sub.id, def)
+        if (problem) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: problem })
+      }
+
+      // A book is published directly (books have no issues). An edited
+      // volume's ready chapters are published with it.
+      if (input.toStatus === 'PUBLISHED') {
+        const now = new Date()
+        const joinAt = def.childWorkflow ? workflowFor(def.childWorkflow).joinsParentAt : undefined
+        const chapterIds = joinAt
+          ? (await prisma.submission.findMany({ where: { parentId: sub.id, status: joinAt }, select: { id: true } })).map(c => c.id)
+          : []
+        const updated = await prisma.$transaction(async (tx) => {
+          for (const id of chapterIds) {
+            await tx.submission.update({
+              where: { id },
+              data: {
+                status: 'PUBLISHED', publishedAt: now,
+                workflowLogs: { create: { fromStatus: joinAt!, toStatus: 'PUBLISHED', performedBy: user.id, note: 'Published with its volume' } },
+              },
+            })
+          }
+          return tx.submission.update({
+            where: { id: sub.id },
+            data: {
+              status: 'PUBLISHED', publishedAt: now,
+              workflowLogs: { create: { fromStatus: sub.status, toStatus: 'PUBLISHED', performedBy: user.id, note: input.note } },
+            },
+          })
+        })
+        await dispatchStageBots(prisma, queues, sub.id, 'PUBLISHED')
+        for (const id of chapterIds) await dispatchStageBots(prisma, queues, id, 'PUBLISHED')
+        return updated
+      }
 
       const updated = await prisma.submission.update({
         where: { id: input.submissionId },

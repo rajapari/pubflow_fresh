@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useForm, useFieldArray } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { OptionalOrcidSchema } from '@pubflow/types'
+import { OptionalOrcidSchema, startableWorkflows } from '@pubflow/types'
 import { trpc } from '@/lib/trpc-client'
 import { FormField, TextArea, Select, Button } from '@/components/ui/Form'
 import { toast } from 'sonner'
@@ -28,13 +28,16 @@ const CreateSubmissionSchema = z.object({
   })).default([]),
   // Optional: submit to an open special issue (its guest editors handle it).
   targetIssueId: z.preprocess(v => (v === '' ? undefined : v), z.string().uuid().optional()),
-})
+  // Book lists: a book, textbook, edited volume, or a chapter of one.
+  workflowKey: z.preprocess(v => (v === '' ? undefined : v), z.enum(['book', 'textbook', 'edited-volume', 'chapter']).optional()),
+  parentId: z.preprocess(v => (v === '' ? undefined : v), z.string().uuid().optional()),
+}).refine(d => d.workflowKey !== 'chapter' || d.parentId, { path: ['parentId'], message: 'Choose the volume this chapter is for' })
 
 type FormData = z.infer<typeof CreateSubmissionSchema>
 
 // Fields that belong to each step (used for per-step validation)
 const STEP_FIELDS: Record<number, (keyof FormData)[]> = {
-  1: ['publicationId', 'title'],
+  1: ['publicationId', 'title', 'parentId'],
   2: ['abstract', 'keywords'],
   3: ['coAuthors'],
 }
@@ -63,6 +66,8 @@ export default function NewSubmissionPage() {
       keywords: [],
       coAuthors: [],
       targetIssueId: '',
+      workflowKey: '' as any,
+      parentId: '',
     },
   })
 
@@ -96,6 +101,13 @@ export default function NewSubmissionPage() {
     { publicationId: selectedPubId }, { enabled: !!selectedPub },
   )
   const specialIssues = specialQ.data ?? []
+  const isBook = selectedPub?.type === 'BOOK' || selectedPub?.type === 'BOOK_SERIES'
+  const volumesQ = trpc.submission.openVolumes.useQuery(
+    { publicationId: selectedPubId }, { enabled: !!selectedPub && isBook },
+  )
+  const volumes = volumesQ.data ?? []
+  const bookFlows = isBook ? startableWorkflows(selectedPub!.type) : []
+  const chosenFlow = watch('workflowKey')
 
   const createSubmission = trpc.submission.create.useMutation()
 
@@ -120,7 +132,12 @@ export default function NewSubmissionPage() {
 
   const onSubmit = async (data: FormData) => {
     try {
-      const submission = await createSubmission.mutateAsync(data)
+      const { workflowKey, parentId, ...rest } = data
+      const submission = await createSubmission.mutateAsync({
+        ...rest,
+        // A chapter's workflow comes from its volume.
+        ...(isBook ? (workflowKey === 'chapter' ? { parentId } : { workflowKey: workflowKey ?? 'book' }) : {}),
+      })
       toast.success('Submission created — now upload your manuscript file.')
       router.push(`/dashboard/submissions/${submission.id}/upload`)
     } catch (err) {
@@ -235,7 +252,30 @@ export default function NewSubmissionPage() {
 
             {selectedPub && <AuthorKitList publicationId={selectedPub.id} />}
 
-            {selectedPub && specialIssues.length > 0 && (
+            {isBook && (
+              <div className="space-y-1">
+                <Select
+                  label="What are you submitting?"
+                  {...register('workflowKey')}
+                  options={[
+                    ...bookFlows.map(w => ({ value: w.key, label: w.name })),
+                    ...(volumes.length ? [{ value: 'chapter', label: 'A chapter for an edited volume' }] : []),
+                  ]}
+                />
+                <p className="text-xs text-gray-400">Books start with a proposal, which the editors review before a contract.</p>
+              </div>
+            )}
+
+            {isBook && chosenFlow === 'chapter' && (
+              <Select
+                label="Volume"
+                {...register('parentId')}
+                options={volumes.map(v => ({ value: v.id, label: v.title }))}
+                error={errors.parentId?.message}
+              />
+            )}
+
+            {selectedPub && !isBook && specialIssues.length > 0 && (
               <div className="space-y-1">
                 <Select
                   label="Special issue"

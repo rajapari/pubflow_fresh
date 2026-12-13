@@ -43,7 +43,8 @@ export async function assertNotOwnPaper(
 /** Finished reviews as the paper's authors may see them: not who wrote
  *  them, nor anything meant for the editor. */
 export function reviewsForAuthor<T extends { status: string }>(reviews: T[], submissionStatus: string) {
-  if (submissionStatus === 'PEER_REVIEW') return []
+  // Mid-round (a journal's peer review, a book proposal's review): nothing yet.
+  if (submissionStatus === 'PEER_REVIEW' || submissionStatus === 'PROPOSAL_REVIEW') return []
   return reviews.filter(r => r.status === 'SUBMITTED')
     .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null, qualityReport: null }))
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure, productionProcedure, inHouseProductionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
-import { QUEUES, NO_SUBMISSION_LIST_ROLES, IssueCoverJobSchema } from '@pubflow/types'
+import { QUEUES, NO_SUBMISSION_LIST_ROLES, IssueCoverJobSchema, workflowFor } from '@pubflow/types'
 import { articleUrl } from '../lib/public-url.js'
 import { crossrefDeposit, type CrossRefArticle } from '../lib/crossref.js'
 import { pmcDeposit } from '../lib/pubmed.js'
@@ -306,6 +306,9 @@ export const issueRouter = router({
         where: { id: input.submissionId, tenantId: ctx.user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
+      // Only workflows that publish through an issue (journal articles).
+      if (!workflowFor(sub.workflowKey).transitions.some(t => t.action === 'publish-issue'))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Books and chapters are not published in issues' })
       if (!['APPROVED', 'PROOF_REVIEW', 'PUBLISHED'].includes(sub.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only APPROVED or later submissions can be assigned to an issue' })
 
@@ -587,6 +590,7 @@ export const issueRouter = router({
           tenantId:      ctx.user.tenantId,
           publicationId: input.publicationId,
           status:        { in: ['APPROVED', 'PROOF_REVIEW'] },
+          workflowKey:   { in: ['journal-article', 'special-issue-article'] },
           OR: [{ issueId: null }, { issueId: input.issueId }],
         },
         include: {

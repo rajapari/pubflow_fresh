@@ -6,7 +6,7 @@ import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure } from '../trpc/procedures.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
 import { AssignReviewerSchema, SubmitReviewSchema, AcceptReviewSchema, DeclineReviewSchema } from '@pubflow/types'
-import { QUEUES, isEditorialStaff } from '@pubflow/types'
+import { QUEUES, isEditorialStaff, reviewStages, workflowFor } from '@pubflow/types'
 
 export const reviewRouter = router({
 
@@ -135,7 +135,7 @@ export const reviewRouter = router({
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
       await assertNotOwnPaper(prisma, user, sub)
-      if (!['DESK_REVIEW', 'PEER_REVIEW', 'REVISED'].includes(sub.status)) {
+      if (!reviewStages(workflowFor(sub.workflowKey)).includes(sub.status)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot invite a reviewer while the submission is ${sub.status}` })
       }
 

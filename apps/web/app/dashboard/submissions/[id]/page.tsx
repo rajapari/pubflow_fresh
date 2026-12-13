@@ -18,7 +18,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { hasMinRole, isEditorialStaff, isAuditViewer, isProductionManager, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, isAuditViewer, isProductionManager, workflowFor, type UserRole } from '@pubflow/types'
 import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
 import { ToolRuns } from '@/components/ui/ToolRuns'
 
@@ -380,6 +380,11 @@ export default function SubmissionDetailPage() {
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{sub.title}</h1>
               <p className="text-sm text-gray-600 mt-1">{sub.publication?.title ?? 'No publication'}</p>
+              {/* The workflow it follows (X4); a chapter links to its volume. */}
+              <p className="text-xs text-gray-400 mt-0.5">
+                {workflowFor(sub.workflowKey).name}
+                {sub.parentId && <> · <Link href={`/dashboard/submissions/${sub.parentId}`} className="text-brand-600 hover:underline">its volume</Link></>}
+              </p>
             </div>
             <div className="text-right">
               <StatusBadge status={sub.status} />

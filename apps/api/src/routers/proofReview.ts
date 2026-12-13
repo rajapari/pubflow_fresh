@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server'
 import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
-import { QUEUES } from '@pubflow/types'
+import { QUEUES, workflowFor } from '@pubflow/types'
 import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
@@ -305,17 +305,21 @@ export const proofReviewRouter = router({
         if (!decided || updatedReview.submission.status !== 'PROOF_REVIEW') {
           return { updatedReview, transition: null }
         }
-        // Every reviewer approved → ready to publish. Any other decision →
-        // back to typesetting for corrections (the only other move allowed
-        // out of PROOF_REVIEW).
-        const toStatus = round.every(r => r.status === 'APPROVED') ? 'APPROVED' as const : 'TYPESETTING' as const
+        // Every reviewer approved → the workflow's next stage (a journal
+        // article's APPROVED, a book's INDEXING, a chapter's
+        // READY_FOR_ASSEMBLY). Any other decision → back to typesetting for
+        // corrections.
+        const outcomes = workflowFor(updatedReview.submission.workflowKey).proofOutcomes
+          ?? { approved: 'APPROVED' as const, changes: 'TYPESETTING' as const }
+        const approved = round.every(r => r.status === 'APPROVED')
+        const toStatus = approved ? outcomes.approved : outcomes.changes
         await tx.submission.update({
           where: { id: review.submissionId },
           data: {
             status: toStatus,
             workflowLogs: { create: {
               fromStatus: 'PROOF_REVIEW', toStatus, performedBy: ctx.user.id,
-              note: toStatus === 'APPROVED' ? 'Proof approved' : 'Proof needs corrections — returned to typesetting',
+              note: approved ? 'Proof approved' : 'Proof needs corrections — returned to typesetting',
             } },
           },
         })
