@@ -46,7 +46,7 @@ async function workflowForNew(
       throw new TRPCError({ code: 'BAD_REQUEST', message: `This book is not taking ${parts.plural} at the moment` })
     const key = input.workflowKey ?? parts.workflows[0]
     if (!(parts.workflows as readonly string[]).includes(key))
-      throw new TRPCError({ code: 'BAD_REQUEST', message: `A ${parts.noun} here follows one of: ${parts.workflows.map(k => workflowFor(k).name).join(', ')}` })
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `${/^[aeiou]/.test(parts.noun) ? 'An' : 'A'} ${parts.noun} here follows one of: ${parts.workflows.map(k => workflowFor(k).name).join(', ')}` })
     return key
   }
   const startable = startableWorkflows(pub.type).map(w => w.key as string)

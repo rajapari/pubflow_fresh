@@ -4,6 +4,7 @@ import { router, publicProcedure, protectedProcedure, chiefEditorProcedure, admi
 import { assertScope } from '../lib/production-scope.js'
 import { QUEUES, VENDOR_STAFF_ROLES } from '@pubflow/types'
 import { createKeycloakUser } from '../lib/keycloak-admin.js'
+import { inviteAccount } from '../lib/invite.js'
 
 export const publicationRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -292,36 +293,11 @@ export const tenantRouter = router({
       })
       if (existing) throw new TRPCError({ code:'CONFLICT', message:'User already exists in this organisation' })
 
-      let keycloakId: string
       try {
-        keycloakId = await createKeycloakUser(input.email)
+        return await inviteAccount(ctx.prisma, queues, ctx.user.tenantId, input)
       } catch (err: any) {
         throw new TRPCError({ code:'INTERNAL_SERVER_ERROR', message:`Failed to create Keycloak account: ${err.message}` })
       }
-
-      const user = await ctx.prisma.user.create({
-        data: {
-          tenantId:   ctx.user.tenantId,
-          keycloakId,
-          email:      input.email,
-          firstName:  input.firstName ?? null,
-          lastName:   input.lastName  ?? null,
-          affiliation: input.affiliation || null,
-          role:       input.role,
-          vendorId:   input.vendorId ?? null,
-          status:     'INVITED',
-        },
-        select: { id:true, email:true, firstName:true, lastName:true, role:true, status:true },
-      })
-
-      await queues[QUEUES.NOTIFICATION].add(`invite-${user.id}`, {
-        type:     'NOTIFICATION',
-        to:       [input.email],
-        template: 'USER_INVITED',
-        data:     { email: input.email, role: input.role, firstName: input.firstName, tenantId: ctx.user.tenantId },
-      })
-
-      return user
     }),
 
   updateUserRole: chiefEditorProcedure

@@ -29,6 +29,7 @@ import { emailTemplateRouter } from './emailTemplate.js'
 import { auditRouter } from './audit.js'
 import { integrationRouter } from './integration.js'
 import { toolRouter } from './tool.js'
+import { structureImportRouter } from './structureImport.js'
 
 export const appRouter = router({
   analytics:   analyticsRouter,
@@ -61,6 +62,7 @@ export const appRouter = router({
   audit: auditRouter,
   integration: integrationRouter,
   tool: toolRouter,
+  structureImport: structureImportRouter,
 })
 
 export type AppRouter = typeof appRouter

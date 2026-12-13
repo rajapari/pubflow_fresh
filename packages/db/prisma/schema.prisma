@@ -330,6 +330,7 @@ model Tenant {
   toolRegistrations  ToolRegistration[]
   toolSettings       ToolSetting[]
   integrationCalls   IntegrationCall[]
+  importMappings     ImportMapping[]
 
   @@map("tenants")
 }
@@ -588,6 +589,12 @@ model Submission {
   // The book or set it is part of: a chapter's edited volume, an entry's
   // reference work, a volume's multi-volume set.
   parentId                  String?
+  // Structure import (X4): the id the publisher's file gave it (DOI, ISBN
+  // or its own id), so importing the file again updates instead of
+  // duplicating, and what else the file said (series, edition, volume
+  // number, subjects, a monograph's chapter list…).
+  importRef                 String?
+  importedMetadata          Json?
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @updatedAt
 
@@ -620,6 +627,7 @@ model Submission {
   // most submissions never get one) don't collide under Postgres unique
   // constraint semantics, so this is safe for the many doi:null rows.
   @@unique([tenantId, doi])
+  @@unique([tenantId, importRef])
   @@index([tenantId])
   @@index([authorId])
   @@index([status])
@@ -1396,4 +1404,19 @@ model AuditEvent {
   @@index([tenantId, createdAt])
   @@index([submissionId, createdAt])
   @@map("audit_events")
+}
+
+// A publisher's field mapping for importing their own XML (X4).
+model ImportMapping {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  mapping   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, name])
+  @@map("import_mappings")
 }
