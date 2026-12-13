@@ -1,6 +1,6 @@
 """XML/EPUB validation service (Stage 11).
 
-POST /validate {kind: 'jats'|'epub', content: <base64>} →
+POST /validate {kind: 'jats'|'bits'|'epub', content: <base64>} →
   {status: 'pass'|'warn'|'fail', checks: [{level, code, message}, ...]}
 
 JATS: well-formedness plus structural checks with lxml — the elements every
@@ -101,6 +101,74 @@ def validate_jats(raw: bytes):
 
     status = FAIL if has_error else (WARN if has_warning else PASS)
     return status, checks
+
+
+def _id_checks(root):
+    """Ids are unique and every cross-reference finds its target."""
+    checks, ids, dup, dangling = [], {}, set(), set()
+    for el in root.iter():
+        i = el.get('id')
+        if i:
+            if i in ids:
+                dup.add(i)
+            ids[i] = True
+    for el in root.iter():
+        for r in (el.get('rid') or '').split():
+            if r not in ids:
+                dangling.add(r)
+    if dup:
+        checks.append(check('error', 'duplicate-id', 'Ids used more than once: ' + ', '.join(sorted(dup)[:10])))
+    if dangling:
+        checks.append(check('warning', 'dangling-rid', 'Cross-references with no target: ' + ', '.join(sorted(dangling)[:10])))
+    return checks
+
+
+# ── BITS (books, X1) ─────────────────────────────────────────────────────────
+
+def validate_bits(raw: bytes):
+    """A BITS book, or a chapter's fragment (<book-part-wrapper>)."""
+    try:
+        root = etree.fromstring(raw, parser=_XML_PARSER)
+    except etree.XMLSyntaxError as e:
+        return FAIL, [check('error', 'not-well-formed', str(e))]
+    checks = [check('info', 'well-formed', 'XML is well-formed')]
+    tag = etree.QName(root).localname
+    if tag not in ('book', 'book-part-wrapper'):
+        return FAIL, checks + [check('error', 'wrong-root', f'Root element is <{tag}>, BITS requires <book> or <book-part-wrapper>')]
+
+    def has(path):
+        steps = '/'.join(f"*[local-name()='{p}']" for p in path.split('/'))
+        return bool(root.xpath(f'./{steps}'))
+
+    if tag == 'book':
+        required = [
+            ('book-meta', 'error', 'book metadata'),
+            ('book-meta/book-title-group/book-title', 'error', 'book title'),
+            ('book-meta/contrib-group', 'warning', 'authors or editors'),
+            ('book-body/book-part', 'error', 'at least one chapter (<book-part>)'),
+        ]
+    else:
+        required = [
+            ('book-meta/book-title-group/book-title', 'error', 'the book this part belongs to'),
+            ('book-part/book-part-meta/title-group/title', 'error', 'part title'),
+            ('book-part/book-part-meta/contrib-group', 'warning', 'the part\'s authors'),
+            ('book-part/body', 'warning', 'part body'),
+        ]
+    if root.get('dtd-version'):
+        checks.append(check('info', 'dtd-version', f'Declares BITS dtd-version {root.get("dtd-version")}'))
+    else:
+        checks.append(check('warning', 'no-dtd-version', f'No dtd-version attribute on <{tag}>'))
+    for path, level, label in required:
+        if has(path):
+            checks.append(check('info', f'has-{path.split("/")[-1]}', f'Found {label}'))
+        else:
+            checks.append(check(level, f'missing-{path.split("/")[-1]}', f'Missing {label} (<{path}>)'))
+    for g in root.xpath(".//*[local-name()='graphic' or local-name()='inline-graphic']"):
+        if not next((v for k, v in g.attrib.items() if k.endswith('href')), None):
+            checks.append(check('warning', 'graphic-no-href', 'A <graphic> has no xlink:href'))
+    checks += _id_checks(root)
+    levels = {c['level'] for c in checks}
+    return (FAIL if 'error' in levels else WARN if 'warning' in levels else PASS), checks
 
 
 # ── EPUB ─────────────────────────────────────────────────────────────────────
@@ -205,7 +273,7 @@ def epub_rule_checks(raw: bytes, rules):
 
 
 def apply_rules(kind, raw, status, checks, rules):
-    if not rules:
+    if not rules or kind == 'bits':
         return status, checks
     extra, failed = (jats_rule_checks if kind == 'jats' else epub_rule_checks)(raw, rules)
     checks = checks + extra
@@ -237,6 +305,8 @@ def validate():
             return jsonify({'error': 'content is empty'}), 400
         if kind == 'jats':
             status, checks = validate_jats(raw)
+        elif kind == 'bits':
+            status, checks = validate_bits(raw)
         elif kind == 'epub':
             status, checks = validate_epub(raw)
         else:

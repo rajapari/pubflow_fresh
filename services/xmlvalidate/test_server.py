@@ -112,3 +112,30 @@ def test_unknown_kind_rejected(client):
 def test_empty_content_rejected(client):
     res = client.post('/validate', json={'kind': 'jats', 'content': ''})
     assert res.status_code == 400
+
+
+BOOK = b"""<?xml version="1.0"?>
+<book dtd-version="2.1"><book-meta><book-title-group><book-title>A Book</book-title></book-title-group>
+<contrib-group><contrib contrib-type="author"><name><surname>Lee</surname></name></contrib></contrib-group></book-meta>
+<book-body><book-part book-part-type="chapter" id="c1"><book-part-meta><title-group><title>One</title></title-group></book-part-meta>
+<body><p>Text<xref ref-type="fn" rid="fn1">1</xref></p></body></book-part></book-body>
+<book-back><fn-group><fn id="fn1"><p>Note</p></fn></fn-group></book-back></book>"""
+
+
+def test_bits_book_passes(client):
+    res = validate(client, 'bits', BOOK)
+    assert res.status_code == 200
+    assert res.get_json()['status'] == 'pass'
+
+
+def test_bits_fragment_without_its_book_fails(client):
+    frag = b'<book-part-wrapper dtd-version="2.1"><book-part><book-part-meta><title-group><title>One</title></title-group></book-part-meta><body><p>x</p></body></book-part></book-part-wrapper>'
+    body = validate(client, 'bits', frag).get_json()
+    assert body['status'] == 'fail'
+    assert any(c['code'] == 'missing-book-title' for c in body['checks'])
+
+
+def test_bits_duplicate_ids_fail(client):
+    body = validate(client, 'bits', BOOK.replace(b'id="fn1"', b'id="c1"')).get_json()
+    assert body['status'] == 'fail'
+    assert any(c['code'] == 'duplicate-id' for c in body['checks'])

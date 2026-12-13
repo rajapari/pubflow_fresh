@@ -2,15 +2,16 @@ import base64, io, json, os, re, subprocess, tempfile, zipfile
 from flask import Flask, request, jsonify
 
 from references import format_references
+import content as masters
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB
 
 FORMAT_EXT = {
     'docx':'.docx','latex':'.tex','markdown':'.md','odt':'.odt',
-    'html':'.html','epub':'.epub','jats':'.xml','bibtex':'.bib',
+    'html':'.html','epub':'.epub','jats':'.xml','bibtex':'.bib','bits':'.xml',
 }
-PANDOC_FROM = {'docx':'docx','latex':'latex','markdown':'markdown','odt':'odt','html':'html'}
+PANDOC_FROM = {'docx':'docx','latex':'latex','markdown':'markdown','odt':'odt','html':'html','jats':'jats','bits':'jats'}
 PANDOC_TO   = {'html':'html5','epub':'epub3','jats':'jats','docx':'docx',
                'latex':'latex','bibtex':'bibtex','markdown':'markdown'}
 
@@ -61,6 +62,27 @@ def add_epub_accessibility(epub_bytes):
             dst.writestr(info, data, compress_type=compress)
     return out.getvalue()
 
+def _safe_path(root, rel):
+    rel = str(rel).replace('\\', '/').lstrip()
+    if not rel or rel.startswith('/') or re.match(r'^[A-Za-z]:', rel):
+        return None
+    root_real = os.path.realpath(root)
+    full = os.path.realpath(os.path.join(root_real, rel))
+    if full == root_real or not full.startswith(root_real + os.sep):
+        return None
+    return full
+
+
+def _write_resources(tmp, resources):
+    for rel, b64 in resources.items():
+        target = _safe_path(tmp, rel)
+        if target is None:
+            raise masters.ContentError(f'Unsafe resource path: {rel}')
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, 'wb') as fh:
+            fh.write(base64.b64decode(b64))
+
+
 @app.route('/health')
 def health():
     r = subprocess.run(['pandoc','--version'], capture_output=True, text=True, timeout=10)
@@ -89,13 +111,27 @@ def convert():
             return jsonify({'error': f'Unknown JATS flavour: {jats_flavour}'}), 400
         cover = d.get('epubCover') or None
         epub_a11y = bool(d.get('epubAccessibility'))
+        # Files the input refers to (a master's images), {relative/path: base64}.
+        resources = d.get('resources') or {}
+        if not isinstance(resources, dict):
+            return jsonify({'error': 'resources must be an object'}), 400
         in_ext  = FORMAT_EXT.get(in_fmt,'.bin')
         out_ext = FORMAT_EXT.get(out_fmt,'.txt')
 
         with tempfile.TemporaryDirectory() as tmp:
             inp = os.path.join(tmp, f'input{in_ext}')
             out = os.path.join(tmp, f'output{out_ext}')
+            # A master (X1): BITS is read as one JATS article, a section per part.
+            if in_fmt in ('jats', 'bits'):
+                try:
+                    content = masters.ET.tostring(masters.as_article(content), encoding='unicode').encode('utf-8')
+                except masters.ContentError as e:
+                    return jsonify({'error': str(e)}), 400
             open(inp,'wb').write(content)
+            try:
+                _write_resources(tmp, resources)
+            except masters.ContentError as e:
+                return jsonify({'error': str(e)}), 400
 
             writer = f'jats_{jats_flavour}' if out_fmt == 'jats' else PANDOC_TO.get(out_fmt, out_fmt)
             cmd = ['pandoc', inp,
@@ -117,6 +153,9 @@ def convert():
                 cmd.append(f'--epub-cover-image={cover_path}')
             if extract_media:
                 cmd.append('--extract-media=.')
+            # A master's HTML carries its images inside, as one file.
+            if resources and out_fmt == 'html':
+                cmd.append('--embed-resources')
             for key, value in variables.items():
                 if not VARIABLE_KEY.match(str(key)):
                     return jsonify({'error': f'Invalid template variable name: {key}'}), 400
@@ -138,6 +177,8 @@ def convert():
                     for f in files:
                         full = os.path.join(dirpath, f)
                         if full in (inp, out) or f.startswith('pubflow-'):
+                            continue
+                        if os.path.relpath(full, tmp).replace(os.sep, '/') in resources:
                             continue
                         rel = os.path.relpath(full, tmp).replace(os.sep, '/')
                         media[rel] = base64.b64encode(open(full,'rb').read()).decode()
@@ -166,3 +207,69 @@ def references():
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=4000)
+
+
+# ── Content masters (X1) ─────────────────────────────────
+
+def _master_reply(root, media=None, notes=None, warnings=None):
+    tag = root.tag
+    return jsonify({
+        'xml': masters.serialise(root), 'root': tag,
+        'media': {k: base64.b64encode(v).decode() for k, v in (media or {}).items()},
+        'notes': notes or [], 'warnings': warnings or [],
+    })
+
+
+@app.route('/master', methods=['POST'])
+def build_master():
+    """{kind: jats|book|part, inputFormat: docx|odt|latex|markdown|xml,
+    content (base64), meta, jatsFlavour} -> the master and its images."""
+    try:
+        d = request.get_json(force=True)
+        meta = d.get('meta') or {}
+        if not isinstance(meta, dict):
+            return jsonify({'error': 'meta must be an object'}), 400
+        with tempfile.TemporaryDirectory() as tmp:
+            root, media, notes, warnings = masters.build(
+                d.get('kind'), meta, d.get('inputFormat'), base64.b64decode(d.get('content', '')), tmp,
+                d.get('jatsFlavour') or 'archiving')
+            return _master_reply(root, media, notes, warnings)
+    except masters.ContentError as e:
+        return jsonify({'error': str(e)}), 422
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Timed out'}), 504
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/assemble', methods=['POST'])
+def assemble_master():
+    """{meta, parts: [fragment xml...] in reading order, intro?: book xml} -> BITS book."""
+    try:
+        d = request.get_json(force=True)
+        parts = d.get('parts') or []
+        if not isinstance(parts, list):
+            return jsonify({'error': 'parts must be a list'}), 400
+        root = masters.assemble(d.get('meta') or {}, parts, d.get('intro'))
+        return _master_reply(root, notes=masters.check_ids(root))
+    except masters.ContentError as e:
+        return jsonify({'error': str(e)}), 422
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/editing-copy', methods=['POST'])
+def editing_copy():
+    """{xml, resources} -> a Word file of the master's body, to edit."""
+    try:
+        d = request.get_json(force=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_resources(tmp, d.get('resources') or {})
+            docx = masters.editing_copy(d.get('xml', ''), tmp)
+            return jsonify({'content': base64.b64encode(docx).decode()})
+    except masters.ContentError as e:
+        return jsonify({'error': str(e)}), 422
+    except subprocess.TimeoutExpired:
+        return jsonify({'error': 'Timed out'}), 504
+    except Exception as e:  # noqa: BLE001
+        return jsonify({'error': str(e)}), 500

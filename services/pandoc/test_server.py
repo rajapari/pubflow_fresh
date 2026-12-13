@@ -125,3 +125,40 @@ def test_reference_styles(client, style, start, numbered):
     assert text.startswith(start), text
     assert 'Journal of Tests' in text
     assert entry['numbered'] is numbered and entry['id'] == 'r1'
+
+
+# ── Content masters (X1) ─────────────────────────────────
+
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==')
+B64 = lambda b: base64.b64encode(b).decode()
+
+
+@needs_pandoc
+def test_master_endpoint_builds_jats(client):
+    res = client.post('/master', json={'kind': 'jats', 'inputFormat': 'markdown', 'content': B64(b'# One\n\nText.\n'), 'meta': {'title': 'T'}})
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body['root'] == 'article' and '<article-title>T</article-title>' in body['xml']
+
+
+@needs_pandoc
+def test_master_endpoint_reports_a_bad_file_as_the_editors_problem(client):
+    res = client.post('/master', json={'kind': 'jats', 'inputFormat': 'xml', 'content': B64(b'<a><c></a>'), 'meta': {}})
+    assert res.status_code == 422
+    assert 'not well-formed' in res.get_json()['error']
+
+
+@needs_pandoc
+def test_html_from_a_master_carries_its_images(client):
+    xml = b'<article xmlns:xlink="http://www.w3.org/1999/xlink"><front><article-meta><title-group><article-title>T</article-title></title-group></article-meta></front><body><sec><title>S</title><fig><graphic xlink:href="media/f.png"/></fig></sec></body></article>'
+    res = client.post('/convert', json={'inputFormat': 'jats', 'outputFormat': 'html', 'content': B64(xml), 'resources': {'media/f.png': B64(PNG)}})
+    assert res.status_code == 200
+    html = base64.b64decode(res.get_json()['content']).decode()
+    assert 'data:image/png;base64' in html
+    assert res.get_json()['media'] == {}
+
+
+def test_resources_cannot_escape_the_work_folder(client):
+    res = client.post('/convert', json={'inputFormat': 'jats', 'outputFormat': 'html', 'content': B64(b'<article/>'), 'resources': {'../../etc/x': B64(b'x')}})
+    assert res.status_code == 400
+    assert 'Unsafe resource path' in res.get_json()['error']

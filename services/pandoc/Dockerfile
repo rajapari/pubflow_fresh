@@ -2,7 +2,7 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends pandoc && rm -rf /var/lib/apt/lists/*
 RUN pip install flask gunicorn
 WORKDIR /app
-COPY server.py references.py ./
+COPY server.py references.py content.py ./
 COPY csl ./csl
 RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
