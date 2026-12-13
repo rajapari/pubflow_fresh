@@ -269,7 +269,8 @@ export const structureImportRouter = router({
             title: it.title, abstract: it.abstract ?? null, keywords: it.keywords, coAuthors,
             doi, parentId, importedMetadata: meta as object,
             issueId: it.issueRef ? issueIds.get(it.issueRef) ?? null : null,
-            issueOrder: it.issueRef ? it.order ?? null : null,
+            // Reading order inside its issue, or inside its book.
+            issueOrder: it.issueRef || parentId ? it.order ?? null : null,
           }
           let id: string
           if (it.existingId) {

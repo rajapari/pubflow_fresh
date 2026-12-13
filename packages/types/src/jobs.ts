@@ -5,9 +5,12 @@ export const PandocJobSchema = z.object({
   submissionId: z.string().uuid(),
   outputId: z.string().uuid(),
   inputMinioKey: z.string(),
-  inputFormat: z.enum(['docx','latex','markdown','odt']),
+  // jats/bits: a content master (X1); its images ride along in resourceKeys.
+  inputFormat: z.enum(['docx','latex','markdown','odt','jats','bits']),
   outputFormat: z.enum(['pdf','epub','html','jats','docx','bibtex']),
   options: z.object({ citationStyle: z.string().default('apa') }).default({}),
+  // Files the input refers to: { "media/image1.png": storage key }.
+  resourceKeys: z.record(z.string()).default({}),
 })
 export type PandocJob = z.infer<typeof PandocJobSchema>
 
@@ -19,13 +22,15 @@ export const LatexJobSchema = z.object({
   // What the manuscript file actually is. Anything other than 'latex' is
   // converted (docx/odt/markdown → LaTeX via the Pandoc service) or
   // unpacked (zip/7z bundle, by the LaTeX service) before compiling.
-  inputFormat: z.enum(['latex', 'docx', 'odt', 'markdown', 'zip', '7z']).default('latex'),
+  inputFormat: z.enum(['latex', 'docx', 'odt', 'markdown', 'zip', '7z', 'jats', 'bits']).default('latex'),
   documentClass: z.string().default('article'),
   engine: z.enum(['xelatex','lualatex','pdflatex']).default('xelatex'),
   passes: z.number().min(1).max(4).default(2),
   // Ported publisher template (.cls) compiled alongside the source.
   templateMinioKey: z.string().optional(),
   templateClassName: z.string().optional(),
+  // A content master's images: { "media/image1.png": storage key }.
+  resourceKeys: z.record(z.string()).default({}),
 })
 export type LatexJob = z.infer<typeof LatexJobSchema>
 
@@ -230,7 +235,7 @@ export const XmlValidateJobSchema = z.object({
   submissionId: z.string().uuid(),
   outputId: z.string().uuid(),
   // Which validator to run — matches the Output.format that produced the file.
-  kind: z.enum(['jats', 'epub']),
+  kind: z.enum(['jats', 'bits', 'epub']),
   inputMinioKey: z.string(),
 })
 export type XmlValidateJob = z.infer<typeof XmlValidateJobSchema>
@@ -378,5 +383,22 @@ export const QUEUES = {
   COMPLIANCE: 'compliance',
   APC: 'apc',
   TOOL: 'tool',
+  CONTENT: 'content',
 } as const
+
+// Content masters (X1). build: from the latest manuscript (a book of parts
+// is assembled from its parts' masters). edit: from a Word or XML file sent
+// back. outputs: only generate files from the master named.
+export const ContentJobSchema = z.object({
+  type: z.literal('CONTENT'),
+  submissionId: z.string().uuid(),
+  // The QUEUED row this job fills (for outputs: the master to use).
+  masterId: z.string().uuid(),
+  action: z.enum(['build', 'edit', 'outputs']),
+  editMinioKey: z.string().optional(),
+  editFormat: z.enum(['docx', 'odt', 'xml']).optional(),
+  generate: z.array(z.enum(['PDF_WEB', 'PDF_PRINT', 'EPUB', 'HTML', 'JATS_XML'])).default([]),
+  requestedById: z.string().uuid().optional(),
+})
+export type ContentJob = z.infer<typeof ContentJobSchema>
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES]

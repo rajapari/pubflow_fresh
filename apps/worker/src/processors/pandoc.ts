@@ -64,12 +64,26 @@ async function publicationExtras(submissionId: string, outputFormat: string): Pr
   return { metadata, epubAccessibility: true, ...(epubCover ? { epubCover } : {}) }
 }
 
+/** A master's images, as the service wants them: { path: base64 }. */
+export async function resourcesFor(keys: Record<string, string>): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const [rel, key] of Object.entries(keys)) out[rel] = (await downloadFromMinio(key)).toString('base64')
+  return out
+}
+
 export async function pandocProcessor(job: Job) {
   const d = PandocJobSchema.parse(job.data)
   await prisma.output.update({ where: { id: d.outputId }, data: { status: 'PROCESSING', jobId: job.id } })
   try {
     const input = await downloadFromMinio(d.inputMinioKey)
-    const extras = await publicationExtras(d.submissionId, d.outputFormat)
+    const fromMaster = d.inputFormat === 'jats' || d.inputFormat === 'bits'
+    // The XML of a master is the master itself: nothing to convert, and
+    // its front matter already comes from the record.
+    if (fromMaster && d.outputFormat === 'jats')
+      return await storeOutput(d, { content: input.toString('base64'), errors: [], warnings: [] }, d.inputFormat === 'bits' ? 'bits' : 'jats')
+    // A master carries its licence and people already; EPUB still gets its cover.
+    const extras = fromMaster && d.outputFormat !== 'epub' ? {} : await publicationExtras(d.submissionId, d.outputFormat)
+    if (fromMaster && 'metadata' in extras) delete (extras as Record<string, unknown>).metadata
     const res = await fetch(`${process.env.PANDOC_SERVICE_URL ?? 'http://localhost:4000'}/convert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -79,6 +93,7 @@ export async function pandocProcessor(job: Job) {
         content: input.toString('base64'),
         options: d.options,
         ...extras,
+        ...(Object.keys(d.resourceKeys).length ? { resources: await resourcesFor(d.resourceKeys) } : {}),
       }),
     })
     if (!res.ok) {
@@ -102,7 +117,19 @@ export async function pandocProcessor(job: Job) {
       warnings: string[]
       metadata: Record<string, unknown>
     }
+    return await storeOutput(d, result, 'jats')
+  } catch (err) {
+    await prisma.output.update({ where: { id: d.outputId }, data: { status: 'FAILED', errorMessage: String(err) } })
+    throw err
+  }
+}
 
+async function storeOutput(
+  d: ReturnType<typeof PandocJobSchema.parse>,
+  result: { content: string; errors: string[]; warnings: string[] },
+  xmlKind: 'jats' | 'bits',
+) {
+  {
     const out = Buffer.from(result.content, 'base64')
     const ext = d.outputFormat === 'jats' ? 'xml' : d.outputFormat
     const outputKey = `outputs/${d.submissionId}/submission_${d.outputId}.${ext}`
@@ -140,7 +167,7 @@ export async function pandocProcessor(job: Job) {
           type: 'XMLVALIDATE',
           submissionId: d.submissionId,
           outputId: d.outputId,
-          kind: d.outputFormat,
+          kind: d.outputFormat === 'jats' ? xmlKind : d.outputFormat,
           inputMinioKey: outputKey,
         })
       }
@@ -174,8 +201,5 @@ export async function pandocProcessor(job: Job) {
     }
 
     return { outputKey, fileSizeBytes: out.length, errors: result.errors, warnings: result.warnings }
-  } catch (err) {
-    await prisma.output.update({ where: { id: d.outputId }, data: { status: 'FAILED', errorMessage: String(err) } })
-    throw err
   }
 }

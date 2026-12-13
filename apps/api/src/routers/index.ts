@@ -10,6 +10,7 @@ import { publicationRouter } from './publication.js'
 import { tenantRouter }      from './publication.js'
 import { userRouter }        from './user.js'
 import { typeSettingRouter } from './typesetting.js'
+import { contentRouter } from './content.js'
 import { billingRouter }     from './billing.js'
 import { grammarRouter }     from './grammar.js'
 import { portalRouter }      from './portal.js'
@@ -43,6 +44,7 @@ export const appRouter = router({
   tenant:      tenantRouter,
   user:        userRouter,
   typesetting: typeSettingRouter,
+  content: contentRouter,
   billing:     billingRouter,
   grammar:      grammarRouter,
   portal:       portalRouter,

@@ -4,7 +4,9 @@ import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES, normalizeTemplateClassName } from '@pubflow/types'
 import { defaultLayoutTemplate } from '../lib/production-scope.js'
 
-const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'APPROVED', 'PUBLISHED'] as const
+// Books add their own production stages (X4): parts ready to join, a book
+// of parts at assembly, indexing and final proofs.
+const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'READY_FOR_ASSEMBLY', 'ASSEMBLY', 'INDEXING', 'FINAL_PROOFS', 'APPROVED', 'PUBLISHED'] as const
 // editorProcedure requires rank >= SECTION_EDITOR (60), which excludes
 // TYPESETTER (50) — but this whole page/queue exists FOR typesetters. Using
 // protectedProcedure + this explicit list instead of editorProcedure lets
@@ -119,7 +121,14 @@ export const typeSettingRouter = router({
       // New outputs go straight onto the public page, unproofed.
       if (sub.status === 'PUBLISHED')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'This article is published, so its files can no longer be regenerated' })
-      if (!sub.manuscripts[0])
+      // X1: with a content master, every file is made from it (Scribus
+      // still lays out the manuscript itself).
+      const master = input.engine === 'SCRIBUS' ? null : await prisma.contentMaster.findFirst({
+        where: { submissionId: sub.id, isLatest: true, status: 'COMPLETED' },
+        select: { id: true, kind: true, minioKey: true, media: true },
+      })
+      const masterFormat = master ? (master.kind === 'JATS' ? 'jats' : 'bits') : null
+      if (!sub.manuscripts[0] && !master)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'No manuscript uploaded yet' })
       // LaTeX and Scribus only ever produce PDF. Without this, a stale
       // engine value from the web dialog queued "LATEX for HTML" and the
@@ -168,8 +177,8 @@ export const typeSettingRouter = router({
       // allow by mistake) still left a permanent Output row stuck at
       // QUEUED forever, since the throw happened before the job was ever
       // enqueued to move it out of that state.
-      let pandocInputFormat = ''
-      if (input.engine === 'PANDOC') {
+      let pandocInputFormat = masterFormat ?? ''
+      if (input.engine === 'PANDOC' && !master) {
         const pandocFmt = PANDOC_FORMAT[input.outputFormat]
         if (!pandocFmt) throw new TRPCError({ code: 'BAD_REQUEST', message: `${input.outputFormat} is not supported by Pandoc` })
         // PandocJobSchema.inputFormat only accepts docx/latex/markdown/odt —
@@ -180,9 +189,8 @@ export const typeSettingRouter = router({
         if (!PANDOC_INPUT_FORMATS.has(pandocInputFormat))
           throw new TRPCError({ code: 'BAD_REQUEST', message: `${sub.manuscripts[0].format} manuscripts cannot be converted via Pandoc` })
       }
-      const latexInput = input.engine === 'LATEX'
-        ? latexInputFormat(sub.manuscripts[0].format, sub.manuscripts[0].minioKey)
-        : ''
+      const latexInput = input.engine !== 'LATEX' ? ''
+        : masterFormat ?? latexInputFormat(sub.manuscripts[0].format, sub.manuscripts[0].minioKey)
 
       const output = await prisma.output.create({
         data: {
@@ -193,6 +201,7 @@ export const typeSettingRouter = router({
           status:       'QUEUED',
           // Validation warnings/errors on this file are emailed to them.
           requestedById: user.id,
+          masterId: master?.id ?? null,
         },
       })
 
@@ -201,7 +210,8 @@ export const typeSettingRouter = router({
         type:         input.engine,
         submissionId: input.submissionId,
         outputId:     output.id,
-        inputMinioKey: sub.manuscripts[0].minioKey,
+        inputMinioKey: master?.minioKey ?? sub.manuscripts[0].minioKey,
+        ...(master ? { resourceKeys: master.media } : {}),
       }
 
       if (input.engine === 'PANDOC') {

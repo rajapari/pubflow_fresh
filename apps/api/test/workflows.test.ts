@@ -60,6 +60,8 @@ describe('the definitions', () => {
     expect(bots('COPY_EDITING')).toEqual(['author-queries', 'reference-style', 'style-manual'])
     expect(bots('ARTWORK_PROCESSING')).toEqual(['alt-text', 'artwork-qa'])
     expect(bots('ACCEPTED')).toEqual(['apc-invoice'])
+    // X1: the content master, built on arrival at typesetting.
+    expect(bots('TYPESETTING')).toEqual(['content-master'])
     expect(bots('PUBLISHED')).toEqual(['archival', 'promo-kit'])
   })
 

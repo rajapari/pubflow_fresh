@@ -122,6 +122,9 @@ const SUBMISSION_BOTS = ['completeness', 'screening', 'similarity', 'references'
 const REVISION_BOTS = ['revision-diff', 'rebuttal', 'references', 'integrity', 'permissions']
 const COPYEDIT_BOTS = ['style-manual', 'reference-style', 'author-queries']
 const ARTWORK_BOTS = ['artwork-qa', 'alt-text']
+// X1: the content master is built on first arriving at typesetting (or, for
+// a book of parts, at assembly) and the drafts are made from it.
+const MASTER_BOTS = ['content-master']
 
 const JOURNAL_DECISIONS = {
   ACCEPT: 'ACCEPTED', MINOR_REVISION: 'REVISION_REQUIRED', MAJOR_REVISION: 'REVISION_REQUIRED',
@@ -145,7 +148,7 @@ function productionMoves(proofApproved: SubmissionStatus): WorkflowTransition[] 
 const productionStages = (): WorkflowStage[] => [
   stage('COPY_EDITING', 'production', [...PRODUCTION, 'COPY_EDITOR'], COPYEDIT_BOTS),
   stage('ARTWORK_PROCESSING', 'production', [...PRODUCTION, 'ARTWORK_EDITOR'], ARTWORK_BOTS),
-  stage('TYPESETTING', 'production', [...PRODUCTION, 'TYPESETTER']),
+  stage('TYPESETTING', 'production', [...PRODUCTION, 'TYPESETTER'], MASTER_BOTS),
   stage('PROOF_REVIEW', 'production', [...PRODUCTION, 'PROOF_READER', 'AUTHOR']),
 ]
 const closedStages = (published = true): WorkflowStage[] => [
@@ -319,7 +322,7 @@ const editedVolume: WorkflowDefinition = {
     ...proposalStages(),
     // The volume's own document: the editor's introduction and front matter.
     writes(stage('CHAPTERS_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
-    stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER']),
+    stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER'], MASTER_BOTS),
     ...bookEndStages(),
   ],
   transitions: [
@@ -480,7 +483,7 @@ const referenceWork: WorkflowDefinition = {
   stages: [
     ...proposalStages(),
     writes(stage('ENTRIES_IN_PROGRESS', 'editorial', [...EDITORIAL, 'AUTHOR']), true),
-    stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER']),
+    stage('ASSEMBLY', 'production', [...PRODUCTION, 'TYPESETTER'], MASTER_BOTS),
     ...bookEndStages(),
   ],
   transitions: [

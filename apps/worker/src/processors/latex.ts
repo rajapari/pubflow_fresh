@@ -7,6 +7,7 @@ import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { getConnection } from '../lib/redis-connection.js'
 import { queueOutputChecks } from './output-checks.js'
 import { settingsForSubmission, safeFontName } from '../lib/production-settings.js'
+import { resourcesFor } from './pandoc.js'
 
 const preflightQueue = new Queue(QUEUES.PREFLIGHT, { connection: getConnection() })
 
@@ -15,7 +16,7 @@ const preflightQueue = new Queue(QUEUES.PREFLIGHT, { connection: getConnection()
 // came back with a compiler log, will fail identically every time — those
 // skip BullMQ's retries (3 attempts with backoff turned one bad manuscript
 // into a two-minute wait). A crash or timeout with no log may be transient.
-async function serviceError(res: Response): Promise<Error> {
+export async function serviceError(res: Response): Promise<Error> {
   const text = await res.text()
   let message = text
   let deterministic = res.status >= 400 && res.status < 500
@@ -78,7 +79,7 @@ export function preambleFor(bodyFont?: BodyFont | null): string {
 // the compiler is what produced "Missing \begin{document}". Convert them
 // with Pandoc first; it also hands back the embedded images as separate
 // files so the \includegraphics paths in its output resolve.
-async function convertToLatex(input: Buffer, inputFormat: string, documentClass: string, bodyFont?: BodyFont | null) {
+async function convertToLatex(input: Buffer, inputFormat: string, documentClass: string, bodyFont?: BodyFont | null, resources: Record<string, string> = {}) {
   const res = await fetch(`${process.env.PANDOC_SERVICE_URL ?? 'http://localhost:4000'}/convert`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -86,7 +87,9 @@ async function convertToLatex(input: Buffer, inputFormat: string, documentClass:
       inputFormat,
       outputFormat: 'latex',
       content: input.toString('base64'),
-      extractMedia: true,
+      // A master's images are already files of their own (resources).
+      extractMedia: !['jats', 'bits'].includes(inputFormat),
+      ...(Object.keys(resources).length ? { resources } : {}),
       variables: { documentclass: documentClass, 'header-includes': preambleFor(bodyFont) },
     }),
   })
@@ -156,7 +159,10 @@ export async function latexProcessor(job: Job) {
     } else if (d.inputFormat === 'latex') {
       payload['source'] = input.toString('utf-8')
     } else {
-      const converted = await convertToLatex(input, d.inputFormat, d.documentClass, bodyFont)
+      // A content master (X1) brings its images along.
+      const masterMedia = await resourcesFor(d.resourceKeys)
+      Object.assign(resources, masterMedia)
+      const converted = await convertToLatex(input, d.inputFormat, d.documentClass, bodyFont, masterMedia)
       payload['source'] = converted.source
       // MULTILINGUAL_PREAMBLE needs LuaLaTeX (luaotfload fallbacks, babel
       // onchar, HarfBuzz shaping). An author's own .tex/.zip keeps the

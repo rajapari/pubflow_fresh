@@ -6,8 +6,9 @@
 // Dispatch is intentionally best-effort: a bot failing to enqueue must never
 // block the editorial transition itself.
 import type { Queue } from 'bullmq'
+import { queueMasterBuild, hasMaster } from './content-master.js'
 import type { QueueName, SubmissionStatus } from '@pubflow/types'
-import { QUEUES, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, stageOf, workflowFor } from '@pubflow/types'
+import { QUEUES, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, MASTER_OUTPUTS, stageOf, workflowFor } from '@pubflow/types'
 import { prepareBlindCopyForLatest } from './blind-review.js'
 import { defaultStyleProfile } from './production-scope.js'
 import { externalToolsAt, toolSwitches } from './tools.js'
@@ -204,6 +205,18 @@ export async function dispatchStageBots(
       case 'TYPESETTING': {
         // Its own template (this used to send the copyediting one).
         await notifyRole(prisma, queues, submissionId, ['TYPESETTER'], 'TYPESETTING_READY')
+        // X1: the content master and drafts made from it, on first arrival
+        // only. Coming back from proofs, the master already holds the
+        // corrections made to it; rebuilding from the manuscript would lose them.
+        if (on('content-master') && !(await hasMaster(prisma, submissionId)))
+          await queueMasterBuild(prisma, queues, submissionId, { action: 'build', generate: MASTER_OUTPUTS })
+        break
+      }
+
+      // A book of parts: its master is assembled from theirs.
+      case 'ASSEMBLY': {
+        if (on('content-master') && !(await hasMaster(prisma, submissionId)))
+          await queueMasterBuild(prisma, queues, submissionId, { action: 'build', generate: MASTER_OUTPUTS })
         break
       }
 

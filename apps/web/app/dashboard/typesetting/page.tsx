@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Type, Play, Download, RefreshCw, XCircle, Info } from 'lucide-react'
 import { toast } from 'sonner'
+import { ContentMasterPanel } from '@/components/ui/ContentMasterPanel'
 import { trpc } from '@/components/providers'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Modal } from '@/components/ui/Modal'
@@ -14,6 +15,7 @@ const STATUS_TABS = [
   { key: undefined,      label: 'All Production' },
   { key: 'TYPESETTING',  label: 'Typesetting' },
   { key: 'PROOF_REVIEW', label: 'Proof Review' },
+  { key: 'ASSEMBLY',     label: 'Assembly' },
   { key: 'APPROVED',     label: 'Approved' },
 ] as const
 
@@ -255,6 +257,7 @@ export default function TypesettingPage() {
                 {/* Outputs panel */}
                 {expandedId === sub.id && (
                   <div className="border-t border-gray-100 bg-gray-50 p-4">
+                    <ContentMasterPanel submissionId={sub.id} />
                     {outputsQ.isLoading ? (
                       <div className="flex items-center gap-2 text-sm text-gray-400">
                         <RefreshCw size={14} className="animate-spin" /> Loading outputs…

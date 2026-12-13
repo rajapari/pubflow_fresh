@@ -20,6 +20,7 @@ import { marketingProcessor }    from './processors/marketing.js'
 import { complianceProcessor }   from './processors/compliance.js'
 import { apcProcessor }          from './processors/apc.js'
 import { toolProcessor }         from './processors/tool.js'
+import { contentProcessor }      from './processors/content.js'
 import { ensureBucket }          from './lib/storage.js'
 import { audited }               from './lib/audit.js'
 
@@ -84,6 +85,7 @@ const workers = [
   new Worker(QUEUES.COMPLIANCE,   audited(QUEUES.COMPLIANCE, complianceProcessor),   { ...workerOpts, concurrency: 3 }),
   new Worker(QUEUES.APC,          audited(QUEUES.APC, apcProcessor),          { ...workerOpts, concurrency: 2 }),
   new Worker(QUEUES.TOOL,         audited(QUEUES.TOOL, toolProcessor),         { ...workerOpts, concurrency: 3 }),
+  new Worker(QUEUES.CONTENT,      audited(QUEUES.CONTENT, contentProcessor),      { ...workerOpts, concurrency: 2 }),
 ]
 
 // Register the daily review-reminder cron job.
