@@ -25,6 +25,9 @@ spec:
         app: pubflow-{{ $name }}
         version: {{ $tag | quote }}
     spec:
+      # W20: these services read untrusted files; nothing in them needs the
+      # Kubernetes API, so no service-account token is mounted to be read.
+      automountServiceAccountToken: false
       containers:
         - name: {{ $name }}
           image: "{{ $img }}/{{ $name }}:{{ $tag }}"
@@ -56,5 +59,25 @@ spec:
   ports:
     - port: {{ $svc.port }}
       targetPort: {{ $svc.port }}
+---
+# W20: no way out (no egress at all: not the internet, the database, the file
+# store or other pods) and only the worker may call in. Needs a CNI that
+# enforces NetworkPolicy (Calico, Cilium, most managed clusters).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pubflow-{{ $name }}-isolated
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels: { app: pubflow-{{ $name }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: pubflow-worker }
+      ports:
+        - port: {{ $svc.port }}
+  egress: []
 ---
 {{- end }}

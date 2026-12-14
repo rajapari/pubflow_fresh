@@ -77,6 +77,14 @@ x-service: &service
   restart: unless-stopped
   logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
+# W20: the conversion services read untrusted files, so they sit on a network
+# of their own with no way out (no internet, no database, no file store);
+# only the worker, which calls them, joins it.
+networks:
+  default:
+  converters:
+    internal: true
+
 volumes:
   postgres_data:
   redis_data:
@@ -246,6 +254,7 @@ services:
       target: production
     environment: *app-env
     extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [default, converters]
     depends_on:
       # The API creates the file bucket and its access rules.
       api: { condition: service_healthy }
@@ -305,33 +314,40 @@ services:
     <<: *service
     profiles: [full]
     build: ../../services/pandoc
+    networks: [converters]
 
   latex:
     <<: *service
     profiles: [full]
     build: ../../services/latex
+    networks: [converters]
 
   scribus:
     <<: *service
     profiles: [full]
     build: { context: ../../services/scribus, dockerfile: Dockerfile.headless }
+    networks: [converters]
 
   preflight:
     <<: *service
     profiles: [full]
     build: ../../services/preflight
+    networks: [converters]
 
   image:
     <<: *service
     profiles: [full]
     build: ../../services/image
+    networks: [converters]
 
   idml:
     <<: *service
     profiles: [full]
     build: ../../services/idml
+    networks: [converters]
 
   xmlvalidate:
     <<: *service
     profiles: [full]
     build: ../../services/xmlvalidate
+    networks: [converters]

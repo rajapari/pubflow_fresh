@@ -275,11 +275,13 @@ export const copyEditRouter = router({
         : (await prisma.manuscript.findFirst(originalManuscript(ce)))?.minioKey
       if (!key) throw new TRPCError({ code: 'NOT_FOUND', message: 'File not available' })
 
-      // Download under the name the copy editor uploaded, not the storage name.
-      const name = input.which === 'edited' ? ce.editedFilename : null
-      const url = await minio.client.presignedGetObject(minio.bucket, key, 900, name
-        ? { 'response-content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` }
-        : {})
+      // Download under the name the copy editor uploaded, not the storage
+      // name; always as a download (W20), never opened as a web page.
+      const name = (input.which === 'edited' ? ce.editedFilename : null) ?? key.split('/').pop() ?? 'manuscript'
+      const url = await minio.client.presignedGetObject(minio.bucket, key, 900, {
+        'response-content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+        'response-content-type': 'application/octet-stream',
+      })
       return { url }
     }),
 

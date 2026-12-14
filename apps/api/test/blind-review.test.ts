@@ -163,6 +163,10 @@ describe('single-blind journals are unchanged', () => {
     expect(sub.author).not.toBeNull()
     const { url } = await reviewer.submission.getManuscriptDownloadUrl({ submissionId: fx.submissionId })
     expect(url).toContain('orig.docx')
+    // W20: always a download, whatever type the uploader stored it under.
+    const q = new URL(url).searchParams
+    expect(q.get('response-content-disposition')).toBe("attachment; filename*=UTF-8''orig.docx")
+    expect(q.get('response-content-type')).toBe('application/octet-stream')
   })
 })
 

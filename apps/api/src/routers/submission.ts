@@ -1229,9 +1229,15 @@ export const submissionRouter = router({
         return { url, format: manuscript.format, filename }
       }
 
-      // Browser-accessible URL — use the public MinIO endpoint (localhost:9000)
-      const url = await minio.client.presignedGetObject(minio.bucket, manuscript.minioKey, 3600)
-      return { url, format: manuscript.format, filename: manuscript.minioKey.split('/').pop() ?? 'manuscript' }
+      // Browser-accessible URL — use the public MinIO endpoint (localhost:9000).
+      // Always a download (W20): the uploader chose the stored content type,
+      // so opened in the browser a manuscript could be served as a web page.
+      const filename = manuscript.minioKey.split('/').pop() ?? 'manuscript'
+      const url = await minio.client.presignedGetObject(minio.bucket, manuscript.minioKey, 3600, {
+        'response-content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        'response-content-type': 'application/octet-stream',
+      })
+      return { url, format: manuscript.format, filename }
     }),
 
   getManuscriptVersions: protectedProcedure

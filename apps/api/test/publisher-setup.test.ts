@@ -232,5 +232,10 @@ describe('public portal', () => {
     const kit = await prisma.setupFile.findFirstOrThrow({ where: { tenantId: fx.tenantId, kind: 'AUTHOR_KIT' } })
     await expect(makeCaller(null).portal.imageUrl({ tenantSlug: tenant.slug, fileId: kit.id }))
       .rejects.toMatchObject({ code: 'NOT_FOUND' })
+    // W20: a logo is served as the image type checked at upload.
+    const logo = await prisma.setupFile.findFirstOrThrow({ where: { tenantId: fx.tenantId, kind: 'LOGO' } })
+    const { url } = await makeCaller(null).portal.imageUrl({ tenantSlug: tenant.slug, fileId: logo.id })
+    expect(new URL(url).searchParams.get('response-content-type')).toBe(logo.mimeType)
+    expect(logo.mimeType).toMatch(/^image\//)
   })
 })

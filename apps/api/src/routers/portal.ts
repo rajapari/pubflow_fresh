@@ -200,10 +200,14 @@ export const portalRouter = router({
     .query(async ({ ctx, input }) => {
       const f = await ctx.prisma.setupFile.findFirst({
         where: { id: input.fileId, kind: { in: ['LOGO', 'COVER'] }, tenant: { slug: input.tenantSlug } },
-        select: { minioKey: true },
+        select: { minioKey: true, mimeType: true },
       })
       if (!f) throw new TRPCError({ code: 'NOT_FOUND' })
-      const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, f.minioKey, 3600)
+      // Served as the image type PubFlow checked at upload (W20), not the
+      // type the uploader's browser claimed, so it can never open as a page.
+      const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, f.minioKey, 3600, {
+        'response-content-type': f.mimeType,
+      })
       return { url }
     }),
 })
