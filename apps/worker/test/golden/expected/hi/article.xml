@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD with MathML3 v1.3 20210610//EN" "JATS-archivearticle1-3-mathml3.dtd">
+<article xmlns:xlink="http://www.w3.org/1999/xlink" dtd-version="1.3" article-type="research-article" xml:lang="hi"><front><journal-meta><journal-id journal-id-type="publisher-id" /><journal-title-group><journal-title>ग्रामीण इतिहास पत्रिका</journal-title></journal-title-group><issn publication-format="print">0000-0000</issn><publisher><publisher-name>PubFlow Test Press</publisher-name></publisher></journal-meta><article-meta><title-group><article-title>नदी घाटी की खेती में पानी, मिट्टी और स्मृति</article-title></title-group><contrib-group><contrib contrib-type="author" corresp="yes"><name><surname>शर्मा</surname><given-names>सुनीता</given-names></name><email>author1@example.org</email><xref ref-type="aff" rid="aff1" /></contrib><contrib contrib-type="author"><name><surname>वर्मा</surname><given-names>राजेश</given-names></name><xref ref-type="aff" rid="aff2" /></contrib><aff id="aff1"><institution>इतिहास विभाग, तटीय विश्वविद्यालय</institution></aff><aff id="aff2"><institution>ग्रामीण अध्ययन संस्थान</institution></aff></contrib-group><pub-date publication-format="electronic" date-type="pub"><day>15</day><month>01</month><year>2026</year></pub-date><volume>12</volume><issue>3</issue><permissions><copyright-year>2026</copyright-year><copyright-holder>The authors</copyright-holder><license license-type="open-access" xlink:href="https://creativecommons.org/licenses/by/4.0/"><license-p>CC BY 4.0</license-p></license></permissions><abstract><p>यह लेख दस वर्षों तक तीन किसान समुदायों का अध्ययन करता है और दर्ज करता है कि सूखे मौसम में वे पानी कैसे बाँटते हैं।</p></abstract><kwd-group kwd-group-type="author"><kwd>सिंचाई</kwd><kwd>मौखिक इतिहास</kwd><kwd>नदी घाटी</kwd></kwd-group></article-meta></front><body>
+<sec id="भमक">
+  <title>भूमिका</title>
+  <p>घाटी के किसान कम से कम ३०० वर्षों से पानी बाँटते आ रहे
+  हैं।<xref ref-type="fn" rid="fn1">1</xref> यह अध्ययन पूछता है कि जब नियम
+  लिखे नहीं गए थे, तब उनका पालन कैसे होता था।</p>
+  <disp-quote>
+    <p>“पहले नदी तय करती है, फिर हम तय करते हैं।” — ऊपरी घाटी के एक किसान,
+    २०१९</p>
+  </disp-quote>
+  <sec id="पदधत">
+    <title>पद्धति</title>
+    <p>हमने तीन स्रोतों का उपयोग किया:</p>
+    <list list-type="order">
+      <list-item>
+        <p>४२ किसानों से साक्षात्कार</p>
+      </list-item>
+      <list-item>
+        <p>१९५२ से २०१८ तक के गाँव के बही-खाते</p>
+      </list-item>
+      <list-item>
+        <p>ज़िला कार्यालय के वर्षा अभिलेख</p>
+      </list-item>
+    </list>
+    <table-wrap>
+      <table>
+        <thead>
+          <tr>
+            <th>गाँव</th>
+            <th align="right">परिवार</th>
+            <th align="right">कुएँ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>उत्तर</td>
+            <td align="right">१२०</td>
+            <td align="right">१४</td>
+          </tr>
+          <tr>
+            <td>मध्य</td>
+            <td align="right">८५</td>
+            <td align="right">९</td>
+          </tr>
+          <tr>
+            <td>दक्षिण</td>
+            <td align="right">६४</td>
+            <td align="right">७</td>
+          </tr>
+        </tbody>
+      </table>
+    </table-wrap>
+  </sec>
+</sec>
+<sec id="नषकरष">
+  <title>निष्कर्ष</title>
+  <p><italic>कुडिमरामत्तु</italic> (kudimaramathu, community maintenance)
+  शब्द तालाबों की साझा देखभाल को बताता है। १९९० के बाद इसका अर्थ बदल गया
+  है।</p>
+</sec>
+</body>
+<back>
+<fn-group>
+  <fn id="fn1">
+    <label>1</label><p>तिथियाँ मंदिर के शिलालेखों और भूमि अभिलेखों से ली गई
+    हैं।</p>
+  </fn>
+</fn-group>
+</back>
+</article>

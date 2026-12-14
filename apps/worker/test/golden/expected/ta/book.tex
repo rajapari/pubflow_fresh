@@ -1,0 +1,94 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{book}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\makeatletter\@namedef{ver@selnolig.sty}{}\makeatother
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={ஆறுகளும் அவற்றின் கரையில் வாழும் மக்களும்},
+  pdfauthor={மீனா சுப்பிரமணியம்; அருண் குமார்},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{ஆறுகளும் அவற்றின் கரையில் வாழும் மக்களும்}
+\author{மீனா சுப்பிரமணியம் \and அருண் குமார்}
+\date{}
+
+\begin{document}
+\frontmatter
+\maketitle
+
+\mainmatter
+இந்நூல் ஆற்றுப் பள்ளத்தாக்குகளில் வேளாண்மை, நீர் பற்றிய ஆய்வுகளைத் தொகுக்கிறது.
+
+\chapter{கால்வாய்களுக்கு முன்
+நீர்}\label{uxb95uxbb2uxbb5uxbafuxb95uxbb3uxb95uxb95-uxbaeuxba9-uxba8uxbb0}
+
+கால்வாய்கள் வருவதற்கு முன், உழவர்கள் மழையையும் ஒவ்வொரு ஊரும் தூய்மையாக வைத்திருந்த
+சிறிய ஏரிகளையும் நம்பியிருந்தனர்.
+
+\chapter{கால்வாய்
+ஆண்டுகள்}\label{uxb95uxbb2uxbb5uxbaf-uxb86uxba3uxb9fuxb95uxbb3}
+
+முதல் கால்வாய் 1952-இல் திறக்கப்பட்டது. பத்து ஆண்டுகளுக்குள் பெரும்பாலான ஊர்கள்
+பயிரிடும் முறையை மாற்றிக்கொண்டன.
+
+\backmatter
+\end{document}

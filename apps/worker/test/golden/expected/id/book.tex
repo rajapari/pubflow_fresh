@@ -1,0 +1,92 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{book}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\makeatletter\@namedef{ver@selnolig.sty}{}\makeatother
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={Sungai dan Orang-Orang yang Tinggal di Tepiannya},
+  pdfauthor={Sri Wahyuni; Budi Santoso},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{Sungai dan Orang-Orang yang Tinggal di Tepiannya}
+\author{Sri Wahyuni \and Budi Santoso}
+\date{}
+
+\begin{document}
+\frontmatter
+\maketitle
+
+\mainmatter
+Buku ini menghimpun kajian tentang pertanian dan air di lembah sungai.
+
+\chapter{Air sebelum kanal}\label{air-sebelum-kanal}
+
+Sebelum ada kanal, petani bergantung pada hujan dan pada waduk kecil
+yang dirawat oleh setiap desa.
+
+\chapter{Tahun-tahun kanal}\label{tahun-tahun-kanal}
+
+Kanal pertama dibuka pada tahun 1952. Dalam sepuluh tahun, sebagian
+besar desa mengubah cara bertanam.
+
+\backmatter
+\end{document}

@@ -1,0 +1,88 @@
+{
+  "language": "en",
+  "name": "English",
+  "script": "Latn",
+  "direction": "ltr",
+  "article": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "en",
+    "title": "Water, Soil and Memory in River Valley Farming",
+    "abstract": "This article follows three farming communities over ten years and records how they share water during dry seasons.",
+    "keywords": [
+      "irrigation",
+      "oral history",
+      "river valleys"
+    ],
+    "contributors": [
+      {
+        "given": "Meera",
+        "surname": "Iyer",
+        "affiliation": "Department of History, Coastal University",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "Daniel",
+        "surname": "Okafor",
+        "affiliation": "Institute of Rural Studies",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "journal": {
+      "title": "Journal of Rural History",
+      "issn": "0000-0000"
+    },
+    "issue": {
+      "volume": 12,
+      "number": 3
+    }
+  },
+  "book": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "en",
+    "title": "Rivers and the People Who Live Beside Them",
+    "contributors": [
+      {
+        "given": "Meera",
+        "surname": "Iyer",
+        "affiliation": "Department of History, Coastal University",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "Daniel",
+        "surname": "Okafor",
+        "affiliation": "Institute of Rural Studies",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "isbn": [
+      "978-0-00-000000-2"
+    ],
+    "bookType": "monograph"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "language": "hi",
+  "name": "Hindi",
+  "script": "Deva",
+  "direction": "ltr",
+  "article": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "hi",
+    "title": "नदी घाटी की खेती में पानी, मिट्टी और स्मृति",
+    "abstract": "यह लेख दस वर्षों तक तीन किसान समुदायों का अध्ययन करता है और दर्ज करता है कि सूखे मौसम में वे पानी कैसे बाँटते हैं।",
+    "keywords": [
+      "सिंचाई",
+      "मौखिक इतिहास",
+      "नदी घाटी"
+    ],
+    "contributors": [
+      {
+        "given": "सुनीता",
+        "surname": "शर्मा",
+        "affiliation": "इतिहास विभाग, तटीय विश्वविद्यालय",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "राजेश",
+        "surname": "वर्मा",
+        "affiliation": "ग्रामीण अध्ययन संस्थान",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "journal": {
+      "title": "ग्रामीण इतिहास पत्रिका",
+      "issn": "0000-0000"
+    },
+    "issue": {
+      "volume": 12,
+      "number": 3
+    }
+  },
+  "book": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "hi",
+    "title": "नदियाँ और उनके किनारे रहने वाले लोग",
+    "contributors": [
+      {
+        "given": "सुनीता",
+        "surname": "शर्मा",
+        "affiliation": "इतिहास विभाग, तटीय विश्वविद्यालय",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "राजेश",
+        "surname": "वर्मा",
+        "affiliation": "ग्रामीण अध्ययन संस्थान",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "isbn": [
+      "978-0-00-000000-2"
+    ],
+    "bookType": "monograph"
+  }
+}

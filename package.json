@@ -8,6 +8,8 @@
     "build": "turbo build",
     "lint": "turbo lint",
     "test": "turbo test",
+    "test:golden": "pnpm --filter @pubflow/worker test:golden",
+    "golden:approve": "pnpm --filter @pubflow/worker golden:approve",
     "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
     "db:generate": "pnpm --filter @pubflow/db db:generate",
     "db:migrate": "pnpm --filter @pubflow/db db:migrate",

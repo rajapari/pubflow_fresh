@@ -1,0 +1,93 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{book}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\makeatletter\@namedef{ver@selnolig.sty}{}\makeatother
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={नदियाँ और उनके किनारे रहने वाले लोग},
+  pdfauthor={सुनीता शर्मा; राजेश वर्मा},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{नदियाँ और उनके किनारे रहने वाले लोग}
+\author{सुनीता शर्मा \and राजेश वर्मा}
+\date{}
+
+\begin{document}
+\frontmatter
+\maketitle
+
+\mainmatter
+यह पुस्तक नदी घाटियों में खेती और पानी पर अध्ययनों का संग्रह है।
+
+\chapter{नहरों से पहले
+पानी}\label{ux928ux939ux930-ux938-ux92aux939ux932-ux92aux928}
+
+नहरों से पहले किसान वर्षा और उन छोटे तालाबों पर निर्भर थे जिन्हें हर गाँव साफ़ रखता
+था।
+
+\chapter{नहरों के वर्ष}\label{ux928ux939ux930-ux915-ux935ux930ux937}
+
+पहली नहर १९५२ में खुली। दस वर्षों के भीतर अधिकांश गाँवों ने बुवाई का तरीका बदल
+लिया।
+
+\backmatter
+\end{document}

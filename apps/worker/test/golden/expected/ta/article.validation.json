@@ -1,0 +1,57 @@
+{
+  "status": "pass",
+  "notes": [],
+  "warnings": [],
+  "checks": [
+    {
+      "level": "info",
+      "code": "well-formed",
+      "message": "XML is well-formed"
+    },
+    {
+      "level": "info",
+      "code": "dtd-version",
+      "message": "Declares JATS dtd-version 1.3"
+    },
+    {
+      "level": "info",
+      "code": "has-front",
+      "message": "Found front matter"
+    },
+    {
+      "level": "info",
+      "code": "has-journal-meta",
+      "message": "Found journal metadata"
+    },
+    {
+      "level": "info",
+      "code": "has-article-meta",
+      "message": "Found article metadata"
+    },
+    {
+      "level": "info",
+      "code": "has-article-title",
+      "message": "Found article title"
+    },
+    {
+      "level": "info",
+      "code": "has-contrib-group",
+      "message": "Found contributor group (authors)"
+    },
+    {
+      "level": "info",
+      "code": "has-abstract",
+      "message": "Found abstract"
+    },
+    {
+      "level": "info",
+      "code": "has-body",
+      "message": "Found article body"
+    },
+    {
+      "level": "info",
+      "code": "dtd-valid",
+      "message": "Valid against the JATS 1.3 Archiving and Interchange DTD"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "language": "ta",
+  "name": "Tamil",
+  "script": "Taml",
+  "direction": "ltr",
+  "article": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "ta",
+    "title": "ஆற்றுப் பள்ளத்தாக்கு வேளாண்மையில் நீர், மண், நினைவு",
+    "abstract": "இந்தக் கட்டுரை மூன்று வேளாண் சமூகங்களைப் பத்து ஆண்டுகள் பின்தொடர்ந்து, வறண்ட காலங்களில் அவர்கள் நீரைப் பகிர்ந்துகொள்ளும் முறையைப் பதிவு செய்கிறது.",
+    "keywords": [
+      "பாசனம்",
+      "வாய்மொழி வரலாறு",
+      "ஆற்றுப் பள்ளத்தாக்கு"
+    ],
+    "contributors": [
+      {
+        "given": "மீனா",
+        "surname": "சுப்பிரமணியம்",
+        "affiliation": "வரலாற்றுத் துறை, கடற்கரைப் பல்கலைக்கழகம்",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "அருண்",
+        "surname": "குமார்",
+        "affiliation": "ஊரக ஆய்வு நிறுவனம்",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "journal": {
+      "title": "ஊரக வரலாற்று இதழ்",
+      "issn": "0000-0000"
+    },
+    "issue": {
+      "volume": 12,
+      "number": 3
+    }
+  },
+  "book": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "ta",
+    "title": "ஆறுகளும் அவற்றின் கரையில் வாழும் மக்களும்",
+    "contributors": [
+      {
+        "given": "மீனா",
+        "surname": "சுப்பிரமணியம்",
+        "affiliation": "வரலாற்றுத் துறை, கடற்கரைப் பல்கலைக்கழகம்",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "அருண்",
+        "surname": "குமார்",
+        "affiliation": "ஊரக ஆய்வு நிறுவனம்",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "isbn": [
+      "978-0-00-000000-2"
+    ],
+    "bookType": "monograph"
+  }
+}

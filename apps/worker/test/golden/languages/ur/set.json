@@ -1,0 +1,88 @@
+{
+  "language": "ur",
+  "name": "Urdu",
+  "script": "Arab",
+  "direction": "rtl",
+  "article": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "ur",
+    "title": "دریائی وادی کی کاشت کاری میں پانی، مٹی اور یادداشت",
+    "abstract": "یہ مضمون دس برس تک تین کاشت کار برادریوں کا مطالعہ کرتا ہے اور درج کرتا ہے کہ خشک موسم میں وہ پانی کیسے بانٹتی ہیں۔",
+    "keywords": [
+      "آب پاشی",
+      "زبانی تاریخ",
+      "دریائی وادیاں"
+    ],
+    "contributors": [
+      {
+        "given": "عائشہ",
+        "surname": "صدیقی",
+        "affiliation": "شعبۂ تاریخ، ساحلی یونیورسٹی",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "فیصل",
+        "surname": "قریشی",
+        "affiliation": "ادارۂ دیہی مطالعات",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "journal": {
+      "title": "دیہی تاریخ کا رسالہ",
+      "issn": "0000-0000"
+    },
+    "issue": {
+      "volume": 12,
+      "number": 3
+    }
+  },
+  "book": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "ur",
+    "title": "دریا اور ان کے کنارے بسنے والے لوگ",
+    "contributors": [
+      {
+        "given": "عائشہ",
+        "surname": "صدیقی",
+        "affiliation": "شعبۂ تاریخ، ساحلی یونیورسٹی",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "فیصل",
+        "surname": "قریشی",
+        "affiliation": "ادارۂ دیہی مطالعات",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "isbn": [
+      "978-0-00-000000-2"
+    ],
+    "bookType": "monograph"
+  }
+}

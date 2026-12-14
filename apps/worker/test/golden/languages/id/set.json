@@ -1,0 +1,88 @@
+{
+  "language": "id",
+  "name": "Indonesian",
+  "script": "Latn",
+  "direction": "ltr",
+  "article": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "id",
+    "title": "Air, Tanah, dan Ingatan dalam Pertanian Lembah Sungai",
+    "abstract": "Artikel ini mengikuti tiga komunitas petani selama sepuluh tahun dan mencatat cara mereka berbagi air pada musim kemarau.",
+    "keywords": [
+      "irigasi",
+      "sejarah lisan",
+      "lembah sungai"
+    ],
+    "contributors": [
+      {
+        "given": "Sri",
+        "surname": "Wahyuni",
+        "affiliation": "Departemen Sejarah, Universitas Pesisir",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "Budi",
+        "surname": "Santoso",
+        "affiliation": "Lembaga Kajian Perdesaan",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "journal": {
+      "title": "Jurnal Sejarah Perdesaan",
+      "issn": "0000-0000"
+    },
+    "issue": {
+      "volume": 12,
+      "number": 3
+    }
+  },
+  "book": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "id",
+    "title": "Sungai dan Orang-Orang yang Tinggal di Tepiannya",
+    "contributors": [
+      {
+        "given": "Sri",
+        "surname": "Wahyuni",
+        "affiliation": "Departemen Sejarah, Universitas Pesisir",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "Budi",
+        "surname": "Santoso",
+        "affiliation": "Lembaga Kajian Perdesaan",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "isbn": [
+      "978-0-00-000000-2"
+    ],
+    "bookType": "monograph"
+  }
+}

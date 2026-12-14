@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD with MathML3 v1.3 20210610//EN" "JATS-archivearticle1-3-mathml3.dtd">
+<article xmlns:xlink="http://www.w3.org/1999/xlink" dtd-version="1.3" article-type="research-article" xml:lang="ar"><front><journal-meta><journal-id journal-id-type="publisher-id" /><journal-title-group><journal-title>مجلة التاريخ الريفي</journal-title></journal-title-group><issn publication-format="print">0000-0000</issn><publisher><publisher-name>PubFlow Test Press</publisher-name></publisher></journal-meta><article-meta><title-group><article-title>الماء والتربة والذاكرة في زراعة وادي النهر</article-title></title-group><contrib-group><contrib contrib-type="author" corresp="yes"><name><surname>حداد</surname><given-names>ليلى</given-names></name><email>author1@example.org</email><xref ref-type="aff" rid="aff1" /></contrib><contrib contrib-type="author"><name><surname>الخطيب</surname><given-names>عمر</given-names></name><xref ref-type="aff" rid="aff2" /></contrib><aff id="aff1"><institution>قسم التاريخ، جامعة الساحل</institution></aff><aff id="aff2"><institution>معهد الدراسات الريفية</institution></aff></contrib-group><pub-date publication-format="electronic" date-type="pub"><day>15</day><month>01</month><year>2026</year></pub-date><volume>12</volume><issue>3</issue><permissions><copyright-year>2026</copyright-year><copyright-holder>The authors</copyright-holder><license license-type="open-access" xlink:href="https://creativecommons.org/licenses/by/4.0/"><license-p>CC BY 4.0</license-p></license></permissions><abstract><p>تتابع هذه المقالة ثلاث مجتمعات زراعية على مدى عشر سنوات، وتسجّل كيف تتقاسم الماء في مواسم الجفاف.</p></abstract><kwd-group kwd-group-type="author"><kwd>الري</kwd><kwd>التاريخ الشفوي</kwd><kwd>وديان الأنهار</kwd></kwd-group></article-meta></front><body>
+<sec id="مقدمة">
+  <title>مقدمة</title>
+  <p>يتقاسم المزارعون في الوادي الماء منذ ٣٠٠ عام على
+  الأقل.<xref ref-type="fn" rid="fn1">1</xref> تسأل هذه الدراسة كيف حُفظت
+  القواعد حين لم يكتبها أحد.</p>
+  <disp-quote>
+    <p>«النهر يقرّر أولًا، ثم نقرّر نحن.» — مزارع من أعلى الوادي، ٢٠١٩</p>
+  </disp-quote>
+  <sec id="المنهج">
+    <title>المنهج</title>
+    <p>استخدمنا ثلاثة مصادر:</p>
+    <list list-type="order">
+      <list-item>
+        <p>مقابلات مع ٤٢ مزارعًا</p>
+      </list-item>
+      <list-item>
+        <p>دفاتر حسابات القرى من ١٩٥٢ إلى ٢٠١٨</p>
+      </list-item>
+      <list-item>
+        <p>سجلات الأمطار في مكتب المنطقة</p>
+      </list-item>
+    </list>
+    <table-wrap>
+      <table>
+        <thead>
+          <tr>
+            <th>القرية</th>
+            <th align="right">الأسر</th>
+            <th align="right">الآبار</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>الشمال</td>
+            <td align="right">١٢٠</td>
+            <td align="right">١٤</td>
+          </tr>
+          <tr>
+            <td>الوسط</td>
+            <td align="right">٨٥</td>
+            <td align="right">٩</td>
+          </tr>
+          <tr>
+            <td>الجنوب</td>
+            <td align="right">٦٤</td>
+            <td align="right">٧</td>
+          </tr>
+        </tbody>
+      </table>
+    </table-wrap>
+  </sec>
+</sec>
+<sec id="النتائج">
+  <title>النتائج</title>
+  <p>يصف مصطلح <italic>kudimaramathu</italic> (الصيانة المشتركة) العناية
+  الجماعية بالخزانات. وقد تغيّر معناه منذ عام ١٩٩٠.</p>
+</sec>
+</body>
+<back>
+<fn-group>
+  <fn id="fn1">
+    <label>1</label><p>التواريخ مأخوذة من نقوش المعابد وسجلات
+    الأراضي.</p>
+  </fn>
+</fn-group>
+</back>
+</article>

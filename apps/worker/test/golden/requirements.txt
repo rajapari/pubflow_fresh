@@ -1,0 +1,3 @@
+# The PDF fingerprint reader. Pinned: its version is part of tools.json, so
+# a different PyMuPDF fails the golden check until approved.
+pymupdf==2.2

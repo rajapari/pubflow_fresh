@@ -1,0 +1,131 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\makeatletter\@namedef{ver@selnolig.sty}{}\makeatother
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={नदी घाटी की खेती में पानी, मिट्टी और स्मृति},
+  pdfauthor={सुनीता शर्मा; राजेश वर्मा},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{नदी घाटी की खेती में पानी, मिट्टी और स्मृति}
+\author{सुनीता शर्मा \and राजेश वर्मा}
+\date{2026-01-15}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+यह लेख दस वर्षों तक तीन किसान समुदायों का अध्ययन करता है और दर्ज करता है कि सूखे
+मौसम में वे पानी कैसे बाँटते हैं।
+\end{abstract}
+
+\section{भूमिका}\label{ux92dux92eux915}
+
+घाटी के किसान कम से कम ३०० वर्षों से पानी बाँटते आ रहे हैं।\footnote{तिथियाँ मंदिर के
+  शिलालेखों और भूमि अभिलेखों से ली गई हैं।} यह अध्ययन पूछता है कि जब नियम लिखे नहीं
+गए थे, तब उनका पालन कैसे होता था।
+
+\begin{quote}
+``पहले नदी तय करती है, फिर हम तय करते हैं।'' --- ऊपरी घाटी के एक किसान, २०१९
+\end{quote}
+
+\subsection{पद्धति}\label{ux92aux926ux927ux924}
+
+हमने तीन स्रोतों का उपयोग किया:
+
+\begin{enumerate}
+\item
+  ४२ किसानों से साक्षात्कार
+\item
+  १९५२ से २०१८ तक के गाँव के बही-खाते
+\item
+  ज़िला कार्यालय के वर्षा अभिलेख
+\end{enumerate}
+
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+गाँव & परिवार & कुएँ \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+उत्तर & १२० & १४ \\
+मध्य & ८५ & ९ \\
+दक्षिण & ६४ & ७ \\
+\end{longtable}
+
+\section{निष्कर्ष}\label{ux928ux937ux915ux930ux937}
+
+\emph{कुडिमरामत्तु} (kudimaramathu, community maintenance) शब्द तालाबों की
+साझा देखभाल को बताता है। १९९० के बाद इसका अर्थ बदल गया है।
+
+\end{document}

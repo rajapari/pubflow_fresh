@@ -30,3 +30,6 @@ e2e/.cache
 
 # Local upload test files (generated, ~19 MB)
 /test-data/
+
+# X6 language golden check: outputs of a failed run, for comparison
+apps/worker/test/golden/actual/

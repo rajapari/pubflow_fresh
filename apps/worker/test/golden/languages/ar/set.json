@@ -1,0 +1,88 @@
+{
+  "language": "ar",
+  "name": "Arabic",
+  "script": "Arab",
+  "direction": "rtl",
+  "article": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "ar",
+    "title": "الماء والتربة والذاكرة في زراعة وادي النهر",
+    "abstract": "تتابع هذه المقالة ثلاث مجتمعات زراعية على مدى عشر سنوات، وتسجّل كيف تتقاسم الماء في مواسم الجفاف.",
+    "keywords": [
+      "الري",
+      "التاريخ الشفوي",
+      "وديان الأنهار"
+    ],
+    "contributors": [
+      {
+        "given": "ليلى",
+        "surname": "حداد",
+        "affiliation": "قسم التاريخ، جامعة الساحل",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "عمر",
+        "surname": "الخطيب",
+        "affiliation": "معهد الدراسات الريفية",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "journal": {
+      "title": "مجلة التاريخ الريفي",
+      "issn": "0000-0000"
+    },
+    "issue": {
+      "volume": 12,
+      "number": 3
+    }
+  },
+  "book": {
+    "pubDate": "2026-01-15",
+    "publisherName": "PubFlow Test Press",
+    "copyright": {
+      "year": "2026",
+      "holder": "The authors"
+    },
+    "license": {
+      "type": "open-access",
+      "link": "https://creativecommons.org/licenses/by/4.0/",
+      "text": "CC BY 4.0"
+    },
+    "language": "ar",
+    "title": "الأنهار والناس الذين يعيشون على ضفافها",
+    "contributors": [
+      {
+        "given": "ليلى",
+        "surname": "حداد",
+        "affiliation": "قسم التاريخ، جامعة الساحل",
+        "role": "author",
+        "email": "author1@example.org",
+        "corresponding": true
+      },
+      {
+        "given": "عمر",
+        "surname": "الخطيب",
+        "affiliation": "معهد الدراسات الريفية",
+        "role": "author",
+        "email": "author2@example.org"
+      }
+    ],
+    "isbn": [
+      "978-0-00-000000-2"
+    ],
+    "bookType": "monograph"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "status": "pass",
+  "notes": [],
+  "warnings": [],
+  "checks": [
+    {
+      "level": "info",
+      "code": "well-formed",
+      "message": "XML is well-formed"
+    },
+    {
+      "level": "info",
+      "code": "dtd-version",
+      "message": "Declares BITS dtd-version 2.1"
+    },
+    {
+      "level": "info",
+      "code": "has-book-meta",
+      "message": "Found book metadata"
+    },
+    {
+      "level": "info",
+      "code": "has-book-title",
+      "message": "Found book title"
+    },
+    {
+      "level": "info",
+      "code": "has-contrib-group",
+      "message": "Found authors or editors"
+    },
+    {
+      "level": "info",
+      "code": "has-book-part",
+      "message": "Found at least one chapter (<book-part>)"
+    },
+    {
+      "level": "info",
+      "code": "dtd-valid",
+      "message": "Valid against the BITS 2.1 DTD"
+    }
+  ]
+}

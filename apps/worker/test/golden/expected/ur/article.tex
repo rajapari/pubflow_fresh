@@ -1,0 +1,132 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\makeatletter\@namedef{ver@selnolig.sty}{}\makeatother
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={دریائی وادی کی کاشت کاری میں پانی، مٹی اور یادداشت},
+  pdfauthor={عائشہ صدیقی; فیصل قریشی},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{دریائی وادی کی کاشت کاری میں پانی، مٹی اور یادداشت}
+\author{عائشہ صدیقی \and فیصل قریشی}
+\date{2026-01-15}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+یہ مضمون دس برس تک تین کاشت کار برادریوں کا مطالعہ کرتا ہے اور درج کرتا
+ہے کہ خشک موسم میں وہ پانی کیسے بانٹتی ہیں۔
+\end{abstract}
+
+\section{تعارف}\label{ux62aux639ux627ux631ux641}
+
+وادی کے کسان کم از کم ۳۰۰ برس سے پانی بانٹتے آ رہے ہیں۔\footnote{تاریخیں
+  مندروں کے کتبوں اور زمین کے ریکارڈ سے لی گئی ہیں۔} یہ مطالعہ پوچھتا ہے
+کہ جب اصول لکھے نہیں گئے تھے تو ان پر عمل کیسے ہوتا تھا۔
+
+\begin{quote}
+«پہلے دریا فیصلہ کرتا ہے، پھر ہم فیصلہ کرتے ہیں۔» --- بالائی وادی کا ایک
+کسان، ۲۰۱۹
+\end{quote}
+
+\subsection{طریقۂ کار}\label{ux637ux631ux6ccux642ux6c2-ux6a9ux627ux631}
+
+ہم نے تین ذرائع استعمال کیے:
+
+\begin{enumerate}
+\item
+  ۴۲ کسانوں سے انٹرویو
+\item
+  ۱۹۵۲ سے ۲۰۱۸ تک گاؤں کے حساب کے کھاتے
+\item
+  ضلعی دفتر کے بارش کے ریکارڈ
+\end{enumerate}
+
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+گاؤں & گھرانے & کنویں \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+شمال & ۱۲۰ & ۱۴ \\
+وسط & ۸۵ & ۹ \\
+جنوب & ۶۴ & ۷ \\
+\end{longtable}
+
+\section{نتائج}\label{ux646ux62aux627ux626ux62c}
+
+اصطلاح \emph{kudimaramathu} (مشترکہ دیکھ بھال) تالابوں کی اجتماعی
+نگہداشت کو بیان کرتی ہے۔ ۱۹۹۰ کے بعد اس کا مطلب بدل گیا ہے۔
+
+\end{document}

@@ -1,0 +1,134 @@
+% Options for packages loaded elsewhere
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[
+]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math} % this also loads fontspec
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+\usepackage{lmodern}
+\ifPDFTeX\else
+  % xetex/luatex font selection
+\fi
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc} % for calculating minipage widths
+% Correct order of tables after \paragraph or \subparagraph
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd\longtable{\par}{\if@noskipsec\mbox{}\fi\par}{}{}
+\makeatother
+% Allow footnotes in longtable head/foot
+\IfFileExists{footnotehyper.sty}{\usepackage{footnotehyper}}{\usepackage{footnote}}
+\makesavenoteenv{longtable}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\makeatletter\@namedef{ver@selnolig.sty}{}\makeatother
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\usepackage{bookmark}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same}
+\hypersetup{
+  pdftitle={ஆற்றுப் பள்ளத்தாக்கு வேளாண்மையில் நீர், மண், நினைவு},
+  pdfauthor={மீனா சுப்பிரமணியம்; அருண் குமார்},
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\title{ஆற்றுப் பள்ளத்தாக்கு வேளாண்மையில் நீர், மண், நினைவு}
+\author{மீனா சுப்பிரமணியம் \and அருண் குமார்}
+\date{2026-01-15}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+இந்தக் கட்டுரை மூன்று வேளாண் சமூகங்களைப் பத்து ஆண்டுகள் பின்தொடர்ந்து, வறண்ட காலங்களில்
+அவர்கள் நீரைப் பகிர்ந்துகொள்ளும் முறையைப் பதிவு செய்கிறது.
+\end{abstract}
+
+\section{முன்னுரை}\label{uxbaeuxba9uxba9uxbb0}
+
+பள்ளத்தாக்கில் உள்ள உழவர்கள் குறைந்தது 300 ஆண்டுகளாக நீரைப் பகிர்ந்து
+வருகின்றனர்.\footnote{காலக் குறிப்புகள் கோயில் கல்வெட்டுகளிலிருந்தும் நிலப்
+  பதிவுகளிலிருந்தும் எடுக்கப்பட்டவை.} விதிகள் எழுதப்படாத நிலையில் அவை எவ்வாறு
+பின்பற்றப்பட்டன என்பதை இந்த ஆய்வு கேட்கிறது.
+
+\begin{quote}
+``ஆறு முதலில் முடிவு செய்கிறது; நாம் பிறகு முடிவு செய்கிறோம்.'' --- மேல்
+பள்ளத்தாக்கு உழவர், 2019
+\end{quote}
+
+\subsection{ஆய்வு முறை}\label{uxb86uxbafuxbb5-uxbaeuxbb1}
+
+நாங்கள் மூன்று மூலங்களைப் பயன்படுத்தினோம்:
+
+\begin{enumerate}
+\item
+  42 உழவர்களுடன் நேர்காணல்கள்
+\item
+  1952 முதல் 2018 வரையிலான ஊர்க் கணக்கு ஏடுகள்
+\item
+  மாவட்ட அலுவலகம் வைத்திருந்த மழைப் பதிவுகள்
+\end{enumerate}
+
+\begin{longtable}[]{@{}lll@{}}
+\toprule\noalign{}
+ஊர் & குடும்பங்கள் & கிணறுகள் \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+வடக்கு & 120 & 14 \\
+நடு & 85 & 9 \\
+தெற்கு & 64 & 7 \\
+\end{longtable}
+
+\section{கண்டறிதல்கள்}\label{uxb95uxba3uxb9fuxbb1uxba4uxbb2uxb95uxbb3}
+
+குடிமராமத்து (\emph{kudimaramathu}, community maintenance) என்ற சொல்
+ஏரிகளைக் கூட்டாகப் பேணுவதைக் குறிக்கிறது. 1990-க்குப் பிறகு அதன் பொருள்
+மாறியுள்ளது.
+
+\end{document}
