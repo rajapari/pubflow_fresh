@@ -3,6 +3,7 @@ from flask import Flask, request, jsonify
 
 from references import format_references
 import content as masters
+import safety
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB
@@ -73,6 +74,13 @@ def _safe_path(root, rel):
     return full
 
 
+def _files_in(root):
+    """Every file under ``root``, as a relative path with forward slashes."""
+    for dirpath, _, files in os.walk(root):
+        for f in files:
+            yield os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, '/')
+
+
 def _write_resources(tmp, resources):
     for rel, b64 in resources.items():
         target = _safe_path(tmp, rel)
@@ -115,6 +123,8 @@ def convert():
         resources = d.get('resources') or {}
         if not isinstance(resources, dict):
             return jsonify({'error': 'resources must be an object'}), 400
+        if in_fmt not in PANDOC_FROM:
+            return jsonify({'error': f'Unsupported input format: {in_fmt}'}), 400
         in_ext  = FORMAT_EXT.get(in_fmt,'.bin')
         out_ext = FORMAT_EXT.get(out_fmt,'.txt')
 
@@ -134,15 +144,26 @@ def convert():
                 return jsonify({'error': str(e)}), 400
 
             writer = f'jats_{jats_flavour}' if out_fmt == 'jats' else PANDOC_TO.get(out_fmt, out_fmt)
-            cmd = ['pandoc', inp,
-                   '-f', PANDOC_FROM.get(in_fmt, in_fmt),
-                   '-t', writer,
-                   '-o', out, '--standalone']
-            if metadata:
-                meta_path = os.path.join(tmp, 'pubflow-meta.json')  # JSON is valid YAML
-                with open(meta_path, 'w', encoding='utf-8') as fh:
-                    json.dump(metadata, fh)
-                cmd.append(f'--metadata-file={meta_path}')
+            # W20: read in Pandoc's sandbox (the input file only; images
+            # inside a .docx/.odt still come out), clean, then write from
+            # the cleaned document (see safety.py).
+            before = set(_files_in(tmp))
+            read = subprocess.run(safety.read_command(inp, PANDOC_FROM[in_fmt]),
+                                  capture_output=True, text=True, timeout=120, cwd=tmp)
+            if read.returncode != 0:
+                return jsonify({'error': read.stderr or 'Conversion failed'}), 500
+            extracted = sorted(set(_files_in(tmp)) - before)
+            embed = bool(resources) and out_fmt == 'html'
+            ast = json.loads(read.stdout)
+            notes = safety.clean(ast, safety.fetches(writer, embed), keep_raw=('latex', 'tex') if out_fmt == 'latex' else ())
+            if not ast.get('meta'):
+                ast['meta'] = {}
+            # Structured metadata (e.g. JATS copyright/licence), taken
+            # literally: a title is never read as Markdown or HTML.
+            for key, value in metadata.items():
+                ast['meta'][str(key)] = safety.to_meta(value)
+            safety.sanitize_svg_files(tmp, [f for f in _files_in(tmp) if f in resources or f in extracted])
+            cmd = ['pandoc', '-f', 'json', '-t', writer, '-o', out, '--standalone']
             if cover and out_fmt == 'epub':
                 ext = str(cover.get('ext', '')).lower()
                 if ext not in COVER_EXT:
@@ -151,17 +172,15 @@ def convert():
                 with open(cover_path, 'wb') as fh:
                     fh.write(base64.b64decode(cover.get('content', '')))
                 cmd.append(f'--epub-cover-image={cover_path}')
-            if extract_media:
-                cmd.append('--extract-media=.')
             # A master's HTML carries its images inside, as one file.
-            if resources and out_fmt == 'html':
+            if embed:
                 cmd.append('--embed-resources')
             for key, value in variables.items():
                 if not VARIABLE_KEY.match(str(key)):
                     return jsonify({'error': f'Invalid template variable name: {key}'}), 400
                 cmd += ['-V', f'{key}={value}']
 
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, cwd=tmp)
+            r = subprocess.run(cmd, input=json.dumps(ast), capture_output=True, text=True, timeout=120, cwd=tmp)
             if r.returncode != 0:
                 return jsonify({'error': r.stderr or 'Conversion failed'}), 500
 
@@ -170,20 +189,16 @@ def convert():
                 result = add_epub_accessibility(result)
             media = {}
             if extract_media:
-                # Everything pandoc wrote besides the input/output is extracted
-                # media. Where it lands depends on the input: a .docx's images
-                # come out under media/, an .odt's under Pictures/.
-                for dirpath, _, files in os.walk(tmp):
-                    for f in files:
-                        full = os.path.join(dirpath, f)
-                        if full in (inp, out) or f.startswith('pubflow-'):
-                            continue
-                        if os.path.relpath(full, tmp).replace(os.sep, '/') in resources:
-                            continue
-                        rel = os.path.relpath(full, tmp).replace(os.sep, '/')
+                # The images pandoc took out of the input. Where they land
+                # depends on the input: a .docx's under media/, an .odt's
+                # under Pictures/.
+                for rel in extracted:
+                    full = os.path.join(tmp, rel)
+                    if os.path.exists(full):
                         media[rel] = base64.b64encode(open(full,'rb').read()).decode()
+            warnings = [w for w in (read.stderr + r.stderr).splitlines() if w.strip()] + notes
             return jsonify({'content': base64.b64encode(result).decode(), 'format': out_fmt,
-                            'media': media, 'warnings': [w for w in r.stderr.splitlines() if w.strip()]})
+                            'media': media, 'warnings': warnings})
 
     except subprocess.TimeoutExpired:
         return jsonify({'error': 'Timed out'}), 504

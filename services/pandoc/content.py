@@ -12,6 +12,8 @@ file. An edit therefore changes the text, and the record changes the front.
 import json, os, re, subprocess, unicodedata
 import xml.etree.ElementTree as ET
 
+import safety
+
 XLINK = 'http://www.w3.org/1999/xlink'
 MML = 'http://www.w3.org/1998/Math/MathML'
 ET.register_namespace('xlink', XLINK)
@@ -316,9 +318,10 @@ def text_to_article(content, input_format, tmp, title='', abstract='', strip=Tru
     inp = os.path.join(tmp, 'pubflow-input' + TEXT_INPUTS[input_format])
     with open(inp, 'wb') as fh:
         fh.write(content)
-    out, warnings = _run(['pandoc', inp, '-f', input_format, '-t', 'json', '--extract-media=.'], tmp)
+    out, warnings = _run(safety.read_command(inp, input_format), tmp)
     ast = json.loads(out)
     ast['meta'] = {}
+    warnings += safety.clean(ast, fetching=False)
     notes = []
     if strip:
         ast['blocks'], notes = strip_front_matter(ast['blocks'], title, abstract)
@@ -596,9 +599,10 @@ def _rewrite_body(art, writer, tmp):
     src = os.path.join(tmp, 'pubflow-body.xml')
     with open(src, 'w', encoding='utf-8') as fh:
         fh.write(ET.tostring(art, encoding='unicode'))
-    out, _ = _run(['pandoc', src, '-f', 'jats', '-t', 'json'], tmp)
+    out, _ = _run(safety.read_command(src, 'jats', extract_media=False), tmp)
     ast = json.loads(out)
     ast['meta'] = {}
+    safety.clean(ast, fetching=False)
     xml, _ = _run(['pandoc', '-f', 'json', '-t', writer, '-s'], tmp, stdin=json.dumps(ast).encode())
     return parse(xml)
 
@@ -640,9 +644,12 @@ def editing_copy(xml, tmp):
     src = os.path.join(tmp, 'pubflow-master.xml')
     with open(src, 'w', encoding='utf-8') as fh:
         fh.write(ET.tostring(art, encoding='unicode'))
-    out, _ = _run(['pandoc', src, '-f', 'jats', '-t', 'json'], tmp)
+    out, _ = _run(safety.read_command(src, 'jats', extract_media=False), tmp)
     ast = json.loads(out)
     ast['meta'] = {}
+    safety.clean(ast, fetching=True)
+    safety.sanitize_svg_files(tmp, [os.path.relpath(os.path.join(d, f), tmp).replace(os.sep, '/')
+                                    for d, _, fs in os.walk(tmp) for f in fs])
     dst = os.path.join(tmp, 'pubflow-edit.docx')
     _run(['pandoc', '-f', 'json', '-t', 'docx', '-o', dst], tmp, stdin=json.dumps(ast).encode())
     with open(dst, 'rb') as fh:
