@@ -203,3 +203,35 @@ def test_bibtex_runs_when_aux_cites_a_bib_file(client):
     # pass 1, bibtex, then two more passes to resolve citations
     assert tools.count('xelatex') == 3
     assert 'BibTeX' in res.get_json()['logs']
+
+
+def test_health_reports_tool_versions(monkeypatch):
+    """The language golden files record these versions (X6)."""
+    class Done:
+        returncode = 0
+        stderr = ''
+
+        def __init__(self, stdout):
+            self.stdout = stdout
+
+    def fake_run(cmd, **kwargs):
+        if cmd[0] == 'dpkg-query':
+            return Done('fonts-noto-core 20201225-2\ntexlive-luatex 2023.20240207-1\n')
+        return Done(f'This is {cmd[0]} 1.17.0 (TeX Live 2023)\nmore')
+
+    monkeypatch.setattr(server.subprocess, 'run', fake_run)
+    with app.test_client() as c:
+        v = c.get('/health').get_json()['versions']
+    assert v['lualatex'] == 'This is lualatex 1.17.0 (TeX Live 2023)'
+    assert v['packages'] == {'fonts-noto-core': '20201225-2', 'texlive-luatex': '2023.20240207-1'}
+
+
+def test_health_survives_missing_tools(monkeypatch):
+    def missing(cmd, **kwargs):
+        raise FileNotFoundError(cmd[0])
+
+    monkeypatch.setattr(server.subprocess, 'run', missing)
+    with app.test_client() as c:
+        body = c.get('/health').get_json()
+    assert body['status'] == 'ok'
+    assert body['versions'] == {'lualatex': None, 'xelatex': None, 'packages': {}}

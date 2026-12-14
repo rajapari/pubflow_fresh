@@ -74,9 +74,37 @@ def _find_main_tex(root):
     return pool[0]
 
 
+# Packages whose version changes what a PDF looks like. The language golden
+# files (apps/worker/test/golden) record these, so an image rebuild that
+# pulls a newer TeX Live or font package fails CI until the new outputs are
+# approved.
+FONT_PACKAGES = ('texlive-luatex', 'texlive-xetex', 'texlive-lang-all', 'texlive-fonts-recommended',
+                 'fonts-noto-core', 'fonts-noto-color-emoji')
+
+
+def _first_line(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        return (r.stdout or r.stderr).strip().split('\n')[0]
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _package_versions():
+    try:
+        r = subprocess.run(['dpkg-query', '-W', '-f=${Package} ${Version}\n', *FONT_PACKAGES],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return dict(line.split(' ', 1) for line in r.stdout.splitlines() if ' ' in line)
+
+
 @app.route('/health')
 def health():
-    return jsonify({'status': 'ok', 'engine': 'xelatex'})
+    return jsonify({'status': 'ok', 'engine': 'xelatex', 'engines': ['xelatex', 'lualatex', 'pdflatex'],
+                    'versions': {'lualatex': _first_line(['lualatex', '--version']),
+                                 'xelatex': _first_line(['xelatex', '--version']),
+                                 'packages': _package_versions()}})
 
 @app.route('/compile', methods=['POST'])
 def compile_latex():

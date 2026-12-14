@@ -59,6 +59,17 @@ def test_health(client):
 
 
 @needs_dtd
+def test_health_lists_installed_dtds(client):
+    dtds = client.get('/health').get_json()['dtds']
+    assert set(dtds) == {'archiving', 'publishing', 'articleauthoring', 'bits'}
+    assert dtds['bits'] == 'BITS 2.1'
+
+
+def test_health_lists_no_dtds_when_none_installed(client, no_dtd):
+    assert client.get('/health').get_json()['dtds'] == {}
+
+
+@needs_dtd
 def test_complete_jats_passes(client):
     res = validate(client, 'jats', GOOD_JATS)
     assert res.status_code == 200

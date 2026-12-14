@@ -348,6 +348,10 @@ def health():
     return jsonify({
         'status': 'ok', 'tool': 'xmlvalidate',
         'epubcheck': bool(shutil.which('java') and os.path.exists(EPUBCHECK_JAR)),
+        # Which official DTDs this build checks against (see the Dockerfile).
+        'dtds': {name: label for name, (path, label) in DTD_FILES.items()
+                 if os.path.exists(os.path.join(DTD_DIR, path))},
+        'lxml': etree.__version__,
     })
 
 
