@@ -75,7 +75,7 @@ class MasterTests(unittest.TestCase):
     def test_article_front_from_record_body_from_file(self):
         root, media, notes, _ = m.build('jats', META, 'docx', docx(MANUSCRIPT, self.tmp), self.tmp)
         xml = m.serialise(root)
-        self.assertIn('JATS (Z39.96) Journal Archiving and Interchange DTD v1.3', xml)
+        self.assertIn('JATS (Z39.96) Journal Archiving and Interchange DTD with MathML3 v1.3', xml)
         r = m.parse(xml)
         self.assertEqual(r.get('dtd-version'), '1.3')
         self.assertEqual(m._text_of(r.find('front/article-meta/title-group/article-title')), META['title'])
@@ -96,7 +96,7 @@ class MasterTests(unittest.TestCase):
 
     def test_publishing_flavour(self):
         root, *_ = m.build('jats', META, 'docx', docx(MANUSCRIPT, self.tmp), self.tmp, 'publishing')
-        self.assertIn('Journal Publishing DTD v1.3', m.serialise(root))
+        self.assertIn('Journal Publishing DTD with MathML3 v1.3', m.serialise(root))
 
     def test_book_one_part_per_chapter(self):
         meta = {**META, 'isbn': ['9780000000002'], 'bookType': 'monograph'}
@@ -188,6 +188,31 @@ class MasterTests(unittest.TestCase):
         root, *_ = m.build('book', {'title': 'Vol 2', 'collection': {'title': 'The Set', 'volume': 2}}, 'markdown', b'# One\n\nText.\n', self.tmp)
         self.assertEqual([c.tag for c in root][:2], ['collection-meta', 'book-meta'])
         self.assertEqual(root.findtext('collection-meta/volume-in-collection/volume-number'), '2')
+
+    def test_article_authoring_tag_set(self):
+        root, *_ = m.build('jats', META, 'docx', docx(MANUSCRIPT, self.tmp), self.tmp, 'articleauthoring')
+        self.assertIn('Article Authoring DTD with MathML3 v1.3', m.serialise(root))
+        self.assertEqual([c.tag for c in root.find('front')], ['article-meta'])
+        am = root.find('front/article-meta')
+        self.assertIsNone(am.find('article-id'))
+        # Each affiliation sits inside its contributor; no cross-references.
+        self.assertEqual(am.findtext('contrib-group/contrib/aff/institution'), 'Uni X')
+        self.assertIsNone(am.find('contrib-group/aff'))
+        # Footnotes stay in the text: no <back> for them.
+        self.assertIsNone(root.find('back/fn-group'))
+        self.assertIsNotNone(root.find('body').find('.//fn'))
+
+    def test_xml_edit_in_the_authoring_tag_set_is_rewritten_for_it(self):
+        root, *_ = m.build('jats', META, 'docx', docx(MANUSCRIPT, self.tmp), self.tmp)
+        again, *_ = m.build('jats', META, 'xml', m.serialise(root).encode(), self.tmp, 'articleauthoring')
+        self.assertIsNone(again.find('back/fn-group'))
+        self.assertIn('Tides matter', m._text_of(again.find('body')))
+
+    def test_a_fragment_keeps_book_and_part_people_apart(self):
+        meta = {**META, 'title': 'Ch', 'book': {**META, 'title': 'Book'}}
+        root, *_ = m.build('part', meta, 'markdown', b'# A\n\nText.\n', self.tmp)
+        self.assertEqual(m.check_ids(root), [])
+        self.assertIsNotNone(root.find("book-meta/contrib-group/aff[@id='book-aff1']"))
 
     def test_document_without_headings_is_one_chapter(self):
         root, *_ = m.build('book', {'title': 'Plain'}, 'markdown', b'Just text.\n\nMore text.\n', self.tmp)

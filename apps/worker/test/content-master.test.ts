@@ -62,6 +62,13 @@ async function manuscript(submissionId: string, md: string, asWord = false) {
   return prisma.manuscript.create({ data: { submissionId, format: asWord ? 'DOCX' : 'MARKDOWN', minioPath: key, minioKey: key, fileSizeBytes: body.length } })
 }
 
+/** Valid against the official NLM DTD (the validator image installs them). */
+function expectDtdValid(validation: unknown, label: string) {
+  const checks = (validation as { checks: Array<{ code: string; message: string }> }).checks
+  expect(checks.filter(c => ['dtd-invalid', 'dtd-error', 'dtd-unavailable'].includes(c.code))).toEqual([])
+  expect(checks.some(c => c.code === 'dtd-valid' && c.message.includes(label))).toBe(true)
+}
+
 const run = async (data: Record<string, unknown>) => contentProcessor({ data: { type: 'CONTENT', ...data }, attemptsMade: 0, opts: {} } as unknown as Job)
 const newMaster = (submissionId: string, kind: 'JATS' | 'BITS', source = 'manuscript') =>
   prisma.contentMaster.create({ data: { submissionId, kind, source, status: 'QUEUED' } })
@@ -80,8 +87,9 @@ describe.runIf(services)('content masters', () => {
     expect(m).toMatchObject({ status: 'COMPLETED', version: 1, isLatest: true })
     expect(m.editKey).toBeTruthy()
     expect((m.validation as { status: string }).status).toMatch(/pass|warn/)
+    expectDtdValid(m.validation, 'JATS 1.3 Archiving')
     const xml = (await downloadFromMinio(m.minioKey!)).toString('utf-8')
-    expect(xml).toContain('JATS (Z39.96) Journal Archiving and Interchange DTD v1.3')
+    expect(xml).toContain('JATS (Z39.96) Journal Archiving and Interchange DTD with MathML3 v1.3')
     expect(xml).toContain('<article-title>Rivers and Their Banks</article-title>')
     expect(xml).toContain('<surname>Second</surname>')
     // The typed title and abstract are no longer in the body.
@@ -176,6 +184,7 @@ describe.runIf(services)('content masters', () => {
     expect(m.status).toBe('COMPLETED')
     expect(m.editKey).toBeNull()
     expect((m.validation as { status: string }).status).toMatch(/pass|warn/)
+    expectDtdValid(m.validation, 'BITS 2.1')
     const xml = (await downloadFromMinio(m.minioKey!)).toString('utf-8')
     expect(xml).toContain('BITS Book Interchange DTD v2.1')
     // Reading order from the book, not creation order: Downstream (1) first.
@@ -184,6 +193,7 @@ describe.runIf(services)('content masters', () => {
     // Each chapter got its own BITS fragment master on the way.
     for (const ch of chapters) {
       const part = await prisma.contentMaster.findFirstOrThrow({ where: { submissionId: ch.id, isLatest: true } })
+      expectDtdValid(part.validation, 'BITS 2.1')
       expect((await downloadFromMinio(part.minioKey!)).toString('utf-8')).toContain('<book-part-wrapper')
     }
     await prisma.submission.deleteMany({ where: { parentId: volume.id } })

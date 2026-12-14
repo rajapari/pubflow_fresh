@@ -3,10 +3,11 @@
 POST /validate {kind: 'jats'|'bits'|'epub', content: <base64>} →
   {status: 'pass'|'warn'|'fail', checks: [{level, code, message}, ...]}
 
-JATS: well-formedness plus structural checks with lxml — the elements every
-downstream consumer (PMC, Crossref, portals) requires. Full DTD validation
-needs the NLM DTD bundle; the structural pass catches the failures that
-actually block deposits without a 100MB DTD image.
+JATS and BITS: well-formedness, the elements every downstream consumer
+(PMC, Crossref, portals) requires, then validation against the official NLM
+DTDs (JATS 1.3 in the tag set the file declares, BITS 2.1), installed in the
+image from NCBI with pinned checksums. Without them (a bare local run) the
+file is checked for structure only, with a warning saying so.
 
 EPUB: delegated to epubcheck (Java). When Java/epubcheck are unavailable
 (local dev), returns status 'warn' with an explanatory check instead of
@@ -31,6 +32,17 @@ EPUBCHECK_JAR = os.environ.get('EPUBCHECK_JAR', '/opt/epubcheck/epubcheck.jar')
 
 # Never resolve DTDs/external entities from submitted JATS XML.
 _XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, dtd_validation=False, load_dtd=False)
+
+# The official DTDs, read from the image, never from the document's DOCTYPE.
+DTD_DIR = os.environ.get('DTD_DIR', '/opt/dtd')
+DTD_FILES = {
+    'archiving': ('JATS-Archiving-1-3-MathML3-DTD/JATS-archivearticle1-3-mathml3.dtd', 'JATS 1.3 Archiving and Interchange'),
+    'publishing': ('JATS-Publishing-1-3-MathML3-DTD/JATS-journalpublishing1-3-mathml3.dtd', 'JATS 1.3 Journal Publishing'),
+    'articleauthoring': ('JATS-Authoring-1-3-MathML3-DTD/JATS-articleauthoring1-3-mathml3.dtd', 'JATS 1.3 Article Authoring'),
+    'bits': ('BITS-2-1-DTD/BITS-book2-1.dtd', 'BITS 2.1'),
+}
+_DTDS = {}
+MAX_DTD_ERRORS = 20
 
 FAIL = 'fail'
 WARN = 'warn'
@@ -79,7 +91,11 @@ def validate_jats(raw: bytes):
 
     has_error = False
     has_warning = not dtd_version
+    tag_set = jats_tag_set(root)
     for path, level, label in JATS_REQUIRED:
+        # Article Authoring has no journal metadata: an author writes it.
+        if tag_set == 'articleauthoring' and path == 'front/journal-meta':
+            continue
         # namespace-agnostic search over local names
         steps = '/'.join(f"*[local-name()='{p}']" for p in path.split('/'))
         found = root.xpath(f'./{steps}')
@@ -99,8 +115,47 @@ def validate_jats(raw: bytes):
             checks.append(check('warning', 'graphic-no-href', 'A <graphic> has no xlink:href'))
             has_warning = True
 
+    extra, failed = dtd_checks(root, tag_set)
+    checks += extra
+    has_error = has_error or failed
+    has_warning = has_warning or any(c['level'] == 'warning' for c in extra)
+
     status = FAIL if has_error else (WARN if has_warning else PASS)
     return status, checks
+
+
+def _load_dtd(name):
+    if name not in _DTDS:
+        path = os.path.join(DTD_DIR, DTD_FILES[name][0])
+        _DTDS[name] = etree.DTD(path) if os.path.exists(path) else None
+    return _DTDS[name]
+
+
+def jats_tag_set(root):
+    """The JATS tag set a file declares: its DOCTYPE, else Archiving."""
+    public_id = (root.getroottree().docinfo.public_id or '').lower()
+    if 'publishing' in public_id:
+        return 'publishing'
+    if 'authoring' in public_id:
+        return 'articleauthoring'
+    return 'archiving'
+
+
+def dtd_checks(root, name):
+    """Validate against the official DTD. Returns (checks, failed)."""
+    label = DTD_FILES[name][1]
+    dtd = _load_dtd(name)
+    if dtd is None:
+        return [check('warning', 'dtd-unavailable', f'The {label} DTD is not installed here, so the file was checked for structure only')], False
+    if dtd.validate(root):
+        return [check('info', 'dtd-valid', f'Valid against the {label} DTD')], False
+    errors = list(dtd.error_log.filter_from_errors())
+    checks = [check('error', 'dtd-invalid', f'Not valid against the {label} DTD: {len(errors)} problem{"" if len(errors) == 1 else "s"}')]
+    for e in errors[:MAX_DTD_ERRORS]:
+        checks.append(check('error', 'dtd-error', f'Line {e.line}: {e.message}'))
+    if len(errors) > MAX_DTD_ERRORS:
+        checks.append(check('error', 'dtd-error', f'…and {len(errors) - MAX_DTD_ERRORS} more'))
+    return checks, True
 
 
 def _id_checks(root):
@@ -167,6 +222,7 @@ def validate_bits(raw: bytes):
         if not next((v for k, v in g.attrib.items() if k.endswith('href')), None):
             checks.append(check('warning', 'graphic-no-href', 'A <graphic> has no xlink:href'))
     checks += _id_checks(root)
+    checks += dtd_checks(root, 'bits')[0]
     levels = {c['level'] for c in checks}
     return (FAIL if 'error' in levels else WARN if 'warning' in levels else PASS), checks
 

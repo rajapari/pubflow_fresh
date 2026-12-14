@@ -3,10 +3,27 @@
 Run: python -m pytest services/xmlvalidate/test_server.py -q
 """
 import base64
+import os
 
 import pytest
 
+import server as _server
 from server import app
+
+# ── Official DTDs (installed in the image; skipped without them) ─────────────
+
+needs_dtd = pytest.mark.skipif(
+    not all(os.path.exists(os.path.join(_server.DTD_DIR, f)) for f, _ in _server.DTD_FILES.values()),
+    reason='NLM DTDs not installed (set DTD_DIR)')
+
+
+@pytest.fixture()
+def no_dtd(monkeypatch, tmp_path):
+    """As on a machine without the DTDs: structure checks only."""
+    monkeypatch.setattr(_server, 'DTD_DIR', str(tmp_path))
+    monkeypatch.setattr(_server, '_DTDS', {})
+
+
 
 GOOD_JATS = b'''<?xml version="1.0" encoding="UTF-8"?>
 <article xmlns:xlink="http://www.w3.org/1999/xlink" dtd-version="1.3">
@@ -41,6 +58,7 @@ def test_health(client):
     assert res.get_json()['tool'] == 'xmlvalidate'
 
 
+@needs_dtd
 def test_complete_jats_passes(client):
     res = validate(client, 'jats', GOOD_JATS)
     assert res.status_code == 200
@@ -75,20 +93,15 @@ def test_missing_title_is_error(client):
 
 
 def test_missing_abstract_only_warns(client):
-    raw = b'''<article dtd-version="1.3"><front>
-      <journal-meta/>
-      <article-meta>
-        <title-group><article-title>T</article-title></title-group>
-        <contrib-group/>
-      </article-meta>
-    </front><body/></article>'''
+    start, end = GOOD_JATS.index(b'<abstract'), GOOD_JATS.index(b'</abstract>') + len(b'</abstract>')
+    raw = GOOD_JATS[:start] + GOOD_JATS[end:]
     body = validate(client, 'jats', raw).get_json()
     assert body['status'] == 'warn'
     assert any(c['code'] == 'missing-abstract' and c['level'] == 'warning'
                for c in body['checks'])
 
 
-def test_graphic_without_href_warns(client):
+def test_graphic_without_href_warns(client, no_dtd):
     raw = GOOD_JATS.replace(b'<graphic xlink:href="fig1.png"/>', b'<graphic/>')
     body = validate(client, 'jats', raw).get_json()
     assert body['status'] == 'warn'
@@ -122,6 +135,7 @@ BOOK = b"""<?xml version="1.0"?>
 <book-back><fn-group><fn id="fn1"><p>Note</p></fn></fn-group></book-back></book>"""
 
 
+@needs_dtd
 def test_bits_book_passes(client):
     res = validate(client, 'bits', BOOK)
     assert res.status_code == 200
@@ -139,3 +153,49 @@ def test_bits_duplicate_ids_fail(client):
     body = validate(client, 'bits', BOOK.replace(b'id="fn1"', b'id="c1"')).get_json()
     assert body['status'] == 'fail'
     assert any(c['code'] == 'duplicate-id' for c in body['checks'])
+
+
+def test_without_the_dtds_it_says_so(client, no_dtd):
+    body = validate(client, 'jats', GOOD_JATS).get_json()
+    assert body['status'] == 'warn'
+    assert any(c['code'] == 'dtd-unavailable' for c in body['checks'])
+
+
+@needs_dtd
+def test_valid_jats_passes_the_dtd(client):
+    body = validate(client, 'jats', GOOD_JATS).get_json()
+    assert body['status'] == 'pass'
+    assert any(c['code'] == 'dtd-valid' and 'Archiving' in c['message'] for c in body['checks'])
+
+
+@needs_dtd
+def test_an_element_the_dtd_does_not_allow_fails(client):
+    raw = GOOD_JATS.replace(b'<body>', b'<body><made-up>x</made-up>')
+    body = validate(client, 'jats', raw).get_json()
+    assert body['status'] == 'fail'
+    assert any(c['code'] == 'dtd-error' and 'made-up' in c['message'] for c in body['checks'])
+
+
+@needs_dtd
+def test_graphic_without_href_breaks_the_dtd(client):
+    raw = GOOD_JATS.replace(b'<graphic xlink:href="fig1.png"/>', b'<graphic/>')
+    body = validate(client, 'jats', raw).get_json()
+    assert body['status'] == 'fail'
+    assert any(c['code'] == 'dtd-error' and 'xlink:href' in c['message'] for c in body['checks'])
+
+
+@needs_dtd
+def test_the_declared_tag_set_picks_the_dtd(client):
+    raw = GOOD_JATS.replace(b'<article', b'<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Publishing DTD with MathML3 v1.3 20210610//EN" "JATS-journalpublishing1-3-mathml3.dtd">\n<article', 1)
+    body = validate(client, 'jats', raw).get_json()
+    # Checked against Journal Publishing (stricter: this sample is not complete enough for it).
+    assert any(c['code'].startswith('dtd-') and 'Journal Publishing' in c['message'] for c in body['checks'])
+
+
+@needs_dtd
+def test_bits_book_is_checked_against_the_bits_dtd(client):
+    body = validate(client, 'bits', BOOK).get_json()
+    assert any(c['code'] == 'dtd-valid' and 'BITS 2.1' in c['message'] for c in body['checks'])
+    bad = validate(client, 'bits', BOOK.replace(b'<book-body>', b'<book-body><p>loose</p>')).get_json()
+    assert bad['status'] == 'fail'
+    assert any(c['code'] == 'dtd-error' for c in bad['checks'])

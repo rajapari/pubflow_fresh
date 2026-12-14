@@ -18,9 +18,10 @@ ET.register_namespace('xlink', XLINK)
 ET.register_namespace('mml', MML)
 
 JATS_DOCTYPES = {
-    'archiving': ('-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.3 20210610//EN', 'JATS-archivearticle1-3.dtd'),
-    'publishing': ('-//NLM//DTD JATS (Z39.96) Journal Publishing DTD v1.3 20210610//EN', 'JATS-journalpublishing1-3.dtd'),
-    'articleauthoring': ('-//NLM//DTD JATS (Z39.96) Article Authoring DTD v1.3 20210610//EN', 'JATS-articleauthoring1-3.dtd'),
+    # MathML 3: what pandoc writes for equations.
+    'archiving': ('-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD with MathML3 v1.3 20210610//EN', 'JATS-archivearticle1-3-mathml3.dtd'),
+    'publishing': ('-//NLM//DTD JATS (Z39.96) Journal Publishing DTD with MathML3 v1.3 20210610//EN', 'JATS-journalpublishing1-3-mathml3.dtd'),
+    'articleauthoring': ('-//NLM//DTD JATS (Z39.96) Article Authoring DTD with MathML3 v1.3 20210610//EN', 'JATS-articleauthoring1-3-mathml3.dtd'),
 }
 BITS_PUBLIC = '-//NLM//DTD BITS Book Interchange DTD v2.1 20220202//EN'
 BITS_SYSTEM = 'BITS-book2-1.dtd'
@@ -102,7 +103,7 @@ def _text_of(el):
 
 # ── Front matter from the record ─────────────────────────
 
-def _contrib_group(people):
+def _contrib_group(people, id_prefix='', inline_aff=False):
     if not people:
         return None
     cg = ET.Element('contrib-group')
@@ -117,14 +118,20 @@ def _contrib_group(people):
         if p.get('given') and p.get('surname'):
             _el(name, 'given-names', p['given'])
         # Only the corresponding author's address goes into the published file.
+        if inline_aff:
+            if p.get('affiliation'):
+                _el(_el(c, 'aff'), 'institution', p['affiliation'])
+            if p.get('corresponding') and p.get('email'):
+                _el(c, 'email', p['email'])
+            continue
         if p.get('corresponding') and p.get('email'):
             _el(c, 'email', p['email'])
         if p.get('affiliation'):
             if p['affiliation'] not in affs:
                 affs.append(p['affiliation'])
-            _el(c, 'xref', ref_type='aff', rid=f'aff{affs.index(p["affiliation"]) + 1}')
+            _el(c, 'xref', ref_type='aff', rid=f'{id_prefix}aff{affs.index(p["affiliation"]) + 1}')
     for i, a in enumerate(affs, 1):
-        aff = _el(cg, 'aff', id=f'aff{i}')
+        aff = _el(cg, 'aff', id=f'{id_prefix}aff{i}')
         _el(aff, 'institution', a)
     return cg
 
@@ -172,6 +179,23 @@ def _pub_date(parent, meta):
     _el(pd, 'year', parts[0])
 
 
+def authoring_front(meta):
+    """The Article Authoring tag set: article metadata only, as an author
+    would write it (no journal, issue or identifiers)."""
+    front = ET.Element('front')
+    am = _el(front, 'article-meta')
+    tg = _el(am, 'title-group')
+    _el(tg, 'article-title', meta.get('title') or 'Untitled')
+    if meta.get('subtitle'):
+        _el(tg, 'subtitle', meta['subtitle'])
+    cg = _contrib_group(meta.get('contributors'), inline_aff=True)
+    if cg is not None:
+        am.append(cg)
+    _permissions(am, meta)
+    _abstract_and_keywords(am, meta)
+    return front
+
+
 def jats_front(meta):
     front = ET.Element('front')
     j = meta.get('journal') or {}
@@ -208,7 +232,7 @@ def jats_front(meta):
     return front
 
 
-def book_meta(meta, tag='book-meta'):
+def book_meta(meta, tag='book-meta', id_prefix=''):
     bm = ET.Element(tag)
     if meta.get('doi'):
         _el(bm, 'book-id', meta['doi'], book_id_type='doi')
@@ -216,7 +240,7 @@ def book_meta(meta, tag='book-meta'):
     _el(tg, 'book-title', meta.get('title') or 'Untitled')
     if meta.get('subtitle'):
         _el(tg, 'subtitle', meta['subtitle'])
-    cg = _contrib_group(meta.get('contributors'))
+    cg = _contrib_group(meta.get('contributors'), id_prefix)
     if cg is not None:
         bm.append(cg)
     _pub_date(bm, meta)
@@ -286,7 +310,7 @@ def _collect_media(tmp, skip):
     return media
 
 
-def text_to_article(content, input_format, tmp, title='', abstract='', strip=True):
+def text_to_article(content, input_format, tmp, title='', abstract='', strip=True, writer='jats_archiving'):
     """Word, ODT, LaTeX or Markdown → a JATS <article> holding only the body
     and back, plus the images found in the file."""
     inp = os.path.join(tmp, 'pubflow-input' + TEXT_INPUTS[input_format])
@@ -300,7 +324,7 @@ def text_to_article(content, input_format, tmp, title='', abstract='', strip=Tru
         ast['blocks'], notes = strip_front_matter(ast['blocks'], title, abstract)
     if not any(b.get('t') != 'Null' for b in ast['blocks']):
         raise ContentError('The manuscript is empty: there is no text to build the master from.')
-    xml, w2 = _run(['pandoc', '-f', 'json', '-t', 'jats_archiving', '-s'], tmp, stdin=json.dumps(ast).encode())
+    xml, w2 = _run(['pandoc', '-f', 'json', '-t', writer, '-s'], tmp, stdin=json.dumps(ast).encode())
     art = parse(xml)
     for g in art.iter():
         href = g.get(f'{{{XLINK}}}href')
@@ -415,7 +439,7 @@ def make_jats(meta, art, flavour='archiving'):
         'dtd-version': '1.3', 'article-type': meta.get('articleType') or 'research-article',
         'xml:lang': meta.get('language') or 'en', '_flavour': flavour,
     })
-    root.append(jats_front(meta))
+    root.append(authoring_front(meta) if flavour == 'articleauthoring' else jats_front(meta))
     body = art.find('body')
     root.append(body if body is not None else ET.Element('body'))
     back = art.find('back')
@@ -456,7 +480,8 @@ def make_book(meta, art):
 
 def make_part(meta, art):
     root = ET.Element('book-part-wrapper', {'dtd-version': '2.1', 'xml:lang': meta.get('language') or 'en'})
-    root.append(book_meta(meta.get('book') or {'title': 'Untitled'}))
+    # The book's people get their own ids: the part has an aff1 too.
+    root.append(book_meta(meta.get('book') or {'title': 'Untitled'}, id_prefix='book-'))
     bp = _el(root, 'book-part', book_part_type=meta.get('partType') or 'chapter', id='part')
     bp.append(part_meta(meta))
     body = art.find('body')
@@ -539,8 +564,10 @@ def build(kind, meta, input_format, content, tmp, flavour='archiving'):
     if flavour not in JATS_DOCTYPES:
         raise ContentError(f'Unknown JATS flavour: {flavour}')
     media, notes, warnings = {}, [], []
+    # Article Authoring writes its body differently (footnotes in the text).
+    writer = 'jats_articleauthoring' if kind == 'jats' and flavour == 'articleauthoring' else 'jats_archiving'
     if input_format in TEXT_INPUTS:
-        art, media, notes, warnings = text_to_article(content, input_format, tmp, meta.get('title', ''), meta.get('abstract', ''))
+        art, media, notes, warnings = text_to_article(content, input_format, tmp, meta.get('title', ''), meta.get('abstract', ''), writer=writer)
     elif input_format == 'xml':
         root = parse(content)
         if root.tag == 'article':
@@ -550,6 +577,8 @@ def build(kind, meta, input_format, content, tmp, flavour='archiving'):
         else:
             raise ContentError(f'<{root.tag}> is neither a JATS article nor a BITS book or fragment.')
         notes.append('Front matter taken from the PubFlow record; the body and back from the file.')
+        if writer != 'jats_archiving':
+            art = _rewrite_body(art, writer, tmp)
     else:
         raise ContentError(f'{input_format} files cannot become a master; use Word, ODT, LaTeX, Markdown or XML.')
     root = make_jats(meta, art, flavour) if kind == 'jats' else make_book(meta, art) if kind == 'book' else make_part(meta, art)
@@ -557,6 +586,21 @@ def build(kind, meta, input_format, content, tmp, flavour='archiving'):
     if problems:
         notes += problems
     return root, media, notes, warnings
+
+
+def _rewrite_body(art, writer, tmp):
+    """Put a body written for one tag set into another, through pandoc."""
+    front = art.find('front')
+    if front is not None:
+        art.remove(front)
+    src = os.path.join(tmp, 'pubflow-body.xml')
+    with open(src, 'w', encoding='utf-8') as fh:
+        fh.write(ET.tostring(art, encoding='unicode'))
+    out, _ = _run(['pandoc', src, '-f', 'jats', '-t', 'json'], tmp)
+    ast = json.loads(out)
+    ast['meta'] = {}
+    xml, _ = _run(['pandoc', '-f', 'json', '-t', writer, '-s'], tmp, stdin=json.dumps(ast).encode())
+    return parse(xml)
 
 
 def check_ids(root):
