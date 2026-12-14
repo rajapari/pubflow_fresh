@@ -1,7 +1,11 @@
 import base64, io, os, re, subprocess, tempfile, zipfile
 from flask import Flask, request, jsonify
 
+import texjail
+
 app = Flask(__name__)
+# Set in the image (start.sh): compiles go through the sandbox launcher.
+JAILED = bool(os.environ.get('TEXJAIL_SOCKET'))
 app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024  # 200MB — ported .cls resources can embed fonts
 
 MAX_UNPACKED_BYTES = 500 * 1024 * 1024
@@ -102,6 +106,8 @@ def _package_versions():
 @app.route('/health')
 def health():
     return jsonify({'status': 'ok', 'engine': 'xelatex', 'engines': ['xelatex', 'lualatex', 'pdflatex'],
+                    # W20: compiles run through the sandbox launcher.
+                    'sandbox': JAILED and os.path.exists(os.environ['TEXJAIL_SOCKET']),
                     'versions': {'lualatex': _first_line(['lualatex', '--version']),
                                  'xelatex': _first_line(['xelatex', '--version']),
                                  'packages': _package_versions()}})
@@ -127,7 +133,8 @@ def compile_latex():
         if not archive and not source.strip():
             return jsonify({'error': 'No LaTeX source provided'}), 400
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # In the image, TMPDIR is the launcher's work area (texjail.py).
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             src_root = os.path.join(tmp, 'src')
             os.makedirs(src_root)
             try:
@@ -146,11 +153,16 @@ def compile_latex():
             stem = os.path.splitext(os.path.basename(tex))[0]
             pdf = os.path.join(work, f'{stem}.pdf')
 
+            def run_tool(tool, timeout):
+                # W20: in the image every step runs as its own user through
+                # the launcher; without it (tests), the same command directly.
+                if JAILED:
+                    return texjail.call(tool, engine, work, tex, timeout)
+                return subprocess.run(texjail.build_command(tool, engine, work, tex),
+                                      capture_output=True, text=True, timeout=timeout, cwd=work)
+
             def run_pass(n):
-                r = subprocess.run(
-                    [engine, '-interaction=nonstopmode', '-halt-on-error',
-                     '-output-directory', work, tex],
-                    capture_output=True, text=True, timeout=240, cwd=work)
+                r = run_tool('engine', 240)
                 logs.append(f'Pass {n}:\n{r.stdout}')
                 return r.returncode == 0
 
@@ -163,7 +175,7 @@ def compile_latex():
             # or every citation renders as [?] and the reference list is empty.
             aux = os.path.join(work, f'{stem}.aux')
             if os.path.exists(aux) and '\\bibdata' in open(aux, encoding='utf-8', errors='ignore').read():
-                b = subprocess.run(['bibtex', stem], capture_output=True, text=True, timeout=120, cwd=work)
+                b = run_tool('bibtex', 120)
                 logs.append(f'BibTeX:\n{b.stdout}{b.stderr}')
                 passes = max(passes, 3)
 

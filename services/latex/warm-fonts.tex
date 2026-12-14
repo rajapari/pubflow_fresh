@@ -1,0 +1,33 @@
+% Builds the read-only LuaLaTeX font cache at image build (W20): compile
+% users cannot write to it, so one job cannot plant code another loads.
+% The preamble is the one in apps/worker/src/lib/latex-source.ts plus the
+% packages Pandoc's template loads; keep them in step (a font missing here
+% still works, it is just loaded more slowly on every compile).
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+\usepackage{unicode-math}
+\usepackage{fontspec}
+\directlua{luaotfload.add_fallback("pubflowfallback", {"DejaVuSerif:mode=harf;", "NotoColorEmoji:mode=harf;"})}
+\setmainfont{Latin Modern Roman}[RawFeature={fallback=pubflowfallback}]
+\usepackage[bidi=basic]{babel}
+\babelprovide[import, main]{english}
+\babelprovide[import, onchar=ids fonts]{tamil}
+\babelprovide[import, onchar=ids fonts]{hindi}
+\babelprovide[import, onchar=ids fonts]{arabic}
+\babelprovide[import, onchar=ids fonts]{chinese}
+\babelprovide[import, onchar=ids fonts]{greek}
+\babelfont[tamil]{rm}[Renderer=HarfBuzz]{Noto Serif Tamil}
+\babelfont[hindi]{rm}[Renderer=HarfBuzz]{Noto Serif Devanagari}
+\babelfont[arabic]{rm}[Renderer=HarfBuzz]{Amiri}
+\babelfont[chinese]{rm}{FandolSong-Regular.otf}
+\babelfont[greek]{rm}{Noto Serif}
+\newcommand\sample{English \textbf{bold} \textit{italic} \textbf{\textit{both}} \textsl{slanted} \textsc{Caps} \texttt{mono} \textsf{sans} \textsf{\textbf{sans}} $x^{2^{y}}_{i_j} + \sum_i y_i$
+தமிழ் \textbf{தமிழ்} \textit{தமிழ்} हिन्दी \textbf{हिन्दी} \textit{हिन्दी} العربية \textbf{العربية} \textit{العربية} اردو
+中文 Ελληνικά \textbf{Ελληνικά} ∑ ★ 😀\par}
+\begin{document}
+% Every size the article and book classes use (footnotes, sub- and
+% superscripts, headings, titles), in each weight and shape.
+{\tiny\sample}{\scriptsize\sample}{\footnotesize\sample}{\small\sample}
+{\normalsize\sample}{\large\sample}{\Large\sample}{\LARGE\sample}{\huge\sample}{\Huge\sample}
+\section{Heading}\subsection{Heading}\paragraph{Heading} Text\footnote{Note \textbf{bold} \textit{italic}.}
+\end{document}

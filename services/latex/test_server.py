@@ -126,7 +126,8 @@ def test_zip_bundle_compiles_main_file_in_subdirectory(client):
     assert res.status_code == 200
     body = res.get_json()
     assert body['metadata']['mainFile'] == 'paper/main.tex'
-    assert client.seen['cmds'][0][-1].replace(os.sep, '/').endswith('paper/main.tex')
+    assert client.seen['cmds'][0][-1] == 'main.tex'
+    assert client.seen['cwd'].replace(os.sep, '/').endswith('paper')
     assert 'figures' in client.seen['resources']
 
 
