@@ -130,6 +130,7 @@ jobs:
         run: |
           python -m pytest services/idml/test_server.py -q
           python -m pytest services/latex/test_server.py -q
+          python -m pytest services/latex/test_texjail.py -q
           python -m pytest services/preflight/test_server.py -q
           python -m pytest services/preflight/test_anonymize.py -q
           python -m pytest services/preflight/test_rules.py -q
@@ -141,6 +142,7 @@ jobs:
           python -m pytest services/xmlvalidate/test_server.py -q
           python -m pytest services/xmlvalidate/test_rules.py -q
           python -m pytest services/pandoc/test_server.py -q
+          python -m pytest services/pandoc/test_safety.py -q
 
   # X6: the language test sets (English, Tamil, Hindi, Arabic, Urdu,
   # Indonesian) run through the real Pandoc, LaTeX and validation services,
@@ -149,7 +151,7 @@ jobs:
   # from apps/worker/test/golden/expected; approving a change means running
   # `pnpm golden:approve` locally and committing the new expected files.
   golden:
-    name: Language golden files
+    name: Language golden files and sandbox
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -184,6 +186,22 @@ jobs:
           done
 
       - run: pnpm test:golden
+
+      # W20: a LaTeX file or manuscript that tries to read the server's or
+      # another job's files, or the network, fails safely.
+      - name: Sandbox checks against the running services
+        run: |
+          pip install pytest
+          SANDBOX_LIVE=1 python -m pytest services/test_sandbox_live.py -q
+
+      # These need the pandoc binary, so they run inside its container (on
+      # the runner they are skipped).
+      - name: Pandoc service tests in the pandoc container
+        run: |
+          for f in services/pandoc/test_server.py services/pandoc/test_content.py services/pandoc/test_safety.py; do
+            docker cp "$f" pubflow_pandoc:/tmp/
+          done
+          docker exec pubflow_pandoc sh -c 'pip install -q --target /tmp/pt pytest && cd /tmp && cp /app/*.py . 2>/dev/null; cp -r /app/csl . && PYTHONPATH=/tmp/pt python -m pytest -q -p no:cacheprovider test_server.py test_content.py test_safety.py'
 
       - name: Keep this run's outputs for comparison
         if: failure()
