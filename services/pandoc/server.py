@@ -125,6 +125,12 @@ def convert():
             return jsonify({'error': 'resources must be an object'}), 400
         if in_fmt not in PANDOC_FROM:
             return jsonify({'error': f'Unsupported input format: {in_fmt}'}), 400
+        # Everything a request can get wrong is refused before any conversion runs.
+        if cover and out_fmt == 'epub' and str(cover.get('ext', '')).lower() not in COVER_EXT:
+            return jsonify({'error': f'EPUB cover must be one of {sorted(COVER_EXT)}'}), 400
+        for key in variables:
+            if not VARIABLE_KEY.match(str(key)):
+                return jsonify({'error': f'Invalid template variable name: {key}'}), 400
         in_ext  = FORMAT_EXT.get(in_fmt,'.bin')
         out_ext = FORMAT_EXT.get(out_fmt,'.txt')
 
@@ -166,8 +172,6 @@ def convert():
             cmd = ['pandoc', '-f', 'json', '-t', writer, '-o', out, '--standalone']
             if cover and out_fmt == 'epub':
                 ext = str(cover.get('ext', '')).lower()
-                if ext not in COVER_EXT:
-                    return jsonify({'error': f'EPUB cover must be one of {sorted(COVER_EXT)}'}), 400
                 cover_path = os.path.join(tmp, f'pubflow-cover{ext}')
                 with open(cover_path, 'wb') as fh:
                     fh.write(base64.b64decode(cover.get('content', '')))
