@@ -5,7 +5,7 @@
 // again updates what it created instead of duplicating it.
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
-import { router, chiefEditorProcedure } from '../trpc/procedures.js'
+import { router, importProcedure } from '../trpc/procedures.js'
 import {
   IMPORT_SOURCES, IMPORT_SOURCE_LABELS, ImportMappingSchema, ImportStructureSchema, EXAMPLE_IMPORT_MAPPING,
   startableWorkflows, stageOf, workflowFor,
@@ -111,17 +111,17 @@ async function targetType(prisma: PrismaClient, tenantId: string, publicationId?
 }
 
 export const structureImportRouter = router({
-  formats: chiefEditorProcedure.query(() => ({
+  formats: importProcedure.query(() => ({
     sources: IMPORT_SOURCES.map(key => ({ key, label: IMPORT_SOURCE_LABELS[key] })),
     exampleMapping: EXAMPLE_IMPORT_MAPPING,
   })),
 
   // ── Field mappings for a publisher's own XML ──
-  mappings: chiefEditorProcedure.query(async ({ ctx }): Promise<Array<{ id: string; name: string; mapping: ImportMapping }>> => {
+  mappings: importProcedure.query(async ({ ctx }): Promise<Array<{ id: string; name: string; mapping: ImportMapping }>> => {
     const rows = await ctx.prisma.importMapping.findMany({ where: { tenantId: ctx.user.tenantId }, orderBy: { name: 'asc' } })
     return rows.map(r => ({ id: r.id, name: r.name, mapping: r.mapping as unknown as ImportMapping }))
   }),
-  saveMapping: chiefEditorProcedure
+  saveMapping: importProcedure
     .input(z.object({ name: z.string().trim().min(1).max(100), mapping: ImportMappingSchema }))
     .mutation(async ({ ctx, input }) => {
       const row = await ctx.prisma.importMapping.upsert({
@@ -131,7 +131,7 @@ export const structureImportRouter = router({
       })
       return { id: row.id }
     }),
-  removeMapping: chiefEditorProcedure
+  removeMapping: importProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
       await ctx.prisma.importMapping.deleteMany({ where: { id: input.id, tenantId: ctx.user.tenantId } })
@@ -139,7 +139,7 @@ export const structureImportRouter = router({
     }),
 
   /** Read the files and show what would be created. Saves nothing. */
-  preview: chiefEditorProcedure
+  preview: importProcedure
     .input(z.object({
       files: FilesSchema,
       publicationId: z.string().uuid().optional(),
@@ -174,7 +174,7 @@ export const structureImportRouter = router({
     }),
 
   /** Create (or update) what the corrected preview shows. */
-  commit: chiefEditorProcedure
+  commit: importProcedure
     .input(z.object({
       publicationId: z.string().uuid().optional(),
       newPublication: z.object({
@@ -200,6 +200,14 @@ export const structureImportRouter = router({
       if (input.newPublication?.publisherId) {
         const pubr = await prisma.publisher.findFirst({ where: { id: input.newPublication.publisherId, tenantId: user.tenantId } })
         if (!pubr) throw new TRPCError({ code: 'NOT_FOUND', message: 'Publisher not found' })
+      }
+      // A publisher manager (X5) creates publications only in a publisher
+      // they manage; existing ones are already limited by the scoped client.
+      if (user.role === 'PUBLISHER_MANAGER' && input.newPublication) {
+        const managed = await prisma.roleAssignment.findFirst({
+          where: { userId: user.id, tenantId: user.tenantId, publisherId: input.newPublication.publisherId ?? '__none__' },
+        })
+        if (!managed) throw new TRPCError({ code: 'FORBIDDEN', message: 'Choose one of the publishers you manage for the new publication.' })
       }
       // The client's view of accounts and existing items is re-checked here.
       await annotate(prisma, user.tenantId, s, true)

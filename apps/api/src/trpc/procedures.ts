@@ -6,7 +6,7 @@ import { hideBotReports } from '../lib/author-view.js'
 import { auditMutation } from '../lib/audit.js'
 import type { UserRole } from '@pubflow/types'
 import {
-  hasMinRole, isProductionManager, isSetupManager, isEditorialStaff, isIntegrityStaff,
+  UPLOAD_RIGHTS, hasMinRole, isProductionManager, isSetupManager, isEditorialStaff, isIntegrityStaff,
   isFinanceStaff, isMarketingStaff, isStatsViewer,
 } from '@pubflow/types'
 
@@ -94,8 +94,10 @@ export const productionProcedure  = t.procedure.use(inGroup(isProductionManager,
 // Publisher/journal production setup (templates, covers, settings, files).
 export const setupProcedure       = t.procedure.use(inGroup(isSetupManager, 'production setup'))
 // Publisher-side production only (issues, publishing order): not a vendor.
+// A book's project editor (X5) works on their book, not on journal issues.
 export const inHouseProductionProcedure = productionProcedure.use(({ ctx, next }) => {
-  if (ctx.user.vendorId) throw new TRPCError({ code: 'FORBIDDEN', message: 'Issues are managed by the publisher' })
+  if (ctx.user.vendorId || ctx.user.role === 'PROJECT_EDITOR')
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Issues are managed by the publisher' })
   return next({ ctx })
 })
 // Peer-review workflow: screening, reviewer assignment and chasing, reading
@@ -106,6 +108,9 @@ export const integrityProcedure   = t.procedure.use(inGroup(isIntegrityStaff, 'r
 export const financeProcedure     = t.procedure.use(inGroup(isFinanceStaff, 'finance'))
 export const marketingProcedure   = t.procedure.use(inGroup(isMarketingStaff, 'marketing'))
 export const statsProcedure       = t.procedure.use(inGroup(isStatsViewer, 'statistics'))
+// Bulk import (Settings › Import structure): the roles UPLOAD_RIGHTS lets
+// (X5). A publisher manager imports into their own publishers only.
+export const importProcedure      = t.procedure.use(inGroup(r => UPLOAD_RIGHTS[r as UserRole]?.bulkImport === true, 'bulk import'))
 // Moving a submission along (advanceStatus): production staff within
 // production, the editorial office within screening/peer review.
 export const workflowProcedure    = t.procedure.use(inGroup(r => isProductionManager(r) || isEditorialStaff(r), 'workflow'))

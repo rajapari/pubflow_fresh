@@ -6,6 +6,10 @@
 //   * GUEST_EDITOR                  → only papers submitted to the special
 //                                     issues they guest-edit, never ones they
 //                                     wrote or are listed on as co-author
+//   * book and publisher roles (X5) → only what they are assigned to (a
+//                                     publisher, a series, a book and its
+//                                     chapters, a chapter), at the stages
+//                                     their rule allows (book-roles.ts)
 //
 // Rather than trusting every procedure to remember an extra filter, these
 // users get a Prisma client that ANDs the scope into every query on
@@ -14,7 +18,7 @@
 // so lookups come back NOT_FOUND. Everyone else gets the plain client.
 import { TRPCError } from '@trpc/server'
 import type { PrismaClient, Prisma } from '@pubflow/db'
-import { PRODUCTION_STATUSES, type AuthUser } from '@pubflow/types'
+import { BOOK_WORKFLOW_KEYS, PRODUCTION_STATUSES, ROLE_RULES, isBookRole, type AuthUser } from '@pubflow/types'
 
 /** Submissions (in a tenant) that list this email as a co-author. */
 export async function coAuthoredSubmissionIds(prisma: PrismaClient, tenantId: string, email: string): Promise<string[]> {
@@ -47,6 +51,7 @@ export async function accessScopeFor(prisma: PrismaClient, user: AuthUser): Prom
       productionOnly: true,
     }
   }
+  if (isBookRole(user.role)) return bookRoleScope(prisma, user)
   if (user.role === 'GUEST_EDITOR') {
     const coAuthored = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
     return {
@@ -59,6 +64,40 @@ export async function accessScopeFor(prisma: PrismaClient, user: AuthUser): Prom
     }
   }
   return null
+}
+
+/** The works a book or publisher-level role reaches: those of the
+ *  publishers, series (publications) and books or chapters it is assigned
+ *  to, a book's chapters included, at the stages its rule allows. No
+ *  assignment, nothing. */
+async function bookRoleScope(prisma: PrismaClient, user: AuthUser): Promise<AccessScope> {
+  const rule = ROLE_RULES[user.role as keyof typeof ROLE_RULES]
+  const rows = await prisma.roleAssignment.findMany({
+    where: { userId: user.id, tenantId: user.tenantId },
+    select: { publisherId: true, publicationId: true, submissionId: true },
+  })
+  const ids = (k: 'publisherId' | 'publicationId' | 'submissionId') => rows.map(r => r[k]).filter((x): x is string => !!x)
+  const publishers = ids('publisherId'), publications = ids('publicationId'), works = ids('submissionId')
+  const reach: Prisma.SubmissionWhereInput[] = []
+  if (publishers.length) reach.push({ publication: { publisherId: { in: publishers } } })
+  if (publications.length) reach.push({ publicationId: { in: publications } })
+  if (works.length) reach.push({ id: { in: works } }, { parentId: { in: works } })
+  // A chapter author is also the author of the chapters they started.
+  if (user.role === 'CHAPTER_AUTHOR') reach.push({ authorId: user.id })
+  const submission: Prisma.SubmissionWhereInput = {
+    OR: reach.length ? reach : [{ id: { in: [] } }],
+    ...(rule.works === 'books' ? { workflowKey: { in: [...BOOK_WORKFLOW_KEYS] } } : {}),
+    ...(rule.stages !== 'all' ? { status: { in: [...rule.stages] as never } } : {}),
+  }
+  const pubReach: Prisma.PublicationWhereInput[] = []
+  if (publishers.length) pubReach.push({ publisherId: { in: publishers } })
+  if (publications.length) pubReach.push({ id: { in: publications } })
+  if (works.length) pubReach.push({ submissions: { some: { OR: [{ id: { in: works } }, { parentId: { in: works } }] } } })
+  return {
+    submission,
+    publication: { OR: pubReach.length ? pubReach : [{ id: { in: [] } }] },
+    productionOnly: rule.productionOnly,
+  }
 }
 
 // Models whose rows belong to one submission via a `submission` relation.

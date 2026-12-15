@@ -197,7 +197,7 @@ export const publisherRouter = router({
     .input(z.object({ publicationId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       const { prisma, user } = ctx
-      if (['AUTHOR', 'READER', 'PEER_REVIEWER'].includes(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
+      if (['AUTHOR', 'READER', 'PEER_REVIEWER', 'CHAPTER_AUTHOR'].includes(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
       const { settings, source, publisher } = await journalProductionSettings(prisma, user.tenantId, input.publicationId)
       return { settings, source, publisher }
     }),

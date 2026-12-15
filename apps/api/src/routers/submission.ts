@@ -10,8 +10,13 @@ import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
 import {
   QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff, hasMinRole,
-  type LicenseTypeValue,
+  ROLE_RULES, isBookRole, type LicenseTypeValue,
 } from '@pubflow/types'
+
+// Book roles that work on other people's books and never start one (X5).
+const NON_WRITING_BOOK_ROLES: readonly string[] = [
+  'SERIES_EDITOR', 'CHAPTER_AUTHOR', 'PROJECT_EDITOR', 'INDEXER', 'COVER_DESIGNER', 'RIGHTS_PERMISSIONS_MANAGER', 'ROYALTIES_MANAGER',
+]
 import { journalProductionSettings } from '../lib/production-scope.js'
 
 // Authors may only choose a licence the journal offers (production setup ›
@@ -112,7 +117,7 @@ async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publ
 }
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { starterParagraphs, starterBodyXml, STARTER_STYLES_XML, type StarterParagraph } from '../lib/starter-docs.js'
-import { authorMayWrite, canAccessManuscript, canCoAuthorEdit, coAuthorAccess, isOwnPaper, reviewsForAuthor } from '../lib/submission-access.js'
+import { authorMayWrite, canAccessManuscript, canCoAuthorEdit, coAuthorAccess, isOwnPaper, mayUploadManuscript, reviewsForAuthor } from '../lib/submission-access.js'
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
@@ -353,6 +358,10 @@ export const submissionRouter = router({
       // otherwise they only see it through coauthor.* (no reviews/decisions).
       const myAccess = sub.authorId === user.id ? null : await coAuthorAccess(prisma, user, sub.id)
       if (['AUTHOR', 'CO_AUTHOR'].includes(user.role) && sub.authorId !== user.id && !myAccess) throw new TRPCError({ code: 'FORBIDDEN' })
+      // A royalties manager sees the books and their people, not the files
+      // and history of the work (X5).
+      if (user.role === 'ROYALTIES_MANAGER')
+        return { ...sub, manuscripts: [], reviews: [], assets: [], outputs: [], decisions: [], workflowLogs: [] }
 
       // Same boundary as submission.list: a reviewer may only open a
       // submission they were actually assigned to review, never any paper
@@ -384,6 +393,10 @@ export const submissionRouter = router({
     .input(CreateSubmissionSchema)
     .mutation(async ({ ctx, input }) => {
       const { user, prisma } = ctx
+      // Book roles that don't write (X5) don't start works; a chapter
+      // author writes the chapters they are given.
+      if (NON_WRITING_BOOK_ROLES.includes(user.role))
+        throw new TRPCError({ code: 'FORBIDDEN', message: `A ${ROLE_RULES[user.role as keyof typeof ROLE_RULES].label.toLowerCase()} does not start submissions` })
       const pub = await prisma.publication.findFirst({
         where: { id: input.publicationId, tenantId: user.tenantId },
       })
@@ -756,8 +769,8 @@ export const submissionRouter = router({
         include: { publication: { select: { title: true, publisher: { select: { name: true } } } } },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
-      if (!isEditorialRole && sub.authorId !== user.id && !(await canCoAuthorEdit(prisma, user, sub))) {
+      // Who may upload a new version at which stage: UPLOAD_RIGHTS (X5).
+      if (!(await mayUploadManuscript(prisma, user, sub))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload a manuscript for this submission' })
       }
 
@@ -800,8 +813,7 @@ export const submissionRouter = router({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND', message: 'Submission not found' })
-      const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
-      if (!isEditorialRole && sub.authorId !== user.id && !(await canCoAuthorEdit(prisma, user, sub))) {
+      if (!(await mayUploadManuscript(prisma, user, sub))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to confirm an upload for this submission' })
       }
 
@@ -889,7 +901,10 @@ export const submissionRouter = router({
       const isEditorialRole = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR', 'COPY_EDITOR', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role)
       const def = workflowFor(sub.workflowKey)
       const here = stageOf(def, sub.status)
+      // A book role (X5) writes where UPLOAD_RIGHTS lets it: a volume
+      // editor's front matter, a chapter author's chapter.
       const mayWrite = sub.authorId === user.id || (await canCoAuthorEdit(prisma, user, sub))
+        || (isBookRole(user.role) && (await mayUploadManuscript(prisma, user, sub)))
       if (!isEditorialRole && (!mayWrite || !here?.startsManuscript)) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Can only open the editor for your own DRAFT submissions' })
       }
@@ -1086,7 +1101,9 @@ export const submissionRouter = router({
         (user.role === 'ARTWORK_EDITOR'    && ['ARTWORK_PROCESSING'].includes(sub.status)) ||
         (user.role === 'TYPESETTER'        && TYPESETTER_STATUSES.includes(sub.status)) ||
         (['SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && editorStage) ||
-        (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status))
+        (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status)) ||
+        // Book and publisher roles (X5): where UPLOAD_RIGHTS lets them write.
+        (isBookRole(user.role) && (await mayUploadManuscript(prisma, user, sub)))
 
       // Get the latest manuscript
       const manuscript = await prisma.manuscript.findFirst({
@@ -1383,6 +1400,11 @@ export const submissionRouter = router({
       // peer review only, never production.
       if (['MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && phase !== 'editorial')
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Production is handled by the production team' })
+      // Book and publisher roles (X5) move works only through the phases
+      // their rule names: a volume editor through review, a project editor
+      // through production.
+      if (isBookRole(user.role) && !(phase && (ROLE_RULES[user.role].moves as readonly string[]).includes(phase)))
+        throw new TRPCError({ code: 'FORBIDDEN', message: `A ${ROLE_RULES[user.role].label.toLowerCase()} cannot move this work on at this stage` })
       // Accept / reject / revise are editorial decisions: chief editors record
       // them with makeDecision. This used to let anyone who could advance a
       // submission jump PEER_REVIEW → ACCEPTED/REJECTED without one.

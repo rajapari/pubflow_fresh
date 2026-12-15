@@ -26,7 +26,7 @@ export const coauthorRouter = router({
   mine: protectedProcedure.query(async ({ ctx }) => {
     const ids = await coAuthoredSubmissionIds(ctx.prisma, ctx.user.tenantId, ctx.user.email)
     if (!ids.length) return []
-    const mayOpen = ['AUTHOR', 'CO_AUTHOR'].includes(ctx.user.role)
+    const mayOpen = ['AUTHOR', 'CO_AUTHOR', 'CHAPTER_AUTHOR'].includes(ctx.user.role)
     const rows = await ctx.prisma.submission.findMany({
       where: {
         id: { in: ids }, tenantId: ctx.user.tenantId,

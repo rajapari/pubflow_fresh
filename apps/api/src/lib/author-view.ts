@@ -11,7 +11,8 @@ const REPORT_FIELDS = new Set([
   'screeningReport', 'similarityReport', 'referenceReport', 'integrityReport', 'qualityReport', 'rebuttalReport', 'complianceReport', 'dataAvailabilityReport',
   'licenseReport', 'permissionsReport', 'promoKit', 'archivalReport', 'anonymization', 'botReport', 'referenceStyle', 'layoutReport', 'accessibilityReport',
 ])
-const NO_REPORT_ROLES = new Set(['AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'READER'])
+// A chapter author is an author; a series editor reads, as a reader (X5).
+const NO_REPORT_ROLES = new Set(['AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'READER', 'CHAPTER_AUTHOR', 'SERIES_EDITOR'])
 
 interface LogRow { fromStatus?: string | null; toStatus?: string; performedBy?: string | null; note?: string | null }
 

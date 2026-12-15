@@ -16,7 +16,8 @@ import { checkManuscript, minioReader } from '../lib/file-inspect.js'
 import { queueMasterBuild } from '../lib/content-master.js'
 
 // The typesetting page's people: the role named after the stage included.
-const PRODUCTION_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER']
+const PRODUCTION_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER',
+  'PUBLISHER_MANAGER', 'PROJECT_EDITOR']
 const MAX_EDIT_BYTES = 100 * 1024 * 1024
 
 type MasterRow = {

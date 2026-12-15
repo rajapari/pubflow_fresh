@@ -1,6 +1,9 @@
 import { TRPCError } from '@trpc/server'
 import type { PrismaClient } from '@pubflow/db'
-import { NO_SUBMISSION_LIST_ROLES, authorWritesAt, workflowFor, type AuthUser } from '@pubflow/types'
+import {
+  NO_SUBMISSION_LIST_ROLES, ROLE_RULES, UPLOAD_RIGHTS, authorWritesAt, isAuthorRole, isBookRole, mayUploadVersion,
+  workflowFor, type AuthUser,
+} from '@pubflow/types'
 import { coAuthoredSubmissionIds } from './access-scope.js'
 
 export type CoAuthorLevel = 'VIEW' | 'EDIT'
@@ -13,7 +16,7 @@ export type CoAuthorLevel = 'VIEW' | 'EDIT'
 export async function coAuthorAccess(
   prisma: PrismaClient, user: Pick<AuthUser, 'role' | 'email' | 'tenantId'>, submissionId: string,
 ): Promise<CoAuthorLevel | null> {
-  if (!['AUTHOR', 'CO_AUTHOR'].includes(user.role)) return null
+  if (!['AUTHOR', 'CO_AUTHOR', 'CHAPTER_AUTHOR'].includes(user.role)) return null
   const grant = await prisma.coAuthorAccess.findUnique({
     where: { submissionId_email: { submissionId, email: user.email.trim().toLowerCase() } },
   })
@@ -82,8 +85,11 @@ export async function canAccessManuscript(
   submission: { id: string; authorId: string },
 ): Promise<boolean> {
   if (submission.authorId === user.id) return true
+  // Book and publisher roles (X5) reach only their assigned works (the
+  // scoped client found this one); some never open manuscripts.
+  if (isBookRole(user.role)) return ROLE_RULES[user.role].manuscripts
   // Listed co-authors may read the paper they're confirming authorship of.
-  if (['AUTHOR', 'CO_AUTHOR'].includes(user.role)) {
+  if (isAuthorRole(user.role)) {
     const ids = await coAuthoredSubmissionIds(prisma, user.tenantId, user.email)
     return ids.includes(submission.id)
   }
@@ -99,4 +105,20 @@ export async function canAccessManuscript(
   // Every other role (editors, copy editor, artwork editor, typesetter,
   // proof reader, super admin) is tenant staff with legitimate access.
   return true
+}
+
+/**
+ * May this user upload a new manuscript version now? The rights per role
+ * are listed once, in UPLOAD_RIGHTS (book-roles.ts); this adds who the
+ * user is: the submitting author for their own work, a co-author with
+ * edit access, staff, or a book role within its assignments (the scoped
+ * client only finds assigned works).
+ */
+export async function mayUploadManuscript(
+  prisma: PrismaClient, user: AuthUser, sub: { id: string; authorId: string; status: string; workflowKey?: string | null },
+): Promise<boolean> {
+  if (sub.authorId === user.id) return true
+  if (isBookRole(user.role)) return mayUploadVersion(user.role, sub.status, authorMayWrite(sub))
+  if (!isAuthorRole(user.role) && UPLOAD_RIGHTS[user.role].newVersion === 'any') return true
+  return canCoAuthorEdit(prisma, user, sub)
 }

@@ -31,6 +31,7 @@ import { auditRouter } from './audit.js'
 import { integrationRouter } from './integration.js'
 import { toolRouter } from './tool.js'
 import { structureImportRouter } from './structureImport.js'
+import { roleAssignmentRouter } from './roleAssignment.js'
 
 export const appRouter = router({
   analytics:   analyticsRouter,
@@ -51,6 +52,7 @@ export const appRouter = router({
   styleProfile: styleProfileRouter,
   layoutTemplate: layoutTemplateRouter,
   editorial: editorialRouter,
+  roleAssignment: roleAssignmentRouter,
   publisher: publisherRouter,
   setupFile: setupFileRouter,
   vendor: vendorRouter,

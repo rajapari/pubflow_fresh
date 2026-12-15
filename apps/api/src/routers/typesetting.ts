@@ -11,7 +11,11 @@ const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 
 // TYPESETTER (50) — but this whole page/queue exists FOR typesetters. Using
 // protectedProcedure + this explicit list instead of editorProcedure lets
 // the role actually named after the stage use its own dedicated queue.
-const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER']
+const TYPESETTING_ROLES = ['TYPESETTER', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'SUPER_ADMIN', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER',
+  'PUBLISHER_MANAGER', 'PROJECT_EDITOR']
+// Who may look at typeset outputs: the above, and an indexer working on a
+// book's page proofs (X5).
+const OUTPUT_READERS = [...TYPESETTING_ROLES, 'INDEXER']
 
 // Typesetting never produces DOCX (see triggerJob's outputFormat enum).
 // DOCX outputs are leftovers from the retired upload "normalisation" job,
@@ -85,6 +89,10 @@ export const typeSettingRouter = router({
     .input(z.object({ submissionId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       const { user, prisma } = ctx
+      // Production staff only: this used to list any paper's typeset
+      // outputs to anyone in the organisation, authors included.
+      if (!OUTPUT_READERS.includes(user.role))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only production staff see typeset outputs here' })
       const sub = await prisma.submission.findFirst({
         where: { id: input.submissionId, tenantId: user.tenantId },
       })
@@ -246,6 +254,8 @@ export const typeSettingRouter = router({
     .input(z.object({ outputId: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       const { user, prisma, minio } = ctx
+      if (!OUTPUT_READERS.includes(user.role))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only production staff download typeset outputs here' })
       const output = await prisma.output.findFirst({
         where:   { id: input.outputId, submission: { tenantId: user.tenantId } },
         include: { submission: { select: { tenantId: true } } },

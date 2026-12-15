@@ -8,7 +8,9 @@ import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-i
 import { dispatchCopyEditStyleBot, dispatchStageBots } from '../lib/bot-dispatch.js'
 import { defaultStyleProfile } from '../lib/production-scope.js'
 
-const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'VENDOR_MANAGER'] as const
+// A book's project editor and the publisher manager (X5) run copyediting
+// for the works they are assigned to.
+const COPY_EDITOR_ROLES = ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'COPY_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER', 'PUBLISHER_MANAGER', 'PROJECT_EDITOR'] as const
 
 // The approved file becomes the manuscript that gets typeset, so only formats
 // typesetting can read are accepted (it can't use .doc, .rtf or PDF).

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { router, protectedProcedure, productionProcedure, inHouseProductionProcedure, chiefEditorProcedure } from '../trpc/procedures.js'
-import { QUEUES, NO_SUBMISSION_LIST_ROLES, IssueCoverJobSchema, workflowFor } from '@pubflow/types'
+import { BOOK_ROLES, QUEUES, NO_SUBMISSION_LIST_ROLES, IssueCoverJobSchema, workflowFor } from '@pubflow/types'
 import { articleUrl } from '../lib/public-url.js'
 import { crossrefDeposit, type CrossRefArticle } from '../lib/crossref.js'
 import { pmcDeposit } from '../lib/pubmed.js'
@@ -14,7 +14,10 @@ import { publishValidationProblems } from '../lib/proof-gates.js'
 // ones included) are for the publisher's own staff, not vendors. Authors, reviewers and guest editors
 // (whose access is limited to their own special issue) are kept out; guest
 // editors use myGuestIssues instead.
-const NO_ISSUE_CONTENTS = new Set<string>([...NO_SUBMISSION_LIST_ROLES, 'AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'GUEST_EDITOR'])
+// Journal issues are not book work: of the book roles (X5) only the
+// publisher manager reads them.
+const NO_ISSUE_CONTENTS = new Set<string>([...NO_SUBMISSION_LIST_ROLES, 'AUTHOR', 'CO_AUTHOR', 'PEER_REVIEWER', 'GUEST_EDITOR',
+  ...BOOK_ROLES.filter(r => r !== 'PUBLISHER_MANAGER')])
 function assertIssueReader(user: { role: string; vendorId?: string | null }) {
   if (user.vendorId || NO_ISSUE_CONTENTS.has(user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
 }

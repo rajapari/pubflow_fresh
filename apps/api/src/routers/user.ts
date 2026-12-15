@@ -35,7 +35,9 @@ export const userRouter = router({
       // Staff pickers only. Authors, reviewers and non-editorial roles don't
       // get a directory of everyone's emails; vendor staff see their own
       // colleagues only.
-      if (['AUTHOR', 'CO_AUTHOR', 'READER', 'PEER_REVIEWER', 'FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER'].includes(ctx.user.role))
+      // Of the book roles (X5), only those that assign people get a picker.
+      if (['AUTHOR', 'CO_AUTHOR', 'READER', 'PEER_REVIEWER', 'FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER',
+           'CHAPTER_AUTHOR', 'SERIES_EDITOR', 'INDEXER', 'COVER_DESIGNER', 'RIGHTS_PERMISSIONS_MANAGER', 'ROYALTIES_MANAGER'].includes(ctx.user.role))
         return []
       if (ctx.user.vendorId) where['vendorId'] = ctx.user.vendorId
 

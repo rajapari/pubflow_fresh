@@ -136,7 +136,9 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
         const realmRoles = (payload['realm_access'] as { roles?: string[] } | undefined)?.roles ?? []
         const ROLE_PRIORITY = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','PRODUCTION_EDITOR',
           'VENDOR_MANAGER','COPY_EDITOR','ARTWORK_EDITOR','TYPESETTER','GUEST_EDITOR','RESEARCH_INTEGRITY_OFFICER',
-          'PROOF_READER','FINANCE_MANAGER','MARKETING_MANAGER','PEER_REVIEWER','BOARD_MEMBER','AUTHOR','CO_AUTHOR','READER']
+          'PROOF_READER','FINANCE_MANAGER','MARKETING_MANAGER','PEER_REVIEWER','BOARD_MEMBER','AUTHOR','CO_AUTHOR','READER',
+          'PUBLISHER_MANAGER','PROJECT_EDITOR','ACQUISITIONS_EDITOR','VOLUME_EDITOR','INDEXER','COVER_DESIGNER',
+          'RIGHTS_PERMISSIONS_MANAGER','ROYALTIES_MANAGER','SERIES_EDITOR','CHAPTER_AUTHOR']
         const role = ROLE_PRIORITY.find(r => realmRoles.includes(r)) ?? 'AUTHOR'
 
         // Check if a DB user already exists for this email (keycloakId may have changed

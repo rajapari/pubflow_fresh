@@ -18,7 +18,11 @@ function assertAcceptedType(assetType: AssetType, mimeType: string, filename: st
   }
 }
 
-const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER']
+// Production managers include a book's project editor and the publisher
+// manager (X5); a cover designer and a rights manager see the files of the
+// books they are assigned to (the scoped client finds only those).
+const ASSET_EDITOR_ROLES = ['SUPER_ADMIN', 'ARTWORK_EDITOR', 'SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER',
+  'PUBLISHER_MANAGER', 'PROJECT_EDITOR', 'COVER_DESIGNER', 'RIGHTS_PERMISSIONS_MANAGER']
 
 /** Drop notes that no longer apply, keeping everything else. */
 function metadataWithout(metadata: Prisma.JsonValue, ...keys: string[]): Prisma.InputJsonValue {
@@ -88,8 +92,13 @@ export const assetRouter = router({
       })
       if (!submission) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      // Only author and artwork editor can upload
-      if (submission.authorId !== ctx.user.id && ctx.user.role !== 'ARTWORK_EDITOR' && ctx.user.role !== 'SUPER_ADMIN'
+      // The author, the artwork editor and a book's project editor upload;
+      // a cover designer uploads covers only (X5), at any stage they work on.
+      const coverDesigner = ctx.user.role === 'COVER_DESIGNER'
+      if (coverDesigner && input.assetType !== 'COVER')
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'A cover designer uploads covers only' })
+      if (submission.authorId !== ctx.user.id && !coverDesigner
+          && !['ARTWORK_EDITOR', 'SUPER_ADMIN', 'PROJECT_EDITOR', 'PUBLISHER_MANAGER'].includes(ctx.user.role)
           && (await coAuthorAccess(ctx.prisma, ctx.user, submission.id)) !== 'EDIT') {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload assets for this submission' })
       }
@@ -101,7 +110,7 @@ export const assetRouter = router({
       // (manuscript delivery, the editing rounds, a volume's front matter).
       const UPLOAD_STATUSES = ['DRAFT', 'SUBMITTED', 'ACCEPTED', 'ARTWORK_PROCESSING']
       const bookWriting = (workflowFor(submission.workflowKey).publicationTypes as readonly string[]).includes('BOOK') && authorMayWrite(submission)
-      if (!UPLOAD_STATUSES.includes(submission.status) && !bookWriting) {
+      if (!UPLOAD_STATUSES.includes(submission.status) && !bookWriting && !coverDesigner) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Asset upload not allowed while submission is ${submission.status}` })
       }
       assertAcceptedType(input.assetType, input.mimeType, input.filename)
@@ -408,7 +417,10 @@ export const assetRouter = router({
   clearPermission: protectedProcedure
     .input(z.object({ submissionId: z.string().uuid(), key: z.string().max(64), cleared: z.boolean(), note: z.string().max(500).optional() }))
     .mutation(async ({ ctx, input }) => {
-      if (!isEditorialStaff(ctx.user.role) && !isProductionManager(ctx.user.role)) throw new TRPCError({ code: 'FORBIDDEN' })
+      // The editorial office and production, and a rights and permissions
+      // manager (X5) for their publisher's works.
+      if (!isEditorialStaff(ctx.user.role) && !isProductionManager(ctx.user.role) && ctx.user.role !== 'RIGHTS_PERMISSIONS_MANAGER')
+        throw new TRPCError({ code: 'FORBIDDEN' })
       const sub = await ctx.prisma.submission.findFirst({
         where: { id: input.submissionId, tenantId: ctx.user.tenantId, authorId: { not: ctx.user.id } },
         select: { id: true, status: true, permissionsReport: true },
