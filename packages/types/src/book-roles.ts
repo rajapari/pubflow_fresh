@@ -143,7 +143,24 @@ export type UploadRight = {
   onBehalf: boolean
   /** Bulk import (Settings › Import structure). */
   bulkImport: boolean
+  /** In these workflow phases a new version waits for a production
+   *  editor or publisher manager to approve it (MANUSCRIPT_APPROVER_ROLES)
+   *  before it replaces the manuscript in use. */
+  approvalIn?: readonly WorkflowPhase[]
 }
+
+/** Once a work is in production (with the vendor, from copyediting on) or
+ *  closed, the author's side cannot replace the manuscript on their own:
+ *  the publisher's production editor or publisher manager approves the new
+ *  version first (user decision 2026-12-15). */
+export const AUTHOR_APPROVAL_PHASES: readonly WorkflowPhase[] = ['production', 'closed']
+
+/** Who approves a new version proposed by the author's side. Vendors do
+ *  not: the decision stays with the publisher. */
+export const MANUSCRIPT_APPROVER_ROLES: readonly UserRole[] =
+  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'PRODUCTION_EDITOR', 'PUBLISHER_MANAGER']
+export const isManuscriptApprover = (role: string | null | undefined): boolean =>
+  !!role && (MANUSCRIPT_APPROVER_ROLES as readonly string[]).includes(role)
 
 const none: UploadRight = { newVersion: 'none', onBehalf: false, bulkImport: false }
 const staff: UploadRight = { newVersion: 'any', onBehalf: false, bulkImport: false }
@@ -161,10 +178,11 @@ export const UPLOAD_RIGHTS: Readonly<Record<UserRole, UploadRight>> = {
   TYPESETTER: none,
   PROOF_READER: none,
   PEER_REVIEWER: none,
-  // Their own work, at any stage, as before X5 (the caller checks it is
-  // theirs); co-authors only where the workflow lets the author's side write.
-  AUTHOR: { newVersion: 'any', onBehalf: false, bulkImport: false },
-  CO_AUTHOR: { newVersion: 'author-stages', onBehalf: false, bulkImport: false },
+  // Their own work, at any stage (the caller checks it is theirs), but from
+  // production on only with the publisher's approval; co-authors only where
+  // the workflow lets the author's side write.
+  AUTHOR: { newVersion: 'any', onBehalf: false, bulkImport: false, approvalIn: AUTHOR_APPROVAL_PHASES },
+  CO_AUTHOR: { newVersion: 'author-stages', onBehalf: false, bulkImport: false, approvalIn: AUTHOR_APPROVAL_PHASES },
   READER: none,
   RESEARCH_INTEGRITY_OFFICER: none,
   FINANCE_MANAGER: none,
@@ -177,7 +195,7 @@ export const UPLOAD_RIGHTS: Readonly<Record<UserRole, UploadRight>> = {
   },
   SERIES_EDITOR: { newVersion: 'none', onBehalf: true, bulkImport: false },
   VOLUME_EDITOR: { newVersion: 'author-stages', onBehalf: true, bulkImport: false },
-  CHAPTER_AUTHOR: { newVersion: 'author-stages', onBehalf: false, bulkImport: false },
+  CHAPTER_AUTHOR: { newVersion: 'author-stages', onBehalf: false, bulkImport: false, approvalIn: AUTHOR_APPROVAL_PHASES },
   PROJECT_EDITOR: { newVersion: ['MANUSCRIPT_DELIVERY', 'DEVELOPMENTAL_EDIT', ...BOOK_PRODUCTION], onBehalf: false, bulkImport: false },
   INDEXER: { newVersion: ['INDEXING'], onBehalf: false, bulkImport: false },
   COVER_DESIGNER: none,
@@ -188,6 +206,14 @@ export const UPLOAD_RIGHTS: Readonly<Record<UserRole, UploadRight>> = {
 /** May this role upload a new manuscript version at this stage?
  *  ``authorWrites``: the workflow lets the author's side write here. Who
  *  the user is (the author, an assigned editor) is checked by the caller. */
+/** Does a new version uploaded now wait for approval? ``authorSide``: the
+ *  uploader is the work's author (whatever their role) or an author role. */
+export function uploadNeedsApproval(role: UserRole, authorSide: boolean, phase: WorkflowPhase | undefined): boolean {
+  if (!phase) return false
+  const phases = authorSide ? AUTHOR_APPROVAL_PHASES : UPLOAD_RIGHTS[role].approvalIn ?? []
+  return phases.includes(phase)
+}
+
 export function mayUploadVersion(role: UserRole, status: string, authorWrites: boolean): boolean {
   const r = UPLOAD_RIGHTS[role].newVersion
   if (r === 'any') return true

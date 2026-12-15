@@ -1,7 +1,7 @@
 // L5: every stage sends its own email, vendor staff only hear about their
 // journals, and production setup roles edit the wording per journal.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { QUEUES } from '@pubflow/types'
+import { EMAIL_TEMPLATE_KEYS, QUEUES } from '@pubflow/types'
 import { prisma } from '../src/lib/prisma.js'
 import { dispatchStageBots } from '../src/lib/bot-dispatch.js'
 import { getQueues, makeCaller, registerTestFileForCleanup } from './caller.js'
@@ -90,7 +90,7 @@ describe('editing the wording', () => {
     await pe.emailTemplate.save({ publicationId: fx.publicationId, key: 'PUBLISHED', subject: 'Live: {{title}}', body: '{{title}}' })
     await pe.emailTemplate.save({ key: 'PUBLISHED', subject: 'Org', body: 'Org body' })
     const { templates, custom } = await pe.emailTemplate.list({ publicationId: fx.publicationId })
-    expect(templates).toHaveLength(27)
+    expect(templates).toHaveLength(EMAIL_TEMPLATE_KEYS.length)
     expect(custom.filter(c => c.key === 'PUBLISHED').map(c => [c.publicationId ? 'journal' : 'org', c.subject]).sort())
       .toEqual([['journal', 'Live: {{title}}'], ['org', 'Org']])
     expect(await pe.emailTemplate.reset({ publicationId: fx.publicationId, key: 'PUBLISHED' })).toEqual({ removed: 1 })

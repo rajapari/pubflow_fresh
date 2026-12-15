@@ -134,10 +134,12 @@ export function FileUpload({
       setProgress(92)
 
       // Step 3: Server checks the file's contents, then records the new version
-      const { manuscriptId, version } = await confirmMutation.mutateAsync({ submissionId, uploadId })
+      const { manuscriptId, version, pendingApproval } = await confirmMutation.mutateAsync({ submissionId, uploadId })
 
       setProgress(100)
-      toast.success(`Manuscript uploaded (version ${version}).`)
+      // In production the author's new version waits for the publisher.
+      if (pendingApproval) toast.success('New version uploaded. The production editor or publisher manager will approve it before it replaces the manuscript in use.')
+      else toast.success(`Manuscript uploaded (version ${version}).`)
       await onUploadComplete(file, key, manuscriptId)
 
       if (fileInputRef.current) fileInputRef.current.value = ''

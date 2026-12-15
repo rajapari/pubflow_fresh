@@ -28,6 +28,9 @@ describe('manuscript upload', () => {
 
   beforeAll(async () => {
     fx = await createProofFixture('upload')
+    // Before production: from copyediting on an author's new version waits
+    // for approval (manuscript-approval.test.ts).
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'REVISION_REQUIRED' } })
     author = makeCaller({ id: fx.authorId, tenantId: fx.tenantId, role: 'AUTHOR' })
   })
   afterAll(async () => { await fx.cleanup() })

@@ -18,15 +18,34 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
-import { hasMinRole, isEditorialStaff, isAuditViewer, isProductionManager, workflowFor, stageOf, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, isAuditViewer, isManuscriptApprover, isProductionManager, workflowFor, stageOf, type UserRole } from '@pubflow/types'
 import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
 import { ToolRuns } from '@/components/ui/ToolRuns'
 
-function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: ReturnType<typeof useRouter> }) {
+const APPROVAL_LABEL: Record<string, { text: string; tone: string }> = {
+  PENDING:  { text: 'Waiting for approval', tone: 'bg-amber-100 text-amber-800' },
+  APPROVED: { text: 'Approved', tone: 'bg-green-100 text-green-700' },
+  DECLINED: { text: 'Declined', tone: 'bg-gray-100 text-gray-600' },
+}
+
+function ManuscriptVersionRow({ sub, ms, router, canApprove, onDecided }: {
+  sub: any; ms: any; router: ReturnType<typeof useRouter>; canApprove: boolean; onDecided: () => void
+}) {
   const downloadQ = trpc.submission.getManuscriptDownloadUrl.useQuery(
     { submissionId: sub.id, manuscriptId: ms.id },
     { enabled: false }
   )
+  const decideM = trpc.submission.decideManuscriptVersion.useMutation()
+  const [note, setNote] = useState('')
+  const decide = async (approve: boolean) => {
+    try {
+      await decideM.mutateAsync({ manuscriptId: ms.id, approve, note: note.trim() || undefined })
+      toast.success(approve ? 'Approved: this is now the manuscript in use' : 'Declined')
+      onDecided()
+    } catch (err: any) { toast.error(err.message ?? 'Could not record the decision') }
+  }
+  const approval = ms.approvalStatus ? APPROVAL_LABEL[ms.approvalStatus] : null
+  const uploader = ms.uploadedBy ? ([ms.uploadedBy.firstName, ms.uploadedBy.lastName].filter(Boolean).join(' ') || ms.uploadedBy.email) : null
   const handleDownload = async () => {
     const result = await downloadQ.refetch()
     if (result.data?.url) window.open(result.data.url, '_blank')
@@ -36,10 +55,20 @@ function ManuscriptVersionRow({ sub, ms, router }: { sub: any; ms: any; router: 
     <div className="flex items-center justify-between p-3 border border-gray-100 rounded-lg">
       <div>
         <div className="flex items-center gap-3">
-          <div className="font-medium">v{ms.version} {ms.isLatest ? <span className="text-xs text-gray-500">(latest)</span> : null}</div>
+          <div className="font-medium">{ms.approvalStatus === 'PENDING' || ms.approvalStatus === 'DECLINED' ? 'New version' : `v${ms.version}`} {ms.isLatest ? <span className="text-xs text-gray-500">(latest)</span> : null}</div>
           <div className="text-sm text-gray-500">{ms.format}</div>
+          {approval && <span className={`rounded px-1.5 py-0.5 text-xs ${approval.tone}`}>{approval.text}</span>}
         </div>
-        <div className="text-sm text-gray-500">Uploaded {ms.uploadedAt ? formatDate(ms.uploadedAt) : '—'}</div>
+        <div className="text-sm text-gray-500">Uploaded {ms.uploadedAt ? formatDate(ms.uploadedAt) : '—'}{uploader ? ` by ${uploader}` : ''}</div>
+        {ms.decisionNote && <div className="text-sm text-gray-500">Note: {ms.decisionNote}</div>}
+        {ms.approvalStatus === 'PENDING' && canApprove && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input value={note} onChange={e => setNote(e.target.value)} maxLength={2000} placeholder="Note to the author (optional)"
+              aria-label="Note to the author" className="min-w-[16rem] rounded border border-gray-200 px-2 py-1 text-sm" />
+            <Button size="sm" onClick={() => decide(true)} loading={decideM.isPending}>Approve</Button>
+            <Button size="sm" variant="secondary" onClick={() => decide(false)} disabled={decideM.isPending}>Decline</Button>
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2">
         <Button size="sm" variant="secondary" onClick={handleDownload} loading={downloadQ.isFetching}>↓</Button>
@@ -470,7 +499,9 @@ export default function SubmissionDetailPage() {
             <div className="space-y-3">
               {(versionsQ.data && versionsQ.data.length > 0) ? (
                 versionsQ.data.map((ms: any) => (
-                  <ManuscriptVersionRow key={ms.id} sub={sub} ms={ms} router={router} />
+                  <ManuscriptVersionRow key={ms.id} sub={sub} ms={ms} router={router}
+                    canApprove={isManuscriptApprover(user?.role) && ms.uploadedById !== user?.id && sub.authorId !== user?.id}
+                    onDecided={() => { void versionsQ.refetch() }} />
                 ))
               ) : (
                 <div className="p-4 text-sm text-gray-600">No manuscript versions uploaded yet.</div>

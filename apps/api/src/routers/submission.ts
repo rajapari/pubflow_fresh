@@ -10,8 +10,42 @@ import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
 import {
   QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff, hasMinRole,
-  ROLE_RULES, isBookRole, type LicenseTypeValue,
+  ROLE_RULES, isBookRole, isAuthorRole, isManuscriptApprover, uploadNeedsApproval, type LicenseTypeValue,
+  type AuthUser,
 } from '@pubflow/types'
+
+/** Tell the people who approve a new manuscript in production: production
+ *  editors (not vendors) and the managers of the work's publisher, else
+ *  the editor-in-chief. */
+async function notifyApprovers(
+  prisma: PrismaClient, queues: Record<string, { add: (name: string, data: unknown) => Promise<unknown> }>,
+  sub: { id: string; tenantId: string; title: string; status: string; publicationId: string }, uploader: AuthUser,
+) {
+  const pub = await prisma.publication.findUnique({ where: { id: sub.publicationId }, select: { publisherId: true } })
+  let people = await prisma.user.findMany({
+    where: {
+      tenantId: sub.tenantId, status: 'ACTIVE', id: { not: uploader.id },
+      OR: [
+        { role: 'PRODUCTION_EDITOR', vendorId: null },
+        ...(pub?.publisherId ? [{ role: 'PUBLISHER_MANAGER' as const, roleAssignments: { some: { publisherId: pub.publisherId } } }] : []),
+      ],
+    },
+    select: { email: true },
+  })
+  if (!people.length) {
+    people = await prisma.user.findMany({
+      where: { tenantId: sub.tenantId, status: 'ACTIVE', role: 'EDITOR_IN_CHIEF', id: { not: uploader.id } }, select: { email: true },
+    })
+  }
+  if (!people.length) return
+  await queues[QUEUES.NOTIFICATION]!.add('manuscript-version-proposed', {
+    type: 'NOTIFICATION', to: people.map(p => p.email), template: 'MANUSCRIPT_VERSION_PROPOSED',
+    data: {
+      submissionId: sub.id, title: sub.title, stage: sub.status,
+      uploaderName: [uploader.firstName, uploader.lastName].filter(Boolean).join(' ') || uploader.email,
+    },
+  })
+}
 
 // Book roles that work on other people's books and never start one (X5).
 const NON_WRITING_BOOK_ROLES: readonly string[] = [
@@ -841,6 +875,30 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: verdict.message })
       }
 
+      // From production on, the author's side proposes a new version; the
+      // production editor or publisher manager approves it before it
+      // replaces the manuscript in use (user decision 2026-12-15).
+      const phase = stageOf(workflowFor(sub.workflowKey), sub.status)?.phase
+      const authorSide = sub.authorId === user.id || isAuthorRole(user.role)
+      if (uploadNeedsApproval(user.role, authorSide, phase)) {
+        const proposed = await prisma.manuscript.create({
+          data: {
+            submissionId: input.submissionId, format: pending.format,
+            minioPath: `s3://${minio.bucket}/${pending.key}`, minioKey: pending.key, fileSizeBytes: size,
+            version: 0, isLatest: false, approvalStatus: 'PENDING', uploadedById: user.id,
+          },
+        })
+        await redis.del(pendingUploadKey(input.uploadId))
+        await prisma.workflowLog.create({
+          data: {
+            submissionId: sub.id, fromStatus: sub.status, toStatus: sub.status, performedBy: user.id,
+            note: 'New manuscript version proposed; waiting for the production editor or publisher manager to approve it',
+          },
+        })
+        await notifyApprovers(prisma, ctx.queues, sub, user).catch(err => console.error('[manuscript approval] notify failed:', err))
+        return { success: true, manuscriptId: proposed.id, version: null, pendingApproval: true as const }
+      }
+
       const ms = await prisma.$transaction(async (tx) => {
         const { _max } = await tx.manuscript.aggregate({
           where: { submissionId: input.submissionId }, _max: { version: true },
@@ -858,6 +916,7 @@ export const submissionRouter = router({
             fileSizeBytes: size,
             version:       (_max.version ?? 0) + 1,
             isLatest:      true,
+            uploadedById:  user.id,
           },
         })
       })
@@ -882,7 +941,59 @@ export const submissionRouter = router({
       // the Typesetting page, failing outright for PDF/RTF/ZIP) and a
       // "Typesetting – Pandoc conversion" entry in a draft's history. The
       // content check above is what actually catches unusable files.
-      return { success: true, manuscriptId: ms.id, version: ms.version }
+      return { success: true, manuscriptId: ms.id, version: ms.version, pendingApproval: false as const }
+    }),
+
+  /** Approve or decline a new version the author's side proposed in
+   *  production. Approving makes it the manuscript in use. Production
+   *  editors, the publisher manager (their publisher's works), the
+   *  editor-in-chief; never for one's own paper or upload. */
+  decideManuscriptVersion: protectedProcedure
+    .input(z.object({ manuscriptId: z.string().uuid(), approve: z.boolean(), note: z.string().trim().max(2000).optional() }))
+    .mutation(async ({ ctx, input }) => {
+      const { user, prisma } = ctx
+      if (!isManuscriptApprover(user.role))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'A production editor or the publisher manager approves new manuscripts' })
+      const ms = await prisma.manuscript.findFirst({
+        where: { id: input.manuscriptId, submission: { tenantId: user.tenantId } },
+        include: { uploadedBy: { select: { email: true } } },
+      })
+      if (!ms) throw new TRPCError({ code: 'NOT_FOUND' })
+      // The scoped client: a publisher manager reaches only their works.
+      const sub = await prisma.submission.findFirst({ where: { id: ms.submissionId, tenantId: user.tenantId } })
+      if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      if (ms.approvalStatus !== 'PENDING')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'This version is not waiting for approval' })
+      if (ms.uploadedById === user.id || (await isOwnPaper(prisma, user, sub)))
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Someone else on the production team has to approve your own manuscript' })
+
+      const decided = { decidedById: user.id, decidedAt: new Date(), decisionNote: input.note || null }
+      if (input.approve) {
+        await prisma.$transaction(async (tx) => {
+          const { _max } = await tx.manuscript.aggregate({ where: { submissionId: sub.id }, _max: { version: true } })
+          await tx.manuscript.updateMany({ where: { submissionId: sub.id, isLatest: true }, data: { isLatest: false } })
+          await tx.manuscript.update({
+            where: { id: ms.id },
+            data: { ...decided, approvalStatus: 'APPROVED', isLatest: true, version: (_max.version ?? 0) + 1 },
+          })
+        })
+      } else {
+        await prisma.manuscript.update({ where: { id: ms.id }, data: { ...decided, approvalStatus: 'DECLINED' } })
+      }
+      await prisma.workflowLog.create({
+        data: {
+          submissionId: sub.id, fromStatus: sub.status, toStatus: sub.status, performedBy: user.id,
+          note: input.approve ? 'Approved the proposed manuscript version; it is now the one in use'
+            : `Declined the proposed manuscript version${input.note ? `: ${input.note}` : ''}`,
+        },
+      })
+      if (ms.uploadedBy?.email) {
+        await ctx.queues[QUEUES.NOTIFICATION].add('manuscript-version-decided', {
+          type: 'NOTIFICATION', to: [ms.uploadedBy.email], template: 'MANUSCRIPT_VERSION_DECIDED',
+          data: { submissionId: sub.id, title: sub.title, approved: input.approve, note: input.note ?? '' },
+        }).catch(err => console.error('[manuscript approval] notify failed:', err))
+      }
+      return { approved: input.approve }
     }),
 
   createBlankManuscript: protectedProcedure
@@ -1272,7 +1383,9 @@ export const submissionRouter = router({
 
       const versions = await prisma.manuscript.findMany({
         where: { submissionId: input.submissionId },
-        orderBy: { version: 'desc' },
+        // Proposed versions (version 0) first: they are what needs doing.
+        orderBy: [{ approvalStatus: { sort: 'asc', nulls: 'last' } }, { version: 'desc' }],
+        include: { uploadedBy: { select: { firstName: true, lastName: true, email: true } } },
       })
       return (await isBlindReviewer(prisma, user, sub)) ? versions.map(safeManuscript) : versions
     }),

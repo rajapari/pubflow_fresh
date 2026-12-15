@@ -19,6 +19,7 @@ export const EMAIL_TEMPLATE_KEYS = [
   'REVIEW_INVITED', 'REVIEW_REMINDER', 'REVIEW_OVERDUE', 'REVIEW_SUBMITTED',
   'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED',
   'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
+  'MANUSCRIPT_VERSION_PROPOSED', 'MANUSCRIPT_VERSION_DECIDED',
   'ARTWORK_READY',
   'TYPESETTING_READY', 'OUTPUT_VALIDATION_ISSUES',
   'PROOF_READY', 'PROOF_CHANGES_REQUESTED', 'PROOF_APPROVED',
@@ -290,6 +291,32 @@ Your article **{{title}}** is being copyedited, and it can't move on until {{the
     variables: [TITLE, v('copyeditingUrl', 'Link to the copyediting page', 'https://pubflow.example.org/dashboard/copyediting')],
   }),
 
+  MANUSCRIPT_VERSION_PROPOSED: def({
+    key: 'MANUSCRIPT_VERSION_PROPOSED', stage: 'Copyediting', label: 'Author proposes a new manuscript in production',
+    recipients: "Production editors, and the publisher's manager",
+    subject: 'New manuscript to approve: {{title}}',
+    body: `# A new manuscript is waiting for your approval
+
+**{{uploaderName}}** uploaded a new version of **{{title}}** ({{journal}}), which is in {{stage}}.
+
+The manuscript in use stays as it is until a production editor or the publisher manager approves the new one.
+
+[Review the new version →]({{submissionUrl}})`,
+    variables: [TITLE, SUBMISSION_URL, v('uploaderName', 'Who uploaded it', 'Dr Asha Menon'), v('stage', 'The stage the work is at', 'copyediting')],
+  }),
+  MANUSCRIPT_VERSION_DECIDED: def({
+    key: 'MANUSCRIPT_VERSION_DECIDED', stage: 'Copyediting', label: 'New manuscript approved or declined',
+    recipients: 'Whoever uploaded the new version',
+    subject: 'Your new manuscript was {{outcome}}: {{title}}',
+    body: `# Your new manuscript was {{outcome}}
+
+The new version you uploaded for **{{title}}** ({{journal}}) was {{outcome}} by the production team.
+
+{{note}}
+
+[Open the submission →]({{submissionUrl}})`,
+    variables: [TITLE, SUBMISSION_URL, v('outcome', '"approved" or "declined"', 'approved'), v('note', "The production team's note, if any", 'Thank you, we will use this version.')],
+  }),
   ARTWORK_READY: def({
     key: 'ARTWORK_READY', stage: 'Artwork', label: 'Ready for artwork',
     recipients: 'Artwork editors (a vendor’s only for the vendor’s journals)',
@@ -609,6 +636,14 @@ export function emailValues(
     }
     case 'AUTHORSHIP_CONFIRMATION':
       vars['authorName'] = str('authorName')
+      break
+    case 'MANUSCRIPT_VERSION_PROPOSED':
+      vars['uploaderName'] = str('uploaderName')
+      vars['stage'] = words(data['stage']).toLowerCase()
+      break
+    case 'MANUSCRIPT_VERSION_DECIDED':
+      vars['outcome'] = data['approved'] === true ? 'approved' : 'declined'
+      vars['note'] = str('note')
       break
     case 'COAUTHOR_ACCESS':
       vars['authorName'] = str('authorName')
