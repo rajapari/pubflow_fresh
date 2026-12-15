@@ -71,6 +71,18 @@ enum UserRole {
   MARKETING_MANAGER
   // Read-only journal statistics.
   BOARD_MEMBER
+  // Books and the publisher level (X5). Each works only within its
+  // assignments (RoleAssignment): see packages/types/src/book-roles.ts.
+  PUBLISHER_MANAGER
+  ACQUISITIONS_EDITOR
+  SERIES_EDITOR
+  VOLUME_EDITOR
+  CHAPTER_AUTHOR
+  PROJECT_EDITOR
+  INDEXER
+  COVER_DESIGNER
+  RIGHTS_PERMISSIONS_MANAGER
+  ROYALTIES_MANAGER
 }
 
 enum AuthorshipResponse {
@@ -337,6 +349,7 @@ model Tenant {
   toolSettings       ToolSetting[]
   integrationCalls   IntegrationCall[]
   importMappings     ImportMapping[]
+  roleAssignments    RoleAssignment[]
 
   @@map("tenants")
 }
@@ -360,6 +373,7 @@ model Publisher {
   layoutTemplates   LayoutTemplate[]
   emailTemplates    EmailTemplate[]
   toolSettings      ToolSetting[]
+  roleAssignments   RoleAssignment[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -422,9 +436,11 @@ model User {
   editorialDecisions  EditorialDecision[]
   uploadedAssets      Asset[]
 
-  proofReviews ProofReview[]
-  copyEdits    CopyEdit[]    @relation("CopyEditorAssignment")
-  sentQueries  AuthorQuery[]
+  proofReviews      ProofReview[]
+  copyEdits         CopyEdit[]       @relation("CopyEditorAssignment")
+  sentQueries       AuthorQuery[]
+  roleAssignments   RoleAssignment[] @relation("RoleAssignee")
+  roleAssignmentsBy RoleAssignment[] @relation("RoleAssigner")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -474,6 +490,7 @@ model Publication {
   alerts            AlertSubscription[]
   emailTemplates    EmailTemplate[]
   toolSettings      ToolSetting[]
+  roleAssignments   RoleAssignment[]
 
   @@unique([tenantId, title])
   @@index([tenantId])
@@ -606,14 +623,14 @@ model Submission {
   createdAt                 DateTime     @default(now())
   updatedAt                 DateTime     @updatedAt
 
-  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  publication Publication @relation(fields: [publicationId], references: [id])
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  publication Publication  @relation(fields: [publicationId], references: [id])
   parent      Submission?  @relation("VolumeChapters", fields: [parentId], references: [id], onDelete: Cascade)
   chapters    Submission[] @relation("VolumeChapters")
-  issue       Issue?      @relation("IssueArticles", fields: [issueId], references: [id])
-  targetIssue Issue?      @relation("TargetIssue", fields: [targetIssueId], references: [id], onDelete: SetNull)
-  author      User        @relation("SubmissionAuthor", fields: [authorId], references: [id])
-  apcWaivedBy User?       @relation("ApcWaiver", fields: [apcWaivedById], references: [id], onDelete: SetNull)
+  issue       Issue?       @relation("IssueArticles", fields: [issueId], references: [id])
+  targetIssue Issue?       @relation("TargetIssue", fields: [targetIssueId], references: [id], onDelete: SetNull)
+  author      User         @relation("SubmissionAuthor", fields: [authorId], references: [id])
+  apcWaivedBy User?        @relation("ApcWaiver", fields: [apcWaivedById], references: [id], onDelete: SetNull)
 
   manuscripts             Manuscript[]
   reviews                 Review[]
@@ -629,6 +646,7 @@ model Submission {
   notices                 ArticleNotice[]
   toolRuns                ToolRun[]
   contentMasters          ContentMaster[]
+  roleAssignments         RoleAssignment[]
 
   // Also serves the public, unauthenticated article-by-DOI portal lookup
   // (indexed instead of a sequential scan) and rules out two PUBLISHED
@@ -1134,8 +1152,8 @@ model Output {
   // journal's production staff.
   requestedById String?
 
-  submission  Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  requestedBy User?      @relation("OutputRequests", fields: [requestedById], references: [id], onDelete: SetNull)
+  submission  Submission     @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  requestedBy User?          @relation("OutputRequests", fields: [requestedById], references: [id], onDelete: SetNull)
   // X1: the content master this file was generated from (NULL: made
   // straight from the manuscript, as before masters existed).
   masterId    String?
@@ -1472,4 +1490,32 @@ model ImportMapping {
 
   @@unique([tenantId, name])
   @@map("import_mappings")
+}
+
+// What a book or publisher-level role (X5) is assigned to: exactly one of a
+// publisher, a series (a book-series publication), or a book or chapter (a
+// submission). Like a special issue's guest editors, the person works only
+// within their assignments; the role is the user's own (User.role).
+model RoleAssignment {
+  id            String   @id @default(uuid())
+  tenantId      String
+  userId        String
+  publisherId   String?
+  publicationId String?
+  submissionId  String?
+  assignedById  String?
+  createdAt     DateTime @default(now())
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User         @relation("RoleAssignee", fields: [userId], references: [id], onDelete: Cascade)
+  assignedBy  User?        @relation("RoleAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+  publisher   Publisher?   @relation(fields: [publisherId], references: [id], onDelete: Cascade)
+  publication Publication? @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  submission  Submission?  @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, publisherId, publicationId, submissionId])
+  @@index([tenantId])
+  @@index([userId])
+  @@index([submissionId])
+  @@map("role_assignments")
 }

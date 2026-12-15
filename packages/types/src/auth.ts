@@ -6,6 +6,10 @@ export const UserRoleSchema = z.enum([
   'PRODUCTION_EDITOR',
   'MANAGING_EDITOR', 'GUEST_EDITOR', 'VENDOR_MANAGER', 'RESEARCH_INTEGRITY_OFFICER',
   'CO_AUTHOR', 'FINANCE_MANAGER', 'MARKETING_MANAGER', 'BOARD_MEMBER',
+  // Books and the publisher level (X5), each limited to what it is
+  // assigned to: see book-roles.ts.
+  'PUBLISHER_MANAGER', 'ACQUISITIONS_EDITOR', 'SERIES_EDITOR', 'VOLUME_EDITOR', 'CHAPTER_AUTHOR',
+  'PROJECT_EDITOR', 'INDEXER', 'COVER_DESIGNER', 'RIGHTS_PERMISSIONS_MANAGER', 'ROYALTIES_MANAGER',
 ])
 export type UserRole = z.infer<typeof UserRoleSchema>
 
@@ -39,6 +43,11 @@ export const ROLE_HIERARCHY: Record<UserRole, number> = {
   RESEARCH_INTEGRITY_OFFICER: 42, PROOF_READER: 40,
   FINANCE_MANAGER: 35, MARKETING_MANAGER: 35, PEER_REVIEWER: 30, BOARD_MEMBER: 25,
   AUTHOR: 20, CO_AUTHOR: 15, READER: 10,
+  // X5: all below the section editor, so none passes a rank check; their
+  // powers come from the groups below and their assignments.
+  PUBLISHER_MANAGER: 58, PROJECT_EDITOR: 54, ACQUISITIONS_EDITOR: 46, VOLUME_EDITOR: 45,
+  INDEXER: 40, COVER_DESIGNER: 40, RIGHTS_PERMISSIONS_MANAGER: 38, ROYALTIES_MANAGER: 35,
+  SERIES_EDITOR: 30, CHAPTER_AUTHOR: 20,
 }
 
 export function hasMinRole(userRole: UserRole, requiredRole: UserRole): boolean {
@@ -48,7 +57,9 @@ export function hasMinRole(userRole: UserRole, requiredRole: UserRole): boolean 
 /** Who oversees the production stages (copyediting → artwork → typesetting
  *  → proofs → issues): assign staff, review files, move articles along. */
 export const PRODUCTION_MANAGER_ROLES: readonly UserRole[] =
-  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER']
+  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER',
+   // X5, within their assignments: a publisher's works, a book.
+   'PUBLISHER_MANAGER', 'PROJECT_EDITOR']
 
 /** Who manages publisher/journal production setup: templates, covers,
  *  logos, author kits, fonts, colour/preflight/validation/licence settings. */
@@ -66,7 +77,9 @@ export const isSetupManager = (role: string | null | undefined): boolean =>
  *  database client; nobody here records decisions except via
  *  chiefEditorProcedure. */
 export const EDITORIAL_ROLES: readonly UserRole[] =
-  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR']
+  ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'MANAGING_EDITOR', 'GUEST_EDITOR',
+   // X5, within their assignments: a publisher, a series, a volume.
+   'PUBLISHER_MANAGER', 'ACQUISITIONS_EDITOR', 'VOLUME_EDITOR']
 export const isEditorialStaff = (role: string | null | undefined): boolean =>
   !!role && (EDITORIAL_ROLES as readonly string[]).includes(role)
 
@@ -99,6 +112,12 @@ export const isAuditViewer = (role: string | null | undefined): boolean =>
 /** Roles a vendor's staff can have (User.vendorId set). */
 export const VENDOR_STAFF_ROLES: readonly UserRole[] =
   ['VENDOR_MANAGER', 'COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'PROOF_READER']
+
+/** Roles that write their own work: each sees only what they wrote (and,
+ *  for a chapter author, the chapters they are assigned). */
+export const AUTHOR_ROLES: readonly UserRole[] = ['AUTHOR', 'CO_AUTHOR', 'CHAPTER_AUTHOR']
+export const isAuthorRole = (role: string | null | undefined): boolean =>
+  !!role && (AUTHOR_ROLES as readonly string[]).includes(role)
 
 /** Roles that never see the editorial/production submission list: their
  *  own pages fetch only what they need. */
