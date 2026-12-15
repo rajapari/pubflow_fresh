@@ -6,6 +6,19 @@ import { toast } from 'sonner'
 import { trpc } from '@/components/providers'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 
+const BOOK_ROLE_OPTIONS = [
+  { value: 'PUBLISHER_MANAGER',   label: 'Publisher Manager (one publisher)' },
+  { value: 'ACQUISITIONS_EDITOR', label: 'Acquisitions Editor (series)' },
+  { value: 'SERIES_EDITOR',       label: 'Series Editor (series)' },
+  { value: 'VOLUME_EDITOR',       label: 'Volume Editor (edited volume)' },
+  { value: 'CHAPTER_AUTHOR',      label: 'Chapter Author (chapter)' },
+  { value: 'PROJECT_EDITOR',      label: 'Project Editor (book production)' },
+  { value: 'INDEXER',             label: 'Indexer (book)' },
+  { value: 'COVER_DESIGNER',      label: 'Cover Designer (book)' },
+  { value: 'RIGHTS_PERMISSIONS_MANAGER', label: 'Rights and Permissions Manager (publisher)' },
+  { value: 'ROYALTIES_MANAGER',   label: 'Royalties Manager (publisher)' },
+] as const
+
 const ROLE_OPTIONS = [
   { value: 'SECTION_EDITOR',  label: 'Section Editor' },
   { value: 'MANAGING_EDITOR', label: 'Managing Editor / Editorial Assistant' },
@@ -23,6 +36,9 @@ const ROLE_OPTIONS = [
   { value: 'PEER_REVIEWER',   label: 'Peer Reviewer' },
   { value: 'AUTHOR',          label: 'Author' },
   { value: 'CO_AUTHOR',       label: 'Co-author' },
+  // Books and the publisher level (X5): each works only on what it is
+  // given on Settings › Book roles.
+  ...BOOK_ROLE_OPTIONS,
 ] as const
 
 const ALL_ROLES = [
@@ -33,6 +49,7 @@ const ALL_ROLES = [
   { value: 'AUTHOR',          label: 'Author' },
   { value: 'CO_AUTHOR',       label: 'Co-author' },
   { value: 'READER',          label: 'Reader' },
+  ...BOOK_ROLE_OPTIONS,
 ] as const
 
 // Production roles that may belong to a vendor organisation (a vendor

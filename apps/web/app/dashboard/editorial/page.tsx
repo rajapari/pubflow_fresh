@@ -54,10 +54,13 @@ export default function EditorialPage() {
   const canAssign = !!user && isEditorialStaff(user.role)
   // Production editors and vendor project managers run production only: no
   // peer review or decisions, so they get the Production tab alone.
-  const productionOnly = user?.role === 'PRODUCTION_EDITOR' || user?.role === 'VENDOR_MANAGER'
+  // A book's project editor runs its production only; acquisitions and
+  // volume editors its review only (X5).
+  const productionOnly = user?.role === 'PRODUCTION_EDITOR' || user?.role === 'VENDOR_MANAGER' || user?.role === 'PROJECT_EDITOR'
   // Managing and guest editors run peer review only (the backend refuses
   // production moves for them).
   const editorialOnly = user?.role === 'MANAGING_EDITOR' || user?.role === 'GUEST_EDITOR'
+    || user?.role === 'ACQUISITIONS_EDITOR' || user?.role === 'VOLUME_EDITOR'
   const canAssignCopyEditor = productionOnly || (!!user && hasMinRole(user.role as UserRole, 'SECTION_EDITOR') && !editorialOnly)
   const visibleTabs = productionOnly ? TABS.filter(t => t.key === 'production')
     : editorialOnly ? TABS.filter(t => t.key !== 'production') : TABS

@@ -111,6 +111,17 @@ export const ROLE_LABELS: Record<string, string> = {
   AUTHOR:          'Author',
   CO_AUTHOR:       'Co-author',
   READER:          'Reader',
+  // Books and the publisher level (X5).
+  PUBLISHER_MANAGER:   'Publisher Manager',
+  ACQUISITIONS_EDITOR: 'Acquisitions Editor',
+  SERIES_EDITOR:       'Series Editor',
+  VOLUME_EDITOR:       'Volume Editor',
+  CHAPTER_AUTHOR:      'Chapter Author',
+  PROJECT_EDITOR:      'Project Editor',
+  INDEXER:             'Indexer',
+  COVER_DESIGNER:      'Cover Designer',
+  RIGHTS_PERMISSIONS_MANAGER: 'Rights and Permissions Manager',
+  ROYALTIES_MANAGER:   'Royalties Manager',
 }
 
 export const STATUS_COLORS: Record<string, string> = {

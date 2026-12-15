@@ -86,7 +86,9 @@ function ItemRow({ item, path, depth, onChange, onRemove }: {
 
 export default function StructureImportPage() {
   const { user } = useAuth()
-  const allowed = !!user && (user.role === 'SUPER_ADMIN' || user.role === 'EDITOR_IN_CHIEF')
+  // A publisher manager (X5) imports into their own publishers.
+  const allowed = !!user && ['SUPER_ADMIN', 'EDITOR_IN_CHIEF', 'PUBLISHER_MANAGER'].includes(user.role)
+  const publishersQ = trpc.roleAssignment.targets.useQuery(undefined, { enabled: allowed })
   const pubsQ = trpc.publication.list.useQuery(undefined, { enabled: allowed })
   const formatsQ = trpc.structureImport.formats.useQuery(undefined, { enabled: allowed })
   const mappingsQ = trpc.structureImport.mappings.useQuery(undefined, { enabled: allowed })
@@ -99,6 +101,7 @@ export default function StructureImportPage() {
   const [publicationId, setPublicationId] = useState('')
   const [newType, setNewType] = useState<PubType>('JOURNAL')
   const [newTitle, setNewTitle] = useState('')
+  const [newPublisherId, setNewPublisherId] = useState('')
   const [files, setFiles] = useState<Array<{ name: string; content: string }>>([])
   const [source, setSource] = useState<'' | Source>('')
   const [mappingId, setMappingId] = useState('')
@@ -148,7 +151,7 @@ export default function StructureImportPage() {
       const r = await commitM.mutateAsync({
         structure,
         ...(target === 'existing' ? { publicationId } : {
-          newPublication: { title: newTitle, type: newType, ...(structure.publication.issn ? { issn: structure.publication.issn } : {}), ...(structure.publication.isbn ? { isbn: structure.publication.isbn } : {}) },
+          newPublication: { title: newTitle, type: newType, ...(newPublisherId ? { publisherId: newPublisherId } : {}), ...(structure.publication.issn ? { issn: structure.publication.issn } : {}), ...(structure.publication.isbn ? { isbn: structure.publication.isbn } : {}) },
         }),
       })
       setResult(r); setStructure(null)
@@ -190,6 +193,10 @@ export default function StructureImportPage() {
               {(Object.keys(PUB_TYPE_LABELS) as PubType[]).map(t => <option key={t} value={t}>{PUB_TYPE_LABELS[t]}</option>)}
             </select>
             <input className={`${input} min-w-[20rem]`} placeholder="Title (taken from the files if left empty)" value={newTitle} onChange={e => setNewTitle(e.target.value)} />
+            <select className={input} value={newPublisherId} onChange={e => setNewPublisherId(e.target.value)} aria-label="Publisher">
+              <option value="">{user?.role === 'PUBLISHER_MANAGER' ? 'Choose your publisher…' : 'No publisher'}</option>
+              {(publishersQ.data?.publishers ?? []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
           </div>
         )}
       </section>

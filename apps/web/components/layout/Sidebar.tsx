@@ -1,29 +1,31 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck, History, Plug, Wrench, FileUp } from 'lucide-react'
+import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck, History, Plug, Wrench, FileUp, Library } from 'lucide-react'
 import { cn, ROLE_LABELS } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 
 // Roles that have no submission list (finance, marketing, board, readers)
 // get the areas built for them instead.
 const NO_SUBMISSIONS = ['FINANCE_MANAGER','MARKETING_MANAGER','BOARD_MEMBER','READER']
-const PROD = ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER']
+const PROD = ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER','PUBLISHER_MANAGER','PROJECT_EDITOR']
+// Book roles that hand out the roles below them (X5).
+const BOOK_ASSIGNERS = ['SUPER_ADMIN','EDITOR_IN_CHIEF','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR','PROJECT_EDITOR']
 
 type NavItem = { label: string; href: string; icon: typeof LayoutDashboard; roles: string[]; exclude?: string[] }
 
 const NAV: NavItem[] = [
   { label:'Dashboard',    href:'/dashboard',             icon:LayoutDashboard, roles:['ALL'] },
   { label:'Submissions',  href:'/dashboard/submissions',  icon:FileText,        roles:['ALL'], exclude:NO_SUBMISSIONS },
-  { label:'Co-authored',  href:'/dashboard/coauthor',     icon:UserCheck,       roles:['AUTHOR','CO_AUTHOR'] },
+  { label:'Co-authored',  href:'/dashboard/coauthor',     icon:UserCheck,       roles:['AUTHOR','CO_AUTHOR','CHAPTER_AUTHOR'] },
   { label:'Publishers',   href:'/dashboard/publishers',   icon:Building2,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR'] },
   { label:'Publications', href:'/dashboard/publications', icon:BookOpen,        roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','PRODUCTION_EDITOR'] },
   // PEER_REVIEWER has its own dedicated "Reviews" page below: the Editorial
   // queue's actions never pass for a reviewer. Production editors and vendor
   // project managers see only the Production tab there; managing and guest
   // editors only the peer-review tabs (guest editors: their special issue).
-  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER'] },
-  { label:'Reviews',      href:'/dashboard/reviews',      icon:MessageSquare,   roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PEER_REVIEWER'] },
+  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR','PROJECT_EDITOR'] },
+  { label:'Reviews',      href:'/dashboard/reviews',      icon:MessageSquare,   roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PEER_REVIEWER','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR'] },
   { label:'Copy Editing', href:'/dashboard/copyediting',  icon:PenLine,         roles:[...PROD,'SECTION_EDITOR','COPY_EDITOR'] },
   { label:'Artwork',      href:'/dashboard/artwork',       icon:Image,           roles:[...PROD,'ARTWORK_EDITOR'] },
   { label:'Typesetting',  href:'/dashboard/typesetting',   icon:Type,            roles:[...PROD,'TYPESETTER'] },
@@ -41,7 +43,8 @@ const SETTINGS_NAV = [
   { label:'Billing',  href:'/dashboard/settings/billing',  icon:CreditCard,  roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
   { label:'Audit log', href:'/dashboard/settings/audit',   icon:History,     roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
   { label:'Outside services', href:'/dashboard/settings/integrations', icon:Plug, roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
-  { label:'Import structure', href:'/dashboard/settings/import', icon:FileUp, roles:['SUPER_ADMIN','EDITOR_IN_CHIEF'] },
+  { label:'Book roles', href:'/dashboard/settings/book-roles', icon:Library, roles:BOOK_ASSIGNERS },
+  { label:'Import structure', href:'/dashboard/settings/import', icon:FileUp, roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PUBLISHER_MANAGER'] },
   { label:'Tools',    href:'/dashboard/settings/tools',    icon:Wrench,      roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR'] },
 ]
 
