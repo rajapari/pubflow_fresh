@@ -21,6 +21,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { hasMinRole, isEditorialStaff, isAuditViewer, isManuscriptApprover, isProductionManager, workflowFor, stageOf, type UserRole } from '@pubflow/types'
 import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
 import { ToolRuns } from '@/components/ui/ToolRuns'
+import { FileHistoryPanel } from '@/components/ui/FileHistoryPanel'
 
 const APPROVAL_LABEL: Record<string, { text: string; tone: string }> = {
   PENDING:  { text: 'Waiting for approval', tone: 'bg-amber-100 text-amber-800' },
@@ -509,6 +510,14 @@ export default function SubmissionDetailPage() {
             </div>
           )}
         </div>
+
+        {/* W2: every version, compare, restore, check-out. */}
+        {sub.status !== 'DRAFT' && (versionsQ.data?.length ?? 0) > 0 && (
+          <div className="bg-white rounded-lg p-6 shadow">
+            <h2 className="text-lg font-semibold text-gray-900 mb-4">History</h2>
+            <FileHistoryPanel submissionId={sub.id} onChange={() => { void versionsQ.refetch() }} />
+          </div>
+        )}
 
         {sub.publication?.doubleBlindReview && latestVersion && isEditorial && (
           <BlindCopyPanel manuscript={latestVersion} onChange={() => { void versionsQ.refetch() }} />

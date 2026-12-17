@@ -25,6 +25,7 @@ export function ContentMasterPanel({ submissionId }: { submissionId: string }) {
   const generateM = trpc.content.generate.useMutation()
   const uploadUrlM = trpc.content.editUploadUrl.useMutation()
   const submitEditM = trpc.content.submitEdit.useMutation()
+  const restoreM = trpc.content.restore.useMutation()
   const [showHistory, setShowHistory] = useState(false)
   const [note, setNote] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -141,6 +142,13 @@ export function ContentMasterPanel({ submissionId }: { submissionId: string }) {
                   <span>{SOURCE_LABEL[m.source] ?? m.source}{m.createdBy ? ` by ${m.createdBy}` : ''}, {formatDate(m.createdAt)}</span>
                   {m.note && <span className="italic">“{m.note}”</span>}
                   {m.status === 'COMPLETED' && <button type="button" className="underline" onClick={() => download(m.id, 'xml')}>XML</button>}
+                  {/* W2: back as the newest version, its outputs made again. */}
+                  {m.status === 'COMPLETED' && !assembled && (
+                    <button type="button" className="underline" disabled={restoreM.isPending}
+                      onClick={() => act(() => restoreM.mutateAsync({ masterId: m.id }), `Restoring version ${m.version}: its PDF, EPUB and HTML are being made again`)}>
+                      Restore
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
