@@ -158,3 +158,24 @@ export async function createProofFixture(prefix = 'api'): Promise<ApiFixture> {
     },
   }
 }
+
+/** A .docx whose paragraphs are ``paras`` (stored, uncompressed ZIP): real
+ *  enough for the upload checks and for comparing versions. */
+export function docxOf(paras: string[]): Buffer {
+  const xml = `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paras.map(p => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`
+  const files: Array<[string, Buffer]> = [['[Content_Types].xml', Buffer.from('<Types/>')], ['word/document.xml', Buffer.from(xml)]]
+  const locals: Buffer[] = [], centrals: Buffer[] = []
+  let offset = 0
+  for (const [name, data] of files) {
+    const n = Buffer.from(name)
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(n.length, 26)
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(offset, 42)
+    locals.push(lh, n, data); centrals.push(ch, n)
+    offset += 30 + n.length + data.length
+  }
+  const cd = Buffer.concat(centrals)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10)
+  eocd.writeUInt32LE(cd.length, 12); eocd.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, cd, eocd])
+}
