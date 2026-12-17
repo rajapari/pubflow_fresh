@@ -357,6 +357,8 @@ model Tenant {
   importMappings     ImportMapping[]
   roleAssignments    RoleAssignment[]
 
+  fileLocks FileLock[]
+
   @@map("tenants")
 }
 
@@ -449,6 +451,8 @@ model User {
   manuscriptsUploaded Manuscript[]     @relation("ManuscriptUploader")
   manuscriptsDecided  Manuscript[]     @relation("ManuscriptDecider")
   roleAssignmentsBy   RoleAssignment[] @relation("RoleAssigner")
+
+  fileLocks FileLock[] @relation("FileLockHolder")
 
   @@unique([tenantId, email])
   @@index([tenantId])
@@ -661,6 +665,8 @@ model Submission {
   // submissions in the same tenant sharing a DOI. NULLs (the common case —
   // most submissions never get one) don't collide under Postgres unique
   // constraint semantics, so this is safe for the many doi:null rows.
+  fileLocks FileLock[]
+
   @@unique([tenantId, doi])
   @@unique([tenantId, importRef])
   @@index([tenantId])
@@ -838,6 +844,21 @@ model Manuscript {
   decidedById    String?
   decidedAt      DateTime?
   decisionNote   String?
+  // The version store (W2): how this version came about and from what.
+  // source: upload | editor | restore | copyedit | correction | snapshot |
+  // blank. stage: the work's status when it was saved. baseVersionId: the
+  // version an editor session started from. A save whose base was no longer
+  // the latest (someone else saved meanwhile) is kept as a version of its
+  // own, marked conflict, and never replaces the latest.
+  source         String?
+  stage          String?
+  savedByRole    String?
+  baseVersionId  String?
+  restoredFromId String?
+  conflict       Boolean             @default(false)
+  // Paragraphs added, removed and unchanged against the previous version,
+  // filled when the two are first compared.
+  diffStats      Json?
 
   submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   uploadedBy User?      @relation("ManuscriptUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
@@ -1538,4 +1559,28 @@ model RoleAssignment {
   @@index([userId])
   @@index([submissionId])
   @@map("role_assignments")
+}
+
+// A check-out (W2): while it lasts, only its holder replaces the file (an
+// upload, a save from a single-user editor, a WOPI client's PutFile).
+// Co-editing editors (OnlyOffice) need none; their saves still never
+// overwrite a newer version. Locks expire, as WOPI's do, after 30 minutes
+// unless refreshed. lockToken: the WOPI client's lock string.
+model FileLock {
+  id           String   @id @default(uuid())
+  tenantId     String
+  submissionId String
+  fileKind     String   @default("manuscript")
+  userId       String
+  lockToken    String?
+  acquiredAt   DateTime @default(now())
+  expiresAt    DateTime
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  user       User       @relation("FileLockHolder", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, fileKind])
+  @@index([tenantId])
+  @@map("file_locks")
 }

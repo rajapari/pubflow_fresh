@@ -480,6 +480,7 @@ export const copyEditRouter = router({
               version:       next,
               isLatest:      true,
               uploadedAt:    now,
+              source: 'copyedit', stage: 'COPY_EDITING', uploadedById: user.id, savedByRole: user.role,
             },
           })
           await tx.workflowLog.create({

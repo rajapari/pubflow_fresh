@@ -151,6 +151,31 @@ export const contentRouter = router({
       return { uploadUrl: await ctx.minio.getPresignedUrl(key), minioKey: key }
     }),
 
+  /** An earlier master back as the newest (W2): built again from its XML,
+   *  so it is validated and its outputs regenerated. Nothing is lost: the
+   *  versions in between stay in the history. */
+  restore: protectedProcedure
+    .input(z.object({ masterId: z.string().uuid(), generate: z.boolean().default(true) }))
+    .mutation(async ({ ctx, input }) => {
+      const old = await ctx.prisma.contentMaster.findFirst({
+        where: { id: input.masterId, submission: { tenantId: ctx.user.tenantId } },
+        select: { id: true, submissionId: true, version: true, status: true, minioKey: true, isLatest: true },
+      })
+      if (!old) throw new TRPCError({ code: 'NOT_FOUND' })
+      const sub = await loadSubmission(ctx, old.submissionId)
+      const kind = masterKindFor(sub.workflowKey)
+      assertOpen(sub, kind)
+      if (old.status !== 'COMPLETED' || !old.minioKey) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a finished master can be restored.' })
+      if (old.isLatest) throw new TRPCError({ code: 'BAD_REQUEST', message: 'This is already the master in use.' })
+      const busy = await ctx.prisma.contentMaster.findFirst({ where: { submissionId: sub.id, status: { in: ['QUEUED', 'PROCESSING'] } }, select: { id: true } })
+      if (busy) throw new TRPCError({ code: 'CONFLICT', message: 'A build is already under way; restore when it has finished' })
+      const row = await queueMasterBuild(ctx.prisma, ctx.queues, sub.id, {
+        action: 'edit', editMinioKey: old.minioKey, editFormat: 'xml', createdById: ctx.user.id,
+        note: `Restored version ${old.version ?? ''}`.trim(), generate: input.generate ? MASTER_OUTPUTS : [],
+      })
+      return { masterId: row.id }
+    }),
+
   /** The edited file becomes the next version. */
   submitEdit: protectedProcedure
     .input(z.object({

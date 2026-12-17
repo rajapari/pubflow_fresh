@@ -165,6 +165,7 @@ export async function correctionProcessor(job: Job) {
           fileSizeBytes: newDocx.length,
           version:       manuscript.version + 1,
           isLatest:      true,
+          source: 'correction', stage: 'PROOF_REVIEW',
         },
       })
       await tx.proofCorrection.updateMany({

@@ -14,39 +14,6 @@ import {
   type AuthUser, type Access, atLeast, editorMode, fileAccess,
 } from '@pubflow/types'
 
-/** Tell the people who approve a new manuscript in production: production
- *  editors (not vendors) and the managers of the work's publisher, else
- *  the editor-in-chief. */
-async function notifyApprovers(
-  prisma: PrismaClient, queues: Record<string, { add: (name: string, data: unknown) => Promise<unknown> }>,
-  sub: { id: string; tenantId: string; title: string; status: string; publicationId: string }, uploader: AuthUser,
-) {
-  const pub = await prisma.publication.findUnique({ where: { id: sub.publicationId }, select: { publisherId: true } })
-  let people = await prisma.user.findMany({
-    where: {
-      tenantId: sub.tenantId, status: 'ACTIVE', id: { not: uploader.id },
-      OR: [
-        { role: 'PRODUCTION_EDITOR', vendorId: null },
-        ...(pub?.publisherId ? [{ role: 'PUBLISHER_MANAGER' as const, roleAssignments: { some: { publisherId: pub.publisherId } } }] : []),
-      ],
-    },
-    select: { email: true },
-  })
-  if (!people.length) {
-    people = await prisma.user.findMany({
-      where: { tenantId: sub.tenantId, status: 'ACTIVE', role: 'EDITOR_IN_CHIEF', id: { not: uploader.id } }, select: { email: true },
-    })
-  }
-  if (!people.length) return
-  await queues[QUEUES.NOTIFICATION]!.add('manuscript-version-proposed', {
-    type: 'NOTIFICATION', to: people.map(p => p.email), template: 'MANUSCRIPT_VERSION_PROPOSED',
-    data: {
-      submissionId: sub.id, title: sub.title, stage: sub.status,
-      uploaderName: [uploader.firstName, uploader.lastName].filter(Boolean).join(' ') || uploader.email,
-    },
-  })
-}
-
 /** The level the permission matrix gives this person on the work's
  *  manuscript (W19). The caller has checked they may see it. */
 export async function manuscriptAccess(
@@ -164,6 +131,7 @@ async function assertLicenceOffered(prisma: PrismaClient, tenantId: string, publ
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 import { starterParagraphs, starterBodyXml, STARTER_STYLES_XML, type StarterParagraph } from '../lib/starter-docs.js'
 import { authorMayWrite, canAccessManuscript, canCoAuthorEdit, coAuthorAccess, isOwnPaper, mayUploadManuscript, reviewsForAuthor } from '../lib/submission-access.js'
+import { assertNotLockedByOther, lockedByOther, notifyApprovers, onNewLatest, saveVersion } from '../lib/file-service.js'
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
@@ -670,6 +638,7 @@ export const submissionRouter = router({
               fileSizeBytes: latest.fileSizeBytes,
               version:       latest.version + 1,
               isLatest:      true,
+              source: 'snapshot', stage: 'REVISION_REQUIRED', uploadedById: user.id, savedByRole: user.role,
             },
           }),
         ])
@@ -769,6 +738,7 @@ export const submissionRouter = router({
                   fileSizeBytes: latest.fileSizeBytes,
                   version:       latest.version + 1,
                   isLatest:      true,
+                  source: 'snapshot', stage: sub.status, uploadedById: user.id, savedByRole: user.role,
                 },
               }),
             ])
@@ -819,6 +789,8 @@ export const submissionRouter = router({
       if (!(await mayUploadManuscript(prisma, user, sub))) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to upload a manuscript for this submission' })
       }
+      // Checked out by someone else (W2): they are working on it.
+      await assertNotLockedByOther(prisma, user, sub.id)
 
       const type = MANUSCRIPT_TYPES[input.mimeType]
       if (!type) {
@@ -887,52 +859,20 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: verdict.message })
       }
 
-      // From production on, the author's side proposes a new version; the
-      // production editor or publisher manager approves it before it
-      // replaces the manuscript in use (user decision 2026-12-15).
-      const phase = stageOf(workflowFor(sub.workflowKey), sub.status)?.phase
-      const authorSide = sub.authorId === user.id || isAuthorRole(user.role)
-      if (uploadNeedsApproval(user.role, authorSide, phase)) {
-        const proposed = await prisma.manuscript.create({
-          data: {
-            submissionId: input.submissionId, format: pending.format,
-            minioPath: `s3://${minio.bucket}/${pending.key}`, minioKey: pending.key, fileSizeBytes: size,
-            version: 0, isLatest: false, approvalStatus: 'PENDING', uploadedById: user.id,
-          },
-        })
-        await redis.del(pendingUploadKey(input.uploadId))
-        await prisma.workflowLog.create({
-          data: {
-            submissionId: sub.id, fromStatus: sub.status, toStatus: sub.status, performedBy: user.id,
-            note: 'New manuscript version proposed; waiting for the production editor or publisher manager to approve it',
-          },
-        })
-        await notifyApprovers(prisma, ctx.queues, sub, user).catch(err => console.error('[manuscript approval] notify failed:', err))
-        return { success: true, manuscriptId: proposed.id, version: null, pendingApproval: true as const }
-      }
-
-      const ms = await prisma.$transaction(async (tx) => {
-        const { _max } = await tx.manuscript.aggregate({
-          where: { submissionId: input.submissionId }, _max: { version: true },
-        })
-        await tx.manuscript.updateMany({
-          where: { submissionId: input.submissionId, isLatest: true },
-          data:  { isLatest: false },
-        })
-        return tx.manuscript.create({
-          data: {
-            submissionId:  input.submissionId,
-            format:        pending.format,
-            minioPath:     `s3://${minio.bucket}/${pending.key}`,
-            minioKey:      pending.key,
-            fileSizeBytes: size,
-            version:       (_max.version ?? 0) + 1,
-            isLatest:      true,
-            uploadedById:  user.id,
-          },
-        })
+      // The version store (W2): who, which role, which stage. A save while
+      // someone else has the file checked out is kept separately; from
+      // production on the author's side proposes a version for approval.
+      const saved = await saveVersion(prisma, ctx.queues, {
+        submissionId: sub.id, key: pending.key, size, format: pending.format,
+        actor: { id: user.id, role: user.role }, authorSide: sub.authorId === user.id || isAuthorRole(user.role),
+        source: 'upload',
       })
       await redis.del(pendingUploadKey(input.uploadId))
+      if (saved.pendingApproval)
+        await notifyApprovers(prisma, ctx.queues, sub, user).catch(err => console.error('[manuscript approval] notify failed:', err))
+      if (!saved.latest)
+        return { success: true, manuscriptId: saved.manuscript.id, version: null, pendingApproval: saved.pendingApproval, conflict: saved.conflict }
+      const ms = saved.manuscript
 
       // Offer the author the title, abstract, authors… from the file. Never
       // worth failing an upload over.
@@ -953,7 +893,7 @@ export const submissionRouter = router({
       // the Typesetting page, failing outright for PDF/RTF/ZIP) and a
       // "Typesetting – Pandoc conversion" entry in a draft's history. The
       // content check above is what actually catches unusable files.
-      return { success: true, manuscriptId: ms.id, version: ms.version, pendingApproval: false as const }
+      return { success: true, manuscriptId: ms.id, version: ms.version as number | null, pendingApproval: false, conflict: false }
     }),
 
   /** Approve or decline a new version the author's side proposed in
@@ -989,6 +929,7 @@ export const submissionRouter = router({
             data: { ...decided, approvalStatus: 'APPROVED', isLatest: true, version: (_max.version ?? 0) + 1 },
           })
         })
+        await onNewLatest(prisma, ctx.queues, sub, user.id)
       } else {
         await prisma.manuscript.update({ where: { id: ms.id }, data: { ...decided, approvalStatus: 'DECLINED' } })
       }
@@ -1075,6 +1016,7 @@ export const submissionRouter = router({
             fileSizeBytes: docxBuffer.length,
             version:       (_max.version ?? 0) + 1,
             isLatest:      true,
+            source: 'blank', stage: sub.status, uploadedById: user.id, savedByRole: user.role,
           },
         })
       })
@@ -1211,7 +1153,8 @@ export const submissionRouter = router({
       // Reviewers read here: their comments are annotations in the review
       // workspace (W16), never comments inside the author's file, which
       // would carry their name to the author.
-      const level = await manuscriptAccess(prisma, user, sub)
+      // While someone else has the file checked out (W2), read only.
+      const level = (await lockedByOther(prisma, user, sub.id)) ? 'read' as const : await manuscriptAccess(prisma, user, sub)
       const canEdit = level === 'edit'
       const editor = editorMode(level)
 
