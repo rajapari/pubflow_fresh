@@ -34,6 +34,7 @@ import { structureImportRouter } from './structureImport.js'
 import { roleAssignmentRouter } from './roleAssignment.js'
 import { permissionsRouter } from './permissions.js'
 import { fileRouter } from './file.js'
+import { workspaceRouter } from './workspace.js'
 
 export const appRouter = router({
   analytics:   analyticsRouter,
@@ -57,6 +58,7 @@ export const appRouter = router({
   roleAssignment: roleAssignmentRouter,
   permissions: permissionsRouter,
   file: fileRouter,
+  workspace: workspaceRouter,
   publisher: publisherRouter,
   setupFile: setupFileRouter,
   vendor: vendorRouter,
