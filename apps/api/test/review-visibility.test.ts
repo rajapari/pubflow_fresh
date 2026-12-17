@@ -110,4 +110,18 @@ describe('review.assignReviewer — dueAt accepts the wire-format ISO string', (
     expect(review.dueAt).toBeInstanceOf(Date)
     expect(review.dueAt?.toISOString()).toBe(dueAtIso)
   })
+
+  it('refuses a due date in the past, and takes today', async () => {
+    const sub = await prisma.submission.create({
+      data: {
+        tenantId: fx.tenantId, publicationId: fx.publicationId, authorId: fx.authorId,
+        title: 'Assign-reviewer past due date test submission', keywords: ['t'], status: 'DESK_REVIEW',
+      },
+    })
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    await expect(editor.review.assignReviewer({ submissionId: sub.id, reviewerId: fx.peerReviewerId, dueAt: day(-3) as unknown as Date }))
+      .rejects.toThrow(/in the past/)
+    const review = await editor.review.assignReviewer({ submissionId: sub.id, reviewerId: fx.peerReviewerId, dueAt: day(0) as unknown as Date })
+    expect(review.dueAt?.toISOString().slice(0, 10)).toBe(day(0))
+  })
 })

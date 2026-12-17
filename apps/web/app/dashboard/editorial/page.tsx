@@ -482,6 +482,7 @@ Assign this reviewer anyway?`,
               <input
                 id="assign-reviewer-due-date"
                 type="date"
+                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10)}
                 value={dueDate}
                 onChange={e => setDueDate(e.target.value)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"

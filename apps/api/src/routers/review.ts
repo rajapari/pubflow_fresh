@@ -153,6 +153,11 @@ export const reviewRouter = router({
         throw new TRPCError({ code: 'PRECONDITION_FAILED', message: `Possible conflict of interest: ${who} has the ${coi.affiliation}.` })
 
       const DEFAULT_REVIEW_DAYS = 21
+      // A date field sends midnight UTC; a day of slack lets "today" through
+      // in every time zone.
+      if (input.dueAt && input.dueAt.getTime() < new Date(new Date().toISOString().slice(0, 10)).getTime() - 86_400_000) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The due date is in the past. Choose today or a later date.' })
+      }
       const dueAt = input.dueAt ?? new Date(Date.now() + DEFAULT_REVIEW_DAYS * 86_400_000)
 
       const review = await prisma.review.create({

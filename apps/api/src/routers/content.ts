@@ -197,14 +197,19 @@ export const contentRouter = router({
       try { size = (await ctx.minio.statObject(input.minioKey)).size } catch {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'The edited file is missing from storage. Please upload it again.' })
       }
-      if (size === 0 || size > MAX_EDIT_BYTES) throw new TRPCError({ code: 'BAD_REQUEST', message: size ? 'The file is larger than 100 MB.' : 'The file is empty.' })
+      // A refused file is removed: the folder holds only fresh uploads.
+      const refuse = async (message: string): Promise<never> => {
+        await ctx.minio.client.removeObject(ctx.minio.bucket, input.minioKey).catch(() => {})
+        throw new TRPCError({ code: 'BAD_REQUEST', message })
+      }
+      if (size === 0 || size > MAX_EDIT_BYTES) await refuse(size ? 'The file is larger than 100 MB.' : 'The file is empty.')
       const reader = minioReader(ctx.minio.client, ctx.minio.bucket, input.minioKey, size)
       if (ext === 'xml') {
         const head = (await reader.read(0, Math.min(size, 512))).toString('utf-8').replace(/^﻿/, '').trimStart()
-        if (!head.startsWith('<')) throw new TRPCError({ code: 'BAD_REQUEST', message: 'That file is not XML.' })
+        if (!head.startsWith('<')) await refuse('That file is not XML.')
       } else {
         const verdict = await checkManuscript(reader, ext)
-        if (!verdict.ok) throw new TRPCError({ code: 'BAD_REQUEST', message: verdict.message })
+        if (!verdict.ok) await refuse(verdict.message)
       }
       const busy = await ctx.prisma.contentMaster.findFirst({ where: { submissionId: sub.id, status: { in: ['QUEUED', 'PROCESSING'] } }, select: { id: true } })
       if (busy) throw new TRPCError({ code: 'CONFLICT', message: 'A build is already under way; send the edit when it has finished' })
