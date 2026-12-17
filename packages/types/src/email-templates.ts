@@ -15,9 +15,9 @@
 
 export const EMAIL_TEMPLATE_KEYS = [
   'USER_INVITED',
-  'SUBMISSION_RECEIVED', 'COMPLETENESS_REPORT', 'AUTHORSHIP_CONFIRMATION', 'COAUTHOR_ACCESS', 'SUBMISSION_WITHDRAWN',
+  'SUBMISSION_RECEIVED', 'SUBMISSION_ACKNOWLEDGED', 'COMPLETENESS_REPORT', 'AUTHORSHIP_CONFIRMATION', 'COAUTHOR_ACCESS', 'SUBMISSION_WITHDRAWN',
   'REVIEW_INVITED', 'REVIEW_REMINDER', 'REVIEW_OVERDUE', 'REVIEW_SUBMITTED',
-  'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED',
+  'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED',
   'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
   'MANUSCRIPT_VERSION_PROPOSED', 'MANUSCRIPT_VERSION_DECIDED',
   'ARTWORK_READY',
@@ -95,6 +95,18 @@ If you did not expect this invitation, you can safely ignore this email.`,
 **{{title}}**
 
 [View the submission →]({{submissionUrl}})`,
+    variables: [TITLE, SUBMISSION_URL],
+  }),
+  SUBMISSION_ACKNOWLEDGED: def({
+    key: 'SUBMISSION_ACKNOWLEDGED', stage: 'Submission', label: 'Submission received (to the author)',
+    recipients: 'The author',
+    subject: 'We have received your submission: {{title}}',
+    body: `# Thank you for your submission
+
+We have received **{{title}}** for **{{journal}}**. The editorial office will check it and let you know the next steps.
+
+You can follow its progress at any time:
+[View your submission →]({{submissionUrl}})`,
     variables: [TITLE, SUBMISSION_URL],
   }),
   COMPLETENESS_REPORT: def({
@@ -237,6 +249,18 @@ The editor has asked for a revised version of **{{title}}**.
 A comparison with the reviewed version and a check that every reviewer point was addressed are being prepared.
 
 [View the submission →]({{submissionUrl}})`,
+    variables: [TITLE, SUBMISSION_URL],
+  }),
+
+  REVISION_ACKNOWLEDGED: def({
+    key: 'REVISION_ACKNOWLEDGED', stage: 'Decision', label: 'Revised manuscript received (to the author)',
+    recipients: 'The author',
+    subject: 'We have received your revised manuscript: {{title}}',
+    body: `# Thank you for your revision
+
+We have received the revised version of **{{title}}** for **{{journal}}**. The editors will review it and let you know their decision.
+
+[View your submission →]({{submissionUrl}})`,
     variables: [TITLE, SUBMISSION_URL],
   }),
 

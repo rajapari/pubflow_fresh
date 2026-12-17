@@ -503,6 +503,11 @@ export const submissionRouter = router({
         type: 'NOTIFICATION', to: [], template: sub.status === 'REVISION_REQUIRED' ? 'REVISION_RECEIVED' : 'SUBMISSION_RECEIVED',
         data: { submissionId: sub.id, title: sub.title },
       })
+      // And a receipt for the author, who otherwise heard nothing.
+      await queues[QUEUES.NOTIFICATION].add('submission-acknowledged', {
+        type: 'NOTIFICATION', to: [], template: sub.status === 'REVISION_REQUIRED' ? 'REVISION_ACKNOWLEDGED' : 'SUBMISSION_ACKNOWLEDGED',
+        data: { submissionId: sub.id, title: sub.title },
+      })
 
       // Stage bots: intake classifier separates supplementary/graphical-abstract files.
       await dispatchStageBots(prisma, queues, sub.id, toStatus)

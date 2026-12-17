@@ -13,9 +13,9 @@
 // worker would. The worker's own processors are tested in apps/worker.
 import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import type { UserRole } from '@pubflow/types'
+import { QUEUES, type UserRole } from '@pubflow/types'
 import { prisma } from '../src/lib/prisma.js'
-import { getMinio, makeCaller, registerTestFileForCleanup, type TestUser } from './caller.js'
+import { getMinio, getQueues, makeCaller, registerTestFileForCleanup, type TestUser } from './caller.js'
 import { docxOf } from './fixtures.js'
 
 const teardownSharedConnections = registerTestFileForCleanup()
@@ -94,6 +94,14 @@ afterAll(async () => {
 
 const VENDOR = ['vendorPm', 'copy', 'artwork', 'typesetter', 'proofreader']
 
+/** The emails queued about this paper so far, by template. Every state,
+ *  since a dev worker may already have sent them. */
+async function emails(): Promise<string[]> {
+  const jobs = await getQueues()[QUEUES.NOTIFICATION].getJobs(['waiting', 'delayed', 'prioritized', 'active', 'completed', 'failed'], 0, 5000)
+  return jobs.filter(j => (j.data as { data?: { submissionId?: string } }).data?.submissionId === paperId)
+    .map(j => (j.data as { template: string }).template)
+}
+
 describe('a journal article, from draft to published issue', () => {
   it('1 · the author starts a draft, uploads the manuscript and submits it', async () => {
     const sub = await as('author').submission.create({
@@ -110,6 +118,8 @@ describe('a journal article, from draft to published issue', () => {
     await as('author').submission.updateCompliance({ id: paperId, licenseType: 'CC_BY', agreeToCopyright: true })
     await as('author').submission.submit({ id: paperId })
     expect(await status()).toBe('SUBMITTED')
+    // The editors hear of it, and the author gets a receipt.
+    expect(await emails()).toEqual(expect.arrayContaining(['SUBMISSION_RECEIVED', 'SUBMISSION_ACKNOWLEDGED']))
     // Once submitted, the author only reads it.
     expect((await as('author').workspace.open({ submissionId: paperId, file: 'manuscript' })).access).toBe('read')
   })
@@ -148,6 +158,7 @@ describe('a journal article, from draft to published issue', () => {
     expect(v).toMatchObject({ version: before.version + 1, pendingApproval: false, conflict: false })
     await as('author').submission.submit({ id: paperId })
     expect(await status()).toBe('REVISED')
+    expect(await emails()).toEqual(expect.arrayContaining(['REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED']))
   })
 
   it('5 · the editor-in-chief accepts it; the vendor sees it only now', async () => {
