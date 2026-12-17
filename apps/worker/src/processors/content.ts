@@ -250,10 +250,14 @@ async function assembleBook(d: ContentJob) {
 async function buildFromFile(d: ContentJob, kind: Exclude<MasterKind, 'assembled'>, input: { format: string; content: Buffer }) {
   const { meta, flavour } = await recordMeta(d.submissionId)
   const reply = await contentServices.call<MasterReply>('/master', { kind, inputFormat: input.format, content: input.content.toString('base64'), meta, jatsFlavour: flavour })
-  // An XML edit keeps the images of the version it was made from.
+  // An XML edit keeps the images of the version it was made from: a
+  // restored master (W2) its own, an edit those of the master in use.
   let media: Record<string, string> = {}
   if (input.format === 'xml') {
-    const prev = await prisma.contentMaster.findFirst({ where: { submissionId: d.submissionId, isLatest: true, status: 'COMPLETED' } })
+    const restored = d.editMinioKey
+      ? await prisma.contentMaster.findFirst({ where: { submissionId: d.submissionId, minioKey: d.editMinioKey, status: 'COMPLETED' } })
+      : null
+    const prev = restored ?? await prisma.contentMaster.findFirst({ where: { submissionId: d.submissionId, isLatest: true, status: 'COMPLETED' } })
     media = (prev?.media ?? {}) as Record<string, string>
   }
   return store(d.masterId, d.submissionId, kind, reply, media)

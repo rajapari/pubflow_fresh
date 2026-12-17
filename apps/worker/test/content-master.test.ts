@@ -146,6 +146,33 @@ describe.runIf(services)('content masters', () => {
     expect(queued).toHaveLength(1)
   }, 120_000)
 
+  it('restores an earlier master: a new version with its text, and its outputs made again (W2)', async () => {
+    const v1 = await prisma.contentMaster.findFirstOrThrow({ where: { submissionId: fx.submissionId, version: 1 } })
+    const v2 = await prisma.contentMaster.findFirstOrThrow({ where: { submissionId: fx.submissionId, isLatest: true } })
+    expect(v2.version).toBe(2)
+    // What the content router's restore queues: the old master's XML.
+    const row = await newMaster(fx.submissionId, 'JATS', 'edit')
+    await run({ submissionId: fx.submissionId, masterId: row.id, action: 'edit', editMinioKey: v1.minioKey, editFormat: 'xml', generate: ['HTML', 'EPUB'] })
+    const v3 = await prisma.contentMaster.findUniqueOrThrow({ where: { id: row.id } })
+    expect(v3).toMatchObject({ status: 'COMPLETED', version: 3, isLatest: true })
+    const xml = (await downloadFromMinio(v3.minioKey!)).toString('utf-8')
+    expect(xml).toContain('Banks erode slowly.')
+    expect(xml).not.toContain('very slowly')
+    expectDtdValid(v3.validation, 'JATS 1.3 Archiving')
+    // The outputs are made again, from the restored master.
+    const outputs = await prisma.output.findMany({ where: { masterId: v3.id } })
+    expect(outputs.map(o => o.format).sort()).toEqual(['EPUB', 'HTML'])
+    for (const q of queued) {
+      expect(q.data).toMatchObject({ inputMinioKey: v3.minioKey, inputFormat: 'jats' })
+      await pandocProcessor({ data: q.data, id: 'x' } as unknown as Job)
+    }
+    const html = await prisma.output.findFirstOrThrow({ where: { masterId: v3.id, format: 'HTML' } })
+    expect(html.status).toBe('COMPLETED')
+    expect((await downloadFromMinio(html.minioKey)).toString('utf-8')).toContain('Banks erode slowly')
+    // Nothing is lost: version 2 is still there as it was.
+    expect((await downloadFromMinio(v2.minioKey!)).toString('utf-8')).toContain('very slowly')
+  }, 120_000)
+
   it('records a failure the editor can act on', async () => {
     const key = await uploadFixture(`${fx.tenantId}/${fx.submissionId}/content-edit/t/bad.xml`, '<a><c></a>')
     const row = await newMaster(fx.submissionId, 'JATS', 'edit')
@@ -154,7 +181,7 @@ describe.runIf(services)('content masters', () => {
     expect(failed.status).toBe('FAILED')
     expect(failed.errorMessage).toMatch(/not well-formed/)
     // The last good version stays the latest.
-    expect((await prisma.contentMaster.findFirstOrThrow({ where: { submissionId: fx.submissionId, isLatest: true } })).version).toBe(2)
+    expect((await prisma.contentMaster.findFirstOrThrow({ where: { submissionId: fx.submissionId, isLatest: true } })).version).toBe(3)
   }, 60_000)
 
   it('skips a build whose master was deleted while it waited', async () => {
