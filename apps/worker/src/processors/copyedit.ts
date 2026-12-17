@@ -13,7 +13,7 @@ import { AuthorQueriesJobSchema, CopyEditJobSchema, ReferenceStyleJobSchema, bui
 import { runThroughContract } from '../lib/tools.js'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
-import { aiEnabled, aiJSON } from '../lib/ai.js'
+import { aiEnabled, aiJSON, aiMocked, AI_MOCK_NOTE } from '../lib/ai.js'
 import { runReferenceStyle } from './reference-style.js'
 import { runAuthorQueries } from './author-queries.js'
 import { getStyleManual } from '../lib/style-manuals.js'
@@ -117,7 +117,7 @@ async function runAiCopyedit(
     `"severity": "required"|"recommended"}. An empty array is a valid answer.` +
     `\n\n--- MANUSCRIPT ---\n${body}`
 
-  const edits = await aiJSON<AiEdit[]>(prompt, { system, maxTokens: 8192 })
+  const edits = await aiJSON<AiEdit[]>(prompt, { system, maxTokens: 8192, mock: [] })
   return Array.isArray(edits) ? edits.filter((e) => e && e.original && e.suggestion) : []
 }
 
@@ -242,7 +242,7 @@ async function analyseStyle(d: StyleJob, manual: string, cfg: ReturnType<typeof 
   if (d.applyAi && aiEnabled()) {
     try {
       const aiEdits = await runAiCopyedit(text, cfg.label, cfg.aiGuidance, houseRules)
-      report.ai = { editCount: aiEdits.length, edits: aiEdits }
+      report.ai = { editCount: aiEdits.length, edits: aiEdits, ...(aiMocked() ? { mock: true, note: AI_MOCK_NOTE } : {}) }
     } catch (err) {
       report.ai = { error: String(err) }
     }

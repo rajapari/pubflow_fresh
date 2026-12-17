@@ -16,7 +16,7 @@ import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
 import { ComplianceJobSchema } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
-import { aiEnabled, aiJSON } from '../lib/ai.js'
+import { aiEnabled, aiJSON, AI_MOCK_NOTE, aiMocked } from '../lib/ai.js'
 import { runPermissions } from './permissions.js'
 import { safeFetchCheck } from '../lib/safe-fetch.js'
 
@@ -74,9 +74,10 @@ async function runEthics(submissionId: string): Promise<Report> {
     const r = await aiJSON<EthicsAiResult>(prompt, {
       system: 'You are a research-integrity assistant flagging ethics-disclosure gaps for a human editor. Advisory only — never decide.',
       maxTokens: 800,
+      mock: { plausible: true, concerns: [], notes: AI_MOCK_NOTE },
     })
     const status = missing.length || !r.plausible ? (missing.length ? 'fail' : 'warn') : 'pass'
-    return { status, ...base, ...r }
+    return { status, ...base, ...r, ...(aiMocked() ? { mock: true } : {}) }
   } catch (err) {
     return { status: 'error', ...base, error: String(err) }
   }

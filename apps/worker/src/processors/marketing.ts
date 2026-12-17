@@ -17,7 +17,7 @@ import type { Prisma } from '@pubflow/db'
 import { MarketingJobSchema, adapterMode, archiveMock, articleUrl, doajMock, runIntegration, INTEGRATION_SERVICES } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio } from '../lib/storage.js'
-import { aiEnabled, aiJSON } from '../lib/ai.js'
+import { aiEnabled, aiJSON, aiMocked, AI_MOCK_NOTE } from '../lib/ai.js'
 
 type Report = Record<string, unknown>
 
@@ -90,11 +90,15 @@ async function runAltText(submissionId: string, assetId: string): Promise<Report
       system: 'You write WCAG-compliant alt-text for scientific figures. Draft for human review.',
       maxTokens: 600,
       images: [image],
+      mock: { altText: 'Mock alt-text: no AI was called. A drafted description of this figure would appear here.' },
     },
   )
   if (!r?.altText?.trim()) return { status: 'error', error: 'AI returned no altText' }
 
   const altText = r.altText.trim().slice(0, 250)
+  // A mock draft is shown in the report only: the figure's alt-text field
+  // is what readers get, and a placeholder there would block a real draft.
+  if (aiMocked()) return { status: 'done', mock: true, altText, reason: `${AI_MOCK_NOTE} Not saved to the figure.` }
   // Re-read: the image check may have saved its results while the AI worked,
   // and the author may have written their own text.
   const now = await prisma.asset.findUniqueOrThrow({ where: { id: assetId }, select: { altText: true, metadata: true } })
@@ -197,9 +201,16 @@ async function runPromoKit(submissionId: string): Promise<Report> {
       `bluesky ≤ 280, mastodon ≤ 480, linkedin 2 short paragraphs; (3) a press ` +
       `headline ≤ 12 words. JSON: {"laySummary":string,"posts":{"x":string,` +
       `"linkedin":string,"bluesky":string,"mastodon":string},"pressHeadline":string}`,
-      { system: 'You draft accurate, restrained science-communication copy for human review before posting.', maxTokens: 2000 },
+      {
+        system: 'You draft accurate, restrained science-communication copy for human review before posting.', maxTokens: 2000,
+        mock: {
+          laySummary: AI_MOCK_NOTE,
+          posts: { x: `Mock post. ${link}`, linkedin: `Mock post.\n\n${link}`, bluesky: `Mock post. ${link}`, mastodon: `Mock post. ${link}` },
+          pressHeadline: 'Mock headline',
+        },
+      },
     )
-    return { status: 'done', ...kit, drafts }
+    return { status: 'done', ...kit, drafts, ...(aiMocked() ? { mock: true } : {}) }
   } catch (err) {
     return { status: 'partial', ...kit, drafts: null, error: String(err) }
   }

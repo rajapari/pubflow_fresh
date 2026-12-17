@@ -114,7 +114,7 @@ async function pickGraphicalAbstract(
     `graphical abstract, or -1 if none qualifies. JSON shape: {"index": number}.`
 
   try {
-    const res = await aiJSON<{ index: number }>(prompt, { images, maxTokens: 100 })
+    const res = await aiJSON<{ index: number }>(prompt, { images, maxTokens: 100, mock: { index: -1 } })
     const i = Number(res?.index)
     if (Number.isInteger(i) && i >= 0 && i < subset.length) return subset[i].index
   } catch {

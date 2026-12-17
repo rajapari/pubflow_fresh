@@ -12,26 +12,41 @@ const TIMEOUT = Number(process.env.ANTHROPIC_TIMEOUT_MS ?? 60_000)
 // limit with production. Selected by NODE_ENV, read fresh on every call
 // (not cached at module load) so tests can flip it at runtime.
 function resolveApiKey(): string | undefined {
-  return aiAllowed(process.env.NODE_ENV === 'production'
+  return process.env.NODE_ENV === 'production'
     ? process.env.ANTHROPIC_API_KEY_PROD
-    : process.env.ANTHROPIC_API_KEY_DEV)
+    : process.env.ANTHROPIC_API_KEY_DEV
+}
+
+/** live: a key and nothing forcing another mode; mock: fixed results
+ *  (ADAPTER_AI=mock or ADAPTER_DEFAULT=mock), nothing sent; off: none. */
+export function aiMode(): 'live' | 'mock' | 'off' {
+  const mode = adapterMode('ai', { configured: true })
+  if (mode === 'mock') return 'mock'
+  if (mode === 'off') return 'off'
+  return resolveApiKey() ? 'live' : 'off'
 }
 
 export function aiEnabled(): boolean {
-  return Boolean(resolveApiKey())
+  return aiMode() !== 'off'
 }
 
-/** ADAPTER_AI=mock (or off) makes every bot use its deterministic fallback
- *  even with a key present, as CI and demos need. */
-function aiAllowed(key: string | undefined): string | undefined {
-  return key && adapterMode('ai', { configured: true }) === 'live' ? key : undefined
+export function aiMocked(): boolean {
+  return aiMode() === 'mock'
 }
+
+/** Put into every mock result, so nobody mistakes it for the AI's reading. */
+export const AI_MOCK_NOTE = 'Mock result: no AI was called (the AI service is set to mock).'
 
 export async function aiText(
   prompt: string,
-  opts: { system?: string; maxTokens?: number } = {},
+  /** mock: the answer when AI is mocked; null keeps the caller's own fallback. */
+  opts: { system?: string; maxTokens?: number; mock: string | null },
 ): Promise<string> {
-  const apiKey = resolveApiKey()
+  if (aiMocked()) {
+    if (opts.mock === null) throw new Error('AI is mocked: no mock answer for this call')
+    return opts.mock
+  }
+  const apiKey = aiMode() === 'live' ? resolveApiKey() : undefined
   if (!apiKey) throw new Error('AI unavailable: set ANTHROPIC_API_KEY_DEV (or ANTHROPIC_API_KEY_PROD when NODE_ENV=production)')
 
   const controller = new AbortController()

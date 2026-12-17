@@ -63,6 +63,7 @@ export default function IntegrationsPage() {
                         : s.missing.length
                           ? <>Needs <span className="font-mono">{s.missing.join(', ')}</span> on the server.</>
                           : 'Set up on the server.'}
+                    {s.blocked && <p className="mt-1 text-amber-700">{s.blocked}</p>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-xs text-gray-600">
                     {s.last30.succeeded + s.last30.failed + s.last30.pending === 0 ? <span className="text-gray-400">No calls</span> : (

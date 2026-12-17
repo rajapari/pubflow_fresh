@@ -261,6 +261,18 @@ describe('who sees what', () => {
     await expect(as(ed.id, 'SECTION_EDITOR', ed.email).integration.services()).rejects.toThrow(/admins/)
   })
 
+  it('says when Copyleaks is set up but cannot send its results back here', async () => {
+    for (const [k, v] of Object.entries({ COPYLEAKS_EMAIL: 'x@example.org', COPYLEAKS_API_KEY: 'k', COPYLEAKS_SANDBOX: 'true', ADAPTER_DEFAULT: '', ADAPTER_SIMILARITY: '' })) vi.stubEnv(k, v)
+    const similarity = async () => (await as(eic.id, 'EDITOR_IN_CHIEF', eic.email).integration.services()).find(s => s.key === 'similarity')!
+    vi.stubEnv('API_URL', 'http://localhost:3001')
+    expect(await similarity()).toMatchObject({ mode: 'sandbox', missing: [], blocked: expect.stringMatching(/public web address.*localhost:3001/) })
+    vi.stubEnv('API_URL', 'https://pubflow.example.org')
+    expect((await similarity()).blocked).toBeNull()
+    vi.stubEnv('ADAPTER_SIMILARITY', 'mock')
+    vi.stubEnv('API_URL', 'http://localhost:3001')
+    expect((await similarity()).blocked).toBeNull()
+  })
+
   it('staff see an article’s calls with its issue’s; other organisations see nothing', async () => {
     const ed = await prisma.user.findUniqueOrThrow({ where: { id: fx.editorId } })
     const calls = await as(ed.id, 'SECTION_EDITOR', ed.email).integration.forSubject({ submissionId: fx.submissionId })

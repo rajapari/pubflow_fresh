@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import {
-  INTEGRATION_KEYS, INTEGRATION_SERVICES, adapterMode, isAuditViewer, missingCredentials,
+  INTEGRATION_KEYS, INTEGRATION_SERVICES, adapterBlocked, adapterMode, isAuditViewer, missingCredentials,
   type AdapterChoice, type IntegrationKey,
 } from '@pubflow/types'
 import { router, protectedProcedure, workflowProcedure } from '../trpc/procedures.js'
@@ -29,6 +29,8 @@ export type ServiceStatus = {
   /** Set up through the organisation's own settings rather than the server. */
   viaSettings: boolean
   missing: string[]
+  /** Set up, but can't run in this environment, and why. */
+  blocked: string | null
   last30: { succeeded: number; failed: number; pending: number }
 }
 
@@ -67,10 +69,11 @@ export const integrationRouter = router({
       const svc = INTEGRATION_SERVICES[key]
       const missing = viaSettings[key] ? [] : missingCredentials(key)
       const n = (s: string) => counts.filter(c => c.service === key && c.status === s).reduce((a, c) => a + c._count._all, 0)
+      const mode = adapterMode(key, { tenantSlug: tenant?.slug, configured: missing.length === 0 })
       return {
         key, name: svc.name, usedBy: [...svc.usedBy], hasSandbox: svc.hasSandbox, built: [...svc.built],
         pending: 'pending' in svc ? svc.pending : null,
-        mode: adapterMode(key, { tenantSlug: tenant?.slug, configured: missing.length === 0 }),
+        mode, blocked: adapterBlocked(key, mode),
         viaSettings: Boolean(viaSettings[key]), missing,
         last30: { succeeded: n('SUCCEEDED'), failed: n('FAILED'), pending: n('PENDING') + n('RETRYING') },
       }

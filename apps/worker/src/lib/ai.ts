@@ -7,6 +7,10 @@ import { adapterMode } from '@pubflow/types'
 //
 // Bots MUST call `aiEnabled()` first and degrade gracefully when it returns
 // false, so the pipeline keeps working in environments without an API key.
+//
+// Mock (ADAPTER_AI=mock, or ADAPTER_DEFAULT=mock): every call returns the
+// fixed result its bot supplies (`mock`), labelled as such, and nothing is
+// sent to Anthropic, key or no key.
 
 const API_URL  = process.env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com/v1/messages'
 const MODEL    = process.env.ANTHROPIC_MODEL    ?? 'claude-sonnet-5'
@@ -17,11 +21,6 @@ const TIMEOUT  = Number(process.env.ANTHROPIC_TIMEOUT_MS ?? 60_000)
 // "pubflow-prod-worker") so dev usage/spend never shares a budget or rate
 // limit with production. Selected by NODE_ENV, read fresh on every call
 // (not cached at module load) so tests can flip it at runtime.
-function resolveApiKey(): string | undefined {
-  return aiAllowed(process.env.NODE_ENV === 'production'
-    ? process.env.ANTHROPIC_API_KEY_PROD
-    : process.env.ANTHROPIC_API_KEY_DEV)
-}
 
 export interface AiImage {
   /** e.g. 'image/png', 'image/jpeg', 'image/webp', 'image/gif' */
@@ -38,15 +37,33 @@ export interface AiOptions {
   images?: AiImage[]
 }
 
-/** True when an API key is configured. Bots should check this and fall back. */
-export function aiEnabled(): boolean {
-  return Boolean(resolveApiKey())
+export type AiMode = 'live' | 'mock' | 'off'
+
+/** live: a key and nothing forcing another mode; mock: fixed results; off: none. */
+export function aiMode(): AiMode {
+  const mode = adapterMode('ai', { configured: true })
+  if (mode === 'mock') return 'mock'
+  if (mode === 'off') return 'off'
+  return resolveApiKey() ? 'live' : 'off'
 }
 
-/** ADAPTER_AI=mock (or off) makes every bot use its deterministic fallback
- *  even with a key present, as CI and demos need. */
-function aiAllowed(key: string | undefined): string | undefined {
-  return key && adapterMode('ai', { configured: true }) === 'live' ? key : undefined
+/** True when bots get an answer (real or mock). Bots should check this and fall back. */
+export function aiEnabled(): boolean {
+  return aiMode() !== 'off'
+}
+
+/** True when answers are the bots' fixed mock results. */
+export function aiMocked(): boolean {
+  return aiMode() === 'mock'
+}
+
+/** Put into every mock result, so nobody mistakes it for the AI's reading. */
+export const AI_MOCK_NOTE = 'Mock result: no AI was called (the AI service is set to mock).'
+
+function resolveApiKey(): string | undefined {
+  return process.env.NODE_ENV === 'production'
+    ? process.env.ANTHROPIC_API_KEY_PROD
+    : process.env.ANTHROPIC_API_KEY_DEV
 }
 
 type ContentBlock =
@@ -59,7 +76,8 @@ interface MessagesResponse {
 }
 
 async function callMessages(prompt: string, opts: AiOptions = {}): Promise<string> {
-  const apiKey = resolveApiKey()
+  if (aiMode() === 'mock') throw new Error('AI is set to mock: callers return their mock result instead')
+  const apiKey = aiMode() === 'live' ? resolveApiKey() : undefined
   if (!apiKey) {
     throw new Error('AI unavailable: set ANTHROPIC_API_KEY_DEV (or ANTHROPIC_API_KEY_PROD when NODE_ENV=production)')
   }
@@ -116,8 +134,14 @@ async function callMessages(prompt: string, opts: AiOptions = {}): Promise<strin
   }
 }
 
+/** What a call returns when AI is mocked: a value, or made from the prompt. */
+export type AiMock<T> = T | ((prompt: string) => T)
+const mocked = <T>(mock: AiMock<T>, prompt: string): T =>
+  typeof mock === 'function' ? (mock as (p: string) => T)(prompt) : mock
+
 /** Free-text completion. */
-export async function aiText(prompt: string, opts: AiOptions = {}): Promise<string> {
+export async function aiText(prompt: string, opts: AiOptions & { mock: AiMock<string> }): Promise<string> {
+  if (aiMocked()) return mocked(opts.mock, prompt)
   return callMessages(prompt, opts)
 }
 
@@ -125,7 +149,8 @@ export async function aiText(prompt: string, opts: AiOptions = {}): Promise<stri
  * Structured completion. Instructs the model to return JSON, strips any code
  * fences, and parses. Throws if the model does not return valid JSON.
  */
-export async function aiJSON<T = unknown>(prompt: string, opts: AiOptions = {}): Promise<T> {
+export async function aiJSON<T = unknown>(prompt: string, opts: AiOptions & { mock: AiMock<NoInfer<T>> }): Promise<T> {
+  if (aiMocked()) return mocked(opts.mock, prompt)
   const guard =
     '\n\nRespond with ONLY a single valid JSON value and no prose, ' +
     'markdown, or code fences.'

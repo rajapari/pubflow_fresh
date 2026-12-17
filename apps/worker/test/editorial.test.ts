@@ -58,6 +58,20 @@ describe('screening', () => {
     expect(log).toBeTruthy()
   })
 
+  it('with AI set to mock: a labelled mock report, and nothing is sent, key or no key', async () => {
+    vi.stubEnv('ADAPTER_AI', 'mock')
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    try {
+      for (const key of ['', 'test-key']) {
+        process.env.ANTHROPIC_API_KEY_DEV = key
+        const report = await run('SCREENING')
+        expect(report).toMatchObject({ status: 'done', mock: true, scopeReason: expect.stringMatching(/^Mock result: no AI was called/) })
+      }
+      expect(fetchSpy).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('AI failure → error report persisted, job resolves', async () => {
     process.env.ANTHROPIC_API_KEY_DEV = 'test-key'
     vi.stubGlobal('fetch', vi.fn(async () => ({

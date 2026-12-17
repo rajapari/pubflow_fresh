@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { TRPCError } from '@trpc/server'
 import { QUEUES } from '@pubflow/types'
 import { router, editorialProcedure } from '../trpc/procedures.js'
-import { aiEnabled, aiText } from '../lib/ai.js'
+import { aiEnabled, aiText, AI_MOCK_NOTE } from '../lib/ai.js'
 import { assertNotOwnPaper } from '../lib/submission-access.js'
 import { checkConflicts } from '../lib/reviewer-coi.js'
 
@@ -96,7 +96,11 @@ export const editorialRouter = router({
               `${c.reviewsDone} reviews done; keyword overlap ${c.keywordHits})`).join('\n') +
             `\n\nRe-rank by topical fit for THIS submission. Respond with ONLY JSON: ` +
             `{"order":[indices],"rationale":{"<index>":"one short line"}}`,
-            { system: 'You rank peer reviewers by topical fit. Advisory only; be terse.' },
+            {
+              system: 'You rank peer reviewers by topical fit. Advisory only; be terse.',
+              // Keeps the keyword order, with a note on each candidate.
+              mock: JSON.stringify({ order: ranked.map((_, i) => i), rationale: Object.fromEntries(ranked.map((_, i) => [i, AI_MOCK_NOTE])) }),
+            },
           )
           const parsed = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim()) as
             { order: number[]; rationale?: Record<string, string> }
@@ -186,7 +190,8 @@ export const editorialRouter = router({
             `plainly in the first paragraph, a numbered synthesis of the substantive ` +
             `reviewer points (merged across reviewers, no verbatim dumps), next steps, ` +
             `courteous close signed "The Editorial Team". Do not invent findings.`,
-            { system: 'You draft editorial decision letters for a human editor to revise. Return only the letter text.', maxTokens: 3000 },
+            // Mocked: the template letter below is the answer.
+            { system: 'You draft editorial decision letters for a human editor to revise. Return only the letter text.', maxTokens: 3000, mock: null },
           )
           return { letter, source: 'ai' as const, reviewCount: sub.reviews.length }
         } catch { /* fall through to template */ }

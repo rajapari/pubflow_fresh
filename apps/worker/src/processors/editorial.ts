@@ -15,11 +15,11 @@
 import type { Job } from 'bullmq'
 import type { Prisma } from '@pubflow/db'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
-import { EditorialJobSchema, adapterMode, runIntegration, similarityMock } from '@pubflow/types'
+import { EditorialJobSchema, adapterBlocked, adapterMode, runIntegration, similarityMock } from '@pubflow/types'
 import { prisma } from '../lib/prisma.js'
-import { aiEnabled, aiJSON } from '../lib/ai.js'
+import { aiEnabled, aiJSON, aiMocked, AI_MOCK_NOTE } from '../lib/ai.js'
 import { downloadFromMinio } from '../lib/storage.js'
-import { copyleaksEnabled, isPublicUrl, submitScan } from '../lib/copyleaks.js'
+import { copyleaksEnabled, submitScan } from '../lib/copyleaks.js'
 import { runAnonymize } from './anonymize.js'
 import { runReferences } from './references.js'
 import { runIntegrity } from './integrity.js'
@@ -95,8 +95,11 @@ async function runScreening(submissionId: string): Promise<Report> {
     `"recommendation":"proceed"|"scrutinize"|"consider-desk-reject"}`
 
   try {
-    const r = await aiJSON<ScreeningResult>(prompt, { system, maxTokens: 1024 })
-    return { status: 'done', ...r }
+    const r = await aiJSON<ScreeningResult>(prompt, {
+      system, maxTokens: 1024,
+      mock: { scopeFit: 'borderline', scopeReason: AI_MOCK_NOTE, qualityFlags: [], integrityFlags: [], recommendation: 'scrutinize' },
+    })
+    return { status: 'done', ...r, ...(aiMocked() ? { mock: true } : {}) }
   } catch (err) {
     return { status: 'error', error: String(err) }
   }
@@ -153,8 +156,11 @@ async function runRebuttal(submissionId: string): Promise<Report> {
     `"evidence":string}],"unaddressedCount":n,"summary":string}`
 
   try {
-    const r = await aiJSON<RebuttalResult>(prompt, { system, maxTokens: 4096 })
-    return { status: 'done', ...r }
+    const r = await aiJSON<RebuttalResult>(prompt, {
+      system, maxTokens: 4096,
+      mock: { points: [], unaddressedCount: 0, summary: `${AI_MOCK_NOTE} No reviewer points were checked.` },
+    })
+    return { status: 'done', ...r, ...(aiMocked() ? { mock: true } : {}) }
   } catch (err) {
     return { status: 'error', error: String(err) }
   }
@@ -196,13 +202,8 @@ async function runSimilarity(submissionId: string): Promise<Report> {
   }
 
   const apiUrl = process.env.API_URL ?? 'http://localhost:3001'
-  if (!isPublicUrl(apiUrl)) {
-    return {
-      status: 'skipped',
-      reason: 'The similarity service needs a public web address to send results to (API_URL)',
-      provider: 'copyleaks',
-    }
-  }
+  const blocked = adapterBlocked('similarity', mode)
+  if (blocked) return { status: 'skipped', reason: blocked, provider: 'copyleaks' }
 
   const manuscript = await prisma.manuscript.findFirst({
     where: { submissionId, isLatest: true },

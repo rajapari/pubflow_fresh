@@ -248,3 +248,24 @@ export async function runIntegration<T>(
   await update({ status: 'FAILED', attempts, error: lastError, finishedAt: new Date() })
   return { mode, ok: false, error: lastError, callId }
 }
+
+/** A provider that calls us back with its result (Copyleaks) needs our
+ *  public address, and refuses a local one ("Cannot be internal ip"). */
+export function isPublicUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+    if (host === '::1' || !host.includes('.')) return false // localhost, docker/cluster service names
+    return !/^(127|10|0|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host) && !/\.(local|localhost|internal)$/.test(host)
+  } catch { return false }
+}
+
+/** Why a service that is set up still can't run here, or null. */
+export function adapterBlocked(service: IntegrationKey, mode: AdapterChoice, env: Env = process.env): string | null {
+  if (service === 'similarity' && (mode === 'sandbox' || mode === 'live')) {
+    const api = env['API_URL'] ?? 'http://localhost:3001'
+    if (!isPublicUrl(api)) {
+      return `Copyleaks sends each result back to PubFlow, so it needs a public web address, but API_URL is ${api}. Scans are skipped until API_URL is public (a tunnel will do), or set ADAPTER_SIMILARITY=mock to use the mock.`
+    }
+  }
+  return null
+}
