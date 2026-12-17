@@ -442,6 +442,8 @@ export default function SubmissionDetailPage() {
             <div className="text-right">
               <StatusBadge status={sub.status} />
               <p className="text-xs text-gray-500 mt-2">Submitted: {sub.submittedAt ? formatDate(sub.submittedAt) : '—'}</p>
+              {/* Its files, at what this person may do with them now (W1). */}
+              <Link href={`/dashboard/workspace/${sub.id}`} className="mt-2 inline-block text-xs font-medium text-brand-600 hover:text-brand-700">Open in the workspace →</Link>
             </div>
           </div>
 

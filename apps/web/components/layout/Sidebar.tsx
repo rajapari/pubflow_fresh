@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck, History, Plug, Wrench, FileUp, Library } from 'lucide-react'
+import { LayoutDashboard, FileText, BookOpen, Users, Image, Type, Eye, Settings, BookMarked, PenLine, MessageSquare, BarChart2, UserCog, CreditCard, ChevronRight, Building2, UserCheck, ShieldAlert, Wallet, Megaphone, Truck, History, Plug, Wrench, FileUp, Library, Layers } from 'lucide-react'
 import { cn, ROLE_LABELS } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 
@@ -16,6 +16,8 @@ type NavItem = { label: string; href: string; icon: typeof LayoutDashboard; role
 
 const NAV: NavItem[] = [
   { label:'Dashboard',    href:'/dashboard',             icon:LayoutDashboard, roles:['ALL'] },
+  // Every role that works on files (W1); finance, the board and readers have none.
+  { label:'Workspace',    href:'/dashboard/workspace',    icon:Layers,          roles:['ALL'], exclude:['FINANCE_MANAGER','BOARD_MEMBER','READER'] },
   { label:'Submissions',  href:'/dashboard/submissions',  icon:FileText,        roles:['ALL'], exclude:NO_SUBMISSIONS },
   { label:'Co-authored',  href:'/dashboard/coauthor',     icon:UserCheck,       roles:['AUTHOR','CO_AUTHOR','CHAPTER_AUTHOR'] },
   { label:'Publishers',   href:'/dashboard/publishers',   icon:Building2,       roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR'] },
