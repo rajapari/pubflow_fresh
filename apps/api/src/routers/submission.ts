@@ -11,7 +11,7 @@ import type { PrismaClient } from '@pubflow/db'
 import {
   QUEUES, PRODUCTION_STATUSES, LICENSE_TYPES, LICENSE_INFO, NO_SUBMISSION_LIST_ROLES, isEditorialStaff, hasMinRole,
   ROLE_RULES, isBookRole, isAuthorRole, isManuscriptApprover, uploadNeedsApproval, type LicenseTypeValue,
-  type AuthUser,
+  type AuthUser, type Access, atLeast, editorMode, fileAccess,
 } from '@pubflow/types'
 
 /** Tell the people who approve a new manuscript in production: production
@@ -45,6 +45,18 @@ async function notifyApprovers(
       uploaderName: [uploader.firstName, uploader.lastName].filter(Boolean).join(' ') || uploader.email,
     },
   })
+}
+
+/** The level the permission matrix gives this person on the work's
+ *  manuscript (W19). The caller has checked they may see it. */
+export async function manuscriptAccess(
+  prisma: PrismaClient, user: AuthUser, sub: { id: string; authorId: string; status: string; workflowKey: string | null },
+): Promise<Access> {
+  const own = sub.authorId === user.id || (await canCoAuthorEdit(prisma, user, sub))
+    // A chapter author's assigned chapter (the scoped client found it).
+    || user.role === 'CHAPTER_AUTHOR'
+  const level = fileAccess({ role: user.role, status: sub.status, workflowKey: sub.workflowKey, file: 'manuscript', canSee: true, own })
+  return user.role === 'PEER_REVIEWER' && atLeast(level, 'comment') ? 'read' : level
 }
 
 // Book roles that work on other people's books and never start one (X5).
@@ -1194,27 +1206,14 @@ export const submissionRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'This journal uses double-blind review — download the anonymized copy instead.' })
       }
 
-      // Determine whether the user can edit the document at this workflow stage.
-      // Read-only access is always granted to see the document.
-      // Books (X4) add their own stages: final proofs, assembly, the index.
-      const COPY_EDITOR_STATUSES    = ['COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'FINAL_PROOFS']
-      const TYPESETTER_STATUSES     = ['TYPESETTING', 'PROOF_REVIEW', 'ASSEMBLY', 'INDEXING', 'FINAL_PROOFS']
-      // Editors: everything between submission and publication (for a
-      // journal: SUBMITTED to APPROVED, as before).
-      const editorStage = sub.status !== 'DRAFT' && stageOf(workflowFor(sub.workflowKey), sub.status)?.phase !== 'closed'
-      const isAdmin  = user.role === 'SUPER_ADMIN'
-      const canEdit  =
-        isAdmin ||
-        // Whoever owns the submission edits it at author stages, whatever their role
-        (sub.authorId === user.id          && authorMayWrite(sub)) ||
-        (await canCoAuthorEdit(prisma, user, sub)) ||
-        (user.role === 'COPY_EDITOR'       && COPY_EDITOR_STATUSES.includes(sub.status)) ||
-        (user.role === 'ARTWORK_EDITOR'    && ['ARTWORK_PROCESSING'].includes(sub.status)) ||
-        (user.role === 'TYPESETTER'        && TYPESETTER_STATUSES.includes(sub.status)) ||
-        (['SECTION_EDITOR', 'EDITOR_IN_CHIEF', 'MANAGING_EDITOR', 'GUEST_EDITOR'].includes(user.role) && editorStage) ||
-        (['PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user.role) && (PRODUCTION_STATUSES as readonly string[]).includes(sub.status)) ||
-        // Book and publisher roles (X5): where UPLOAD_RIGHTS lets them write.
-        (isBookRole(user.role) && (await mayUploadManuscript(prisma, user, sub)))
+      // What this person may do in the file now: the permission matrix
+      // (W19, packages/types/src/permissions.ts) by role, stage and file.
+      // Reviewers read here: their comments are annotations in the review
+      // workspace (W16), never comments inside the author's file, which
+      // would carry their name to the author.
+      const level = await manuscriptAccess(prisma, user, sub)
+      const canEdit = level === 'edit'
+      const editor = editorMode(level)
 
       // Get the latest manuscript
       const manuscript = await prisma.manuscript.findFirst({
@@ -1276,17 +1275,19 @@ export const submissionRouter = router({
           url: docUrl,
           // permissions live under document, not at the top level — the Document
           // Server ignores a top-level permissions block entirely.
+          // Full editing, tracked changes only (copyediting), comments only,
+          // or reading, from the permission matrix (W19).
           permissions: {
-            comment:  true,
+            comment:  editor.comment,
             download: true,
-            edit:     canEdit,
+            edit:     editor.edit,
             print:    true,
-            review:   canEdit,
+            review:   editor.review,
           },
         },
         editorConfig: {
           callbackUrl: `${callbackBase}/wopi/callback/${input.submissionId}`,
-          mode: canEdit ? 'edit' : 'view',
+          mode: editor.mode,
           user: {
             id:    user.id,
             name:  `${user.firstName || ''} ${user.lastName || ''}`.trim(),
@@ -1319,6 +1320,7 @@ export const submissionRouter = router({
         config:        payload,
         token,
         canEdit,
+        access: level,
         format: manuscript.format,
       }
     }),
