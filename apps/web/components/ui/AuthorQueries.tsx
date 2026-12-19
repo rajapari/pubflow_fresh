@@ -57,7 +57,9 @@ function Sent({ q, side, run, busy }: { q: Query; side: string; run: Run; busy: 
 
 type Run = (work: () => Promise<unknown>, done: string) => Promise<void>
 
-export function AuthorQueries({ submissionId, copyEditId }: { submissionId: string; copyEditId?: string }) {
+// `holdsPaper`: the paper is still at copyediting, waiting on these answers.
+// Once it has moved on, the author isn't told it will (OBS-17).
+export function AuthorQueries({ submissionId, copyEditId, holdsPaper }: { submissionId: string; copyEditId?: string; holdsPaper?: boolean }) {
   const listQ = trpc.authorQuery.list.useQuery({ submissionId }, { retry: false })
   const addM = trpc.authorQuery.add.useMutation()
   const editM = trpc.authorQuery.edit.useMutation()
@@ -106,7 +108,7 @@ export function AuthorQueries({ submissionId, copyEditId }: { submissionId: stri
           <h2 className="text-sm font-semibold text-gray-800">{side === 'author' ? 'Questions from the copy editor' : 'Author Queries'}</h2>
           <p className="mt-0.5 text-xs text-gray-500">
             {side === 'author'
-              ? waiting ? `${waiting} still to answer. Your paper moves on once these are settled.` : 'All answered. Thank you.'
+              ? waiting ? `${waiting} still to answer.${holdsPaper ? ' Your paper moves on once these are settled.' : ''}` : 'All answered. Thank you.'
               : 'Questions for the author. Only the ones you send reach them.'}
           </p>
         </div>

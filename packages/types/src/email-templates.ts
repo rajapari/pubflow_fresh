@@ -18,7 +18,7 @@ export const EMAIL_TEMPLATE_KEYS = [
   'SUBMISSION_RECEIVED', 'SUBMISSION_ACKNOWLEDGED', 'COMPLETENESS_REPORT', 'AUTHORSHIP_CONFIRMATION', 'COAUTHOR_ACCESS', 'SUBMISSION_WITHDRAWN',
   'REVIEW_INVITED', 'REVIEW_DECLINED', 'REVIEW_REMINDER', 'REVIEW_OVERDUE', 'REVIEW_SUBMITTED',
   'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED',
-  'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
+  'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'COPYEDIT_SUBMITTED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
   'MANUSCRIPT_VERSION_PROPOSED', 'MANUSCRIPT_VERSION_DECIDED',
   'ARTWORK_READY', 'ARTWORK_REPLACEMENT_REQUESTED',
   'TYPESETTING_READY', 'OUTPUT_VALIDATION_ISSUES',
@@ -301,8 +301,28 @@ We have received the revised version of **{{title}}** for **{{journal}}**. The e
 
 **{{title}}**
 
+Please send it back by {{dueDate}}.
+
 [View the assignment →]({{copyeditingUrl}})`,
-    variables: [TITLE, v('copyeditingUrl', 'Link to the copyediting page', 'https://pubflow.example.org/dashboard/copyediting')],
+    variables: [TITLE,
+      v('dueDate', 'When the edit is due (the paragraph is left out when there is no date)', '16 Dec 2026'),
+      v('copyeditingUrl', 'Link to the copyediting page', 'https://pubflow.example.org/dashboard/copyediting')],
+  }),
+  COPYEDIT_SUBMITTED: def({
+    key: 'COPYEDIT_SUBMITTED', stage: 'Copyediting', label: 'Copy edit submitted',
+    recipients: "Production editors and the publisher's manager (else the editor-in-chief), and the copy editor's vendor managers",
+    subject: 'Copy edit ready to approve: {{title}}',
+    body: `# The copy edit is ready for your approval
+
+{{copyEditorName}} has submitted the copyedited manuscript of **{{title}}**.
+
+{{comments}}
+
+[Open copyediting →]({{copyeditingUrl}})`,
+    variables: [TITLE,
+      v('copyEditorName', 'The copy editor', 'Cora Lee'),
+      v('comments', "The copy editor's note (the paragraph is left out when there is none)", 'Two author questions are still open.'),
+      v('copyeditingUrl', 'Link to the copyediting page', 'https://pubflow.example.org/dashboard/copyediting')],
   }),
   AUTHOR_QUERIES: def({
     key: 'AUTHOR_QUERIES', stage: 'Copyediting', label: 'Questions for the author',
@@ -718,6 +738,13 @@ export function emailValues(
     case 'REVIEW_REMINDER':
     case 'REVIEW_OVERDUE':
       vars['dueDate'] = humanDate(str('dueDate'))
+      break
+    case 'COPY_EDIT_ASSIGNED':
+      vars['dueDate'] = data['dueDate'] ? humanDate(str('dueDate')) : ''
+      break
+    case 'COPYEDIT_SUBMITTED':
+      vars['copyEditorName'] = str('copyEditorName') || 'The copy editor'
+      vars['comments'] = str('comments')
       break
     case 'REVIEW_DECLINED':
       vars['reviewerName'] = str('reviewerName') || 'A reviewer'

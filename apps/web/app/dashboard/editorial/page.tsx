@@ -11,7 +11,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
-import { hasMinRole, isEditorialStaff, workflowFor, stageOf, nextAdvance, takesDecision, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, workflowFor, decisionsAt, stageOf, nextAdvance, takesDecision, type UserRole } from '@pubflow/types'
 
 const TABS = [
   // Books (X4): contracted books in their editing rounds, or waiting for
@@ -37,10 +37,15 @@ interface CopyEditModal {
   submissionTitle: string
 }
 
+const DECISION_LABELS: Record<string, string> = {
+  ACCEPT: 'Accept', MINOR_REVISION: 'Minor revision', MAJOR_REVISION: 'Major revision', REJECT: 'Reject', DESK_REJECT: 'Desk reject',
+}
+
 interface DecisionModal {
   submissionId: string
   submissionTitle: string
   currentStatus: string
+  workflowKey?: string | null
 }
 
 export default function EditorialPage() {
@@ -115,6 +120,7 @@ export default function EditorialPage() {
   const [decisionNotes, setDecisionNotes] = useState('')
   const [copyEditorId, setCopyEditorId] = useState('')
   const [copyEditNotes, setCopyEditNotes] = useState('')
+  const [copyEditDue, setCopyEditDue] = useState('')
 
   async function handleAdvance(submissionId: string, toStatus: string) {
     try {
@@ -188,11 +194,13 @@ Assign this reviewer anyway?`,
         submissionId: copyEditModal.submissionId,
         editorId: copyEditorId,
         notes: copyEditNotes || undefined,
+        dueDate: copyEditDue ? new Date(copyEditDue) : undefined,
       })
       toast.success('Copy editor assigned successfully')
       setCopyEditModal(null)
       setCopyEditorId('')
       setCopyEditNotes('')
+      setCopyEditDue('')
       submissionsQ.refetch()
     } catch (err: any) {
       toast.error(err.message ?? 'Failed to assign copy editor')
@@ -381,7 +389,7 @@ Assign this reviewer anyway?`,
                           {/* Editorial decision (for DESK_REVIEW or PEER_REVIEW stage) */}
                           {canDecide && takesDecision(flow, sub.status) && (
                             <button
-                              onClick={() => setDecisionModal({ submissionId: sub.id, submissionTitle: sub.title, currentStatus: sub.status })}
+                              onClick={() => setDecisionModal({ submissionId: sub.id, submissionTitle: sub.title, currentStatus: sub.status, workflowKey: (sub as { workflowKey?: string | null }).workflowKey })}
                               className="flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 transition-colors"
                             >
                               <CheckCircle size={12} />
@@ -555,6 +563,17 @@ Assign this reviewer anyway?`,
               )}
             </div>
             <div>
+              <label htmlFor="assign-copyeditor-due" className="block text-sm font-medium text-gray-700 mb-1">Due date (optional)</label>
+              <input
+                id="assign-copyeditor-due"
+                type="date"
+                min={new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10)}
+                value={copyEditDue}
+                onChange={e => setCopyEditDue(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+            </div>
+            <div>
               <label htmlFor="assign-copyeditor-notes" className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
               <textarea
                 id="assign-copyeditor-notes"
@@ -604,13 +623,11 @@ Assign this reviewer anyway?`,
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
                 <option value="" disabled>Choose a decision…</option>
-                {decisionModal.currentStatus === 'SUBMITTED' || decisionModal.currentStatus === 'DESK_REVIEW'
-                  ? <option value="DESK_REJECT">Desk Reject</option>
-                  : null}
-                <option value="ACCEPT">Accept</option>
-                <option value="MINOR_REVISION">Minor Revision</option>
-                <option value="MAJOR_REVISION">Major Revision</option>
-                <option value="REJECT">Reject</option>
+                {/* Only what the workflow allows here (at desk review: desk
+                    reject; accepting there needs peer review first). */}
+                {decisionsAt(workflowFor(decisionModal.workflowKey), decisionModal.currentStatus).map(d => (
+                  <option key={d} value={d}>{DECISION_LABELS[d]}</option>
+                ))}
               </select>
             </div>
             <div>

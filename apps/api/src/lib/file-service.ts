@@ -182,6 +182,31 @@ export async function onNewLatest(
   }
 }
 
+/** The publisher's in-house production approvers for a work: production
+ *  editors (not vendors) and the managers of its publisher, else the
+ *  editor-in-chief. Leaves out `exceptId`. */
+export async function productionApprovers(
+  prisma: PrismaClient,
+  sub: { tenantId: string; publicationId: string },
+  exceptId: string,
+): Promise<Array<{ email: string }>> {
+  const pub = await prisma.publication.findUnique({ where: { id: sub.publicationId }, select: { publisherId: true } })
+  const people = await prisma.user.findMany({
+    where: {
+      tenantId: sub.tenantId, status: 'ACTIVE', id: { not: exceptId },
+      OR: [
+        { role: 'PRODUCTION_EDITOR', vendorId: null },
+        ...(pub?.publisherId ? [{ role: 'PUBLISHER_MANAGER' as const, roleAssignments: { some: { publisherId: pub.publisherId } } }] : []),
+      ],
+    },
+    select: { email: true },
+  })
+  if (people.length) return people
+  return prisma.user.findMany({
+    where: { tenantId: sub.tenantId, status: 'ACTIVE', role: 'EDITOR_IN_CHIEF', id: { not: exceptId } }, select: { email: true },
+  })
+}
+
 /** Tell the people who approve a new manuscript in production: production
  *  editors (not vendors) and the managers of the work's publisher, else
  *  the editor-in-chief. */
@@ -190,22 +215,7 @@ export async function notifyApprovers(
   sub: { id: string; tenantId: string; title: string; status: string; publicationId: string },
   uploader: Pick<AuthUser, 'id' | 'email' | 'firstName' | 'lastName'>,
 ) {
-  const pub = await prisma.publication.findUnique({ where: { id: sub.publicationId }, select: { publisherId: true } })
-  let people = await prisma.user.findMany({
-    where: {
-      tenantId: sub.tenantId, status: 'ACTIVE', id: { not: uploader.id },
-      OR: [
-        { role: 'PRODUCTION_EDITOR', vendorId: null },
-        ...(pub?.publisherId ? [{ role: 'PUBLISHER_MANAGER' as const, roleAssignments: { some: { publisherId: pub.publisherId } } }] : []),
-      ],
-    },
-    select: { email: true },
-  })
-  if (!people.length) {
-    people = await prisma.user.findMany({
-      where: { tenantId: sub.tenantId, status: 'ACTIVE', role: 'EDITOR_IN_CHIEF', id: { not: uploader.id } }, select: { email: true },
-    })
-  }
+  const people = await productionApprovers(prisma, sub, uploader.id)
   if (!people.length) return
   await queues[QUEUES.NOTIFICATION].add('manuscript-version-proposed', {
     type: 'NOTIFICATION', to: people.map(p => p.email), template: 'MANUSCRIPT_VERSION_PROPOSED',

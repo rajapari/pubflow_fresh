@@ -1075,6 +1075,8 @@ model CopyEdit {
   // Reference list set in the journal's style, for the copy editor to use.
   referenceStyle Json?
   assignedAt     DateTime       @default(now())
+  // OBS-10: when the production editor wants the edit back.
+  dueDate        DateTime?
   submittedAt    DateTime?
   approvedAt     DateTime?
   createdAt      DateTime       @default(now())

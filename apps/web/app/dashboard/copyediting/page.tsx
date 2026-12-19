@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { formatDate } from '@/lib/utils'
 import { useRouter } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
@@ -30,14 +31,17 @@ export default function CopyEditingPage() {
   const isEditor = !!user && isProductionManager(user.role as UserRole)
   const { locked, guard } = useActionLock()
 
-  const { data, isLoading, refetch, error } = trpc.copyEdit.list.useQuery({ page: 1, limit: 50 })
+  const { data, isLoading, error } = trpc.copyEdit.list.useQuery({ page: 1, limit: 50 })
   const startM = trpc.copyEdit.start.useMutation()
 
+  // OBS-15: open the work straight away. The list isn't refreshed first:
+  // that turned the button into "Continue" while the page was still
+  // loading, which looked as if Start had done nothing.
+  const [opening, setOpening] = React.useState<string | null>(null)
   const handleStart = async (id: string) => {
     try {
       await startM.mutateAsync({ id })
-      toast.success('Copy edit started')
-      refetch()
+      setOpening(id)
       router.push(`/dashboard/copyediting/${id}`)
     } catch { toast.error('Failed to start') }
   }
@@ -123,6 +127,15 @@ export default function CopyEditingPage() {
                   </button>
                   <p className="mt-0.5 text-xs text-gray-500">
                     {ce.submission?.publication?.title}
+                    {/* OBS-10: when the edit is due, flagged once it has passed. */}
+                    {ce.dueDate && (
+                      <span>
+                        {' · '}Due {formatDate(ce.dueDate)}
+                        {!['SUBMITTED', 'APPROVED'].includes(ce.status) && new Date(ce.dueDate).getTime() + 86_400_000 < Date.now() && (
+                          <span className="ml-1.5 rounded-full bg-red-50 px-1.5 py-0.5 font-medium text-red-700">Overdue</span>
+                        )}
+                      </span>
+                    )}
                     {isEditor && ce.editor && (
                       <span>
                         {' · '}Assigned to: {ce.editor.firstName} {ce.editor.lastName}
@@ -135,7 +148,7 @@ export default function CopyEditingPage() {
                   <StatusBadge status={ce.status} />
 
                   {ce.status === 'ASSIGNED' && !isEditor && (
-                    <Button size="sm" onClick={guard(() => handleStart(ce.id))} loading={startM.isPending} disabled={locked}>
+                    <Button size="sm" onClick={guard(() => handleStart(ce.id))} loading={startM.isPending || opening === ce.id} disabled={locked || !!opening}>
                       <PenLine size={13} /> Start
                     </Button>
                   )}

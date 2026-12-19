@@ -7,6 +7,7 @@ import { MinioStorage } from '../plugins/minio.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
 import { dispatchCopyEditStyleBot, dispatchStageBots } from '../lib/bot-dispatch.js'
 import { defaultStyleProfile } from '../lib/production-scope.js'
+import { productionApprovers } from '../lib/file-service.js'
 
 // A book's project editor and the publisher manager (X5) run copyediting
 // for the works they are assigned to.
@@ -60,6 +61,8 @@ export const copyEditRouter = router({
       submissionId: z.string().uuid(),
       editorId:     z.string().uuid(),
       notes:        z.string().optional(),
+      // OBS-10: when the edit is due back. A day, not a time.
+      dueDate:      z.coerce.date().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma, queues } = ctx
@@ -81,12 +84,17 @@ export const copyEditRouter = router({
       })
       if (!copyEditor) throw new TRPCError({ code: 'NOT_FOUND', message: 'Copy editor not found' })
       await assertAssignable(prisma, copyEditor, sub.publicationId, user.vendorId)
+      // A date field sends midnight UTC; a day of slack lets "today" through
+      // in every time zone (as for reviewers).
+      if (input.dueDate && input.dueDate.getTime() < new Date(new Date().toISOString().slice(0, 10)).getTime() - 86_400_000)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The due date is in the past. Choose today or a later date.' })
 
       const copyEdit = await prisma.copyEdit.create({
         data: {
           submissionId: input.submissionId,
           editorId:     input.editorId,
           editorNotes:  input.notes,
+          dueDate:      input.dueDate ?? null,
         },
         include: {
           editor:     { select: { id: true, firstName: true, lastName: true, email: true } },
@@ -114,7 +122,10 @@ export const copyEditRouter = router({
         type: 'NOTIFICATION',
         to: [copyEditor.email],
         template: 'COPY_EDIT_ASSIGNED',
-        data: { submissionId: input.submissionId, title: sub.title, copyEditId: copyEdit.id },
+        data: {
+          submissionId: input.submissionId, title: sub.title, copyEditId: copyEdit.id,
+          ...(input.dueDate ? { dueDate: input.dueDate.toISOString() } : {}),
+        },
       })
 
       // Auto-run the style-manual bot so the copyeditor starts with a report.
@@ -297,9 +308,10 @@ export const copyEditRouter = router({
       comments: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const { user, prisma, minio } = ctx
+      const { user, prisma, minio, queues } = ctx
       const ce = await prisma.copyEdit.findUnique({
-        where: { id: input.id }, include: { submission: { select: { tenantId: true } } },
+        where: { id: input.id },
+        include: { submission: { select: { tenantId: true, title: true, publicationId: true } } },
       })
       if (!ce) throw new TRPCError({ code: 'NOT_FOUND' })
       if (ce.editorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
@@ -325,7 +337,7 @@ export const copyEditRouter = router({
       }
       await inspectEditedFile(minio, editedKey)
 
-      return prisma.copyEdit.update({
+      const updated = await prisma.copyEdit.update({
         where: { id: input.id },
         data: {
           status:      'SUBMITTED',
@@ -335,6 +347,26 @@ export const copyEditRouter = router({
           submittedAt: new Date(),
         },
       })
+
+      // OBS-14: the people who approve the edit hear that it is waiting.
+      // A vendor's copy editor's own managers too, who can approve it.
+      const approvers = await productionApprovers(prisma, { tenantId: user.tenantId, publicationId: ce.submission.publicationId }, user.id)
+      const vendorManagers = user.vendorId ? await prisma.user.findMany({
+        where: { tenantId: user.tenantId, vendorId: user.vendorId, role: 'VENDOR_MANAGER', status: 'ACTIVE' },
+        select: { email: true },
+      }) : []
+      const to = [...new Set([...approvers, ...vendorManagers].map(p => p.email))]
+      if (to.length) {
+        await queues[QUEUES.NOTIFICATION].add('copyedit-submitted', {
+          type: 'NOTIFICATION', to, template: 'COPYEDIT_SUBMITTED',
+          data: {
+            submissionId: ce.submissionId, title: ce.submission.title,
+            copyEditorName: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email,
+            comments: input.comments?.trim() || '',
+          },
+        })
+      }
+      return updated
     }),
 
   // Run the automated style-manual bot (APA/Chicago/AMA/… or in-house) over
@@ -447,6 +479,11 @@ export const copyEditRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'This paper is no longer in copy editing' })
       if (!ce.editedKey)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'No edited file was submitted. Request a revision instead.' })
+      // Questions sent to the author must be answered first: their answers
+      // can change the text being approved.
+      const waiting = await prisma.authorQuery.count({ where: { submissionId: ce.submissionId, status: 'OPEN' } })
+      if (waiting)
+        throw new TRPCError({ code: 'BAD_REQUEST', message: `The author has not answered ${waiting === 1 ? 'a question' : `${waiting} questions`} yet. Wait for the answers, or mark the questions resolved, before approving.` })
 
       // The edited file becomes the paper's new manuscript version: artwork,
       // typesetting and everything after always work from the latest version.

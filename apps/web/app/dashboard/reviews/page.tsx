@@ -55,11 +55,14 @@ export default function ReviewsPage() {
     } catch { toast.error('Failed to decline invitation') }
   }
 
+  // OBS-15: open the review straight away. The list isn't refreshed
+  // first: that turned the button into "Continue" while the page was still
+  // loading, which looked as if Start had done nothing.
+  const [opening, setOpening] = React.useState<string | null>(null)
   const handleStart = async (reviewId: string) => {
     try {
       await startM.mutateAsync({ reviewId })
-      toast.success('Review started')
-      reviews.refetch()
+      setOpening(reviewId)
       router.push(`/dashboard/reviews/${reviewId}`)
     } catch { toast.error('Failed to start review') }
   }
@@ -158,7 +161,7 @@ export default function ReviewsPage() {
                   )}
 
                   {review.status === 'ACCEPTED' && (
-                    <Button size="sm" onClick={guard(() => handleStart(review.id))} loading={startM.isPending} disabled={locked}>
+                    <Button size="sm" onClick={guard(() => handleStart(review.id))} loading={startM.isPending || opening === review.id} disabled={locked || !!opening}>
                       <PenLine size={13} /> Start Review
                     </Button>
                   )}

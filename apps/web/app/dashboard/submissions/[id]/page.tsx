@@ -87,6 +87,7 @@ function ManuscriptVersionRow({ sub, ms, router, canApprove, onDecided }: {
 const MISSING_LABELS: Record<string, string> = {
   ethicsStatement: 'ethics statement', fundingStatement: 'funding statement', coiStatement: 'conflict of interest statement',
   licenseType: 'licence', copyrightAgreedAt: 'copyright agreement',
+  trialRegistrationNumber: 'trial registration',
 }
 
 // `ranAt`; this is just the color for whichever status string shows up.
@@ -215,6 +216,9 @@ function BotReportSection({ title, report }: { title: string; report: any }) {
       {/* Compliance (ethics) / data-availability / license completeness */}
       {rest.missing?.length > 0 && (
         <p className="mt-1.5 text-xs text-red-600"><span className="font-medium">Missing:</span> {rest.missing.map((m: string) => MISSING_LABELS[m] ?? m).join(', ')}</p>
+      )}
+      {rest.fromManuscript?.length > 0 && (
+        <p className="mt-1 text-xs text-gray-600"><span className="font-medium">Taken from the manuscript:</span> {rest.fromManuscript.map((m: string) => MISSING_LABELS[m] ?? m).join(', ')}. Not yet confirmed in the submission form.</p>
       )}
       {rest.concerns?.length > 0 && (
         <p className="mt-1 text-xs text-amber-700"><span className="font-medium">AI concerns:</span> {rest.concerns.join('; ')}</p>
@@ -504,7 +508,7 @@ export default function SubmissionDetailPage() {
 
         {isAuthor && <ExtractedDetails sub={sub} />}
 
-        {sub.status !== 'DRAFT' && (isAuthor || myAccess || isEditorial) && <AuthorQueries submissionId={sub.id} />}
+        {sub.status !== 'DRAFT' && (isAuthor || myAccess || isEditorial) && <AuthorQueries submissionId={sub.id} holdsPaper={sub.status === 'COPY_EDITING'} />}
 
         <div className="bg-white rounded-lg p-6 shadow">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Manuscript Versions</h2>

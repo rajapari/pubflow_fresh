@@ -605,6 +605,14 @@ export function findMove(def: WorkflowDefinition, from: string, to: string, acti
   return def.transitions.find(tr => tr.from === from && tr.to === to && (!action || tr.action === action))
 }
 
+/** The decisions an editor can record at this stage, in the workflow's
+ *  order (at a journal's desk review there is no acceptance). */
+export function decisionsAt(def: WorkflowDefinition, status: string): EditorialDecisionKey[] {
+  return (Object.entries(def.decisions) as Array<[EditorialDecisionKey, string | undefined]>)
+    .filter(([, to]) => to && findMove(def, status, to, 'decision'))
+    .map(([d]) => d)
+}
+
 /** The usual next step by the generic advance (the first advance move
  *  listed from the stage), if there is one. */
 export const nextAdvance = (def: WorkflowDefinition, from: string): WorkflowTransition | undefined =>

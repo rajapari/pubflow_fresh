@@ -4,7 +4,7 @@ import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus,
-         workflowFor, stageOf, findMove, movesFrom, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
+         workflowFor, stageOf, findMove, decisionsAt, movesFrom, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
          type WorkflowAction, type WorkflowDefinition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
@@ -681,7 +681,13 @@ export const submissionRouter = router({
       if (!nextStatus || !findMove(def, sub.status, nextStatus, 'decision'))
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: `Cannot record a ${input.decision} decision while the submission is in ${sub.status} status`,
+          message: (() => {
+            const allowed = decisionsAt(def, sub.status).map(d => d.replace(/_/g, ' ').toLowerCase())
+            const here = sub.status.replace(/_/g, ' ').toLowerCase()
+            return allowed.length
+              ? `At ${here} the decision can only be: ${allowed.join(', ')}.`
+              : `No decision can be made while the paper is at ${here}.`
+          })(),
         })
 
       // Revision-round cap: at most 3 author↔reviewer rounds. After the third,
