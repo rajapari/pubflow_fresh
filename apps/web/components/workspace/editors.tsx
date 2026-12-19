@@ -124,7 +124,14 @@ function Templates({ opened }: EditorProps) {
   )
 }
 
-type EpubItem = { id: string; status: string; version: number; createdAt: string; url: string | null }
+type EpubItem = { id: string; status: string; version: number; createdAt: string; url: string | null; errorMessage: string | null; validation: string | null }
+const VALIDATION: Record<string, { text: string; cls: string }> = {
+  pass: { text: 'Passed validation', cls: 'bg-green-100 text-green-700' },
+  warn: { text: 'Passed with warnings', cls: 'bg-amber-100 text-amber-700' },
+  fail: { text: 'Failed validation', cls: 'bg-red-100 text-red-700' },
+  error: { text: 'Validation could not run', cls: 'bg-red-100 text-red-700' },
+  pending: { text: 'Being validated', cls: 'bg-gray-100 text-gray-600' },
+}
 function Epub({ opened }: EditorProps) {
   const items = (opened.items ?? []) as EpubItem[]
   if (!items.length) return <Empty>No ebook has been made yet.</Empty>
@@ -133,7 +140,11 @@ function Epub({ opened }: EditorProps) {
       {items.map(o => (
         <li key={o.id} className="flex items-center gap-3 px-4 py-3">
           <span className="text-gray-800">Version {o.version}</span>
-          <span className="text-xs text-gray-500">{labelFor(o.status)} · {formatDate(o.createdAt)}</span>
+          <span className="text-xs text-gray-500">{o.status === 'COMPLETED' ? 'Made' : labelFor(o.status)} · {formatDate(o.createdAt)}</span>
+          {o.validation && VALIDATION[o.validation] && (
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${VALIDATION[o.validation]!.cls}`}>{VALIDATION[o.validation]!.text}</span>
+          )}
+          {o.status === 'FAILED' && o.errorMessage && <span className="truncate text-xs text-red-600" title={o.errorMessage}>{o.errorMessage}</span>}
           {o.url && <a href={o.url} className="ml-auto text-xs font-medium text-brand-600 hover:text-brand-700">Download</a>}
         </li>
       ))}

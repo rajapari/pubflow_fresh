@@ -93,6 +93,24 @@ def test_epub_cover_and_accessibility(client):
     assert res.get_json()['media'] == {}  # the cover/metadata temp files aren't returned as media
 
 
+def test_rejects_a_bad_language_tag(client):
+    assert convert(client, outputFormat='epub', language='en; rm -rf').status_code == 400
+
+
+@needs_pandoc
+@pytest.mark.parametrize('language,expected', [(None, 'en'), ('ta', 'ta')])
+def test_epub_language_is_never_the_server_locale(client, language, expected):
+    # Pandoc used to write the container's locale ("C") into dc:language.
+    body = {'outputFormat': 'epub'}
+    if language:
+        body['language'] = language
+    res = convert(client, **body)
+    assert res.status_code == 200, res.get_json()
+    z = zipfile.ZipFile(io.BytesIO(base64.b64decode(res.get_json()['content'])))
+    opf = z.read(next(n for n in z.namelist() if n.endswith('.opf'))).decode()
+    assert f'<dc:language>{expected}</dc:language>' in opf
+
+
 REF = {'id': 'r1', 'type': 'article-journal', 'title': 'Notes on <i>E. coli</i>',
        'author': [{'family': 'Smith', 'given': 'Anna B.'}, {'family': 'Jones', 'given': 'C.'}],
        'container-title': 'Journal of Tests', 'volume': '3', 'page': '1-9', 'issued': {'date-parts': [[2001]]}}

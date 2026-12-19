@@ -187,10 +187,13 @@ export const workspaceRouter = router({
         case 'epub': {
           const outs = await prisma.output.findMany({
             where: { submissionId: sub.id, format: 'EPUB' }, orderBy: { createdAt: 'desc' }, take: 10,
-            select: { id: true, status: true, version: true, createdAt: true, minioKey: true },
+            select: { id: true, status: true, version: true, createdAt: true, minioKey: true, errorMessage: true, validationReport: true },
           })
-          items = await Promise.all(outs.map(async ({ minioKey, ...o }) => ({
-            ...o, url: o.status === 'COMPLETED' && minioKey ? await attachment(minioKey, `ebook-v${o.version}.epub`) : null,
+          // "Completed" only says the file was made: epubcheck's verdict is
+          // what says whether it can go out.
+          items = await Promise.all(outs.map(async ({ minioKey, validationReport, ...o }) => ({
+            ...o, validation: (validationReport as { status?: string } | null)?.status ?? null,
+            url: o.status === 'COMPLETED' && minioKey ? await attachment(minioKey, `ebook-v${o.version}.epub`) : null,
           })))
           break
         }

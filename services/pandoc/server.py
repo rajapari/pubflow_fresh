@@ -17,6 +17,8 @@ PANDOC_TO   = {'html':'html5','epub':'epub3','jats':'jats','docx':'docx',
                'latex':'latex','bibtex':'bibtex','markdown':'markdown'}
 
 VARIABLE_KEY = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,63}$')
+# A BCP 47 language tag, e.g. en, ta, pt-BR, zh-Hant.
+LANG_TAG = re.compile(r'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$')
 
 # JATS tag sets pandoc can write (publisher setting: Publisher Setup ›
 # XML & EPUB validation). Plain "jats" is pandoc's alias for archiving.
@@ -117,6 +119,9 @@ def convert():
         jats_flavour = d.get('jatsFlavour') or 'archiving'
         if jats_flavour not in JATS_FLAVOURS:
             return jsonify({'error': f'Unknown JATS flavour: {jats_flavour}'}), 400
+        language = str(d.get('language') or 'en')
+        if not LANG_TAG.match(language):
+            return jsonify({'error': f'Invalid language tag: {language}'}), 400
         cover = d.get('epubCover') or None
         epub_a11y = bool(d.get('epubAccessibility'))
         # Files the input refers to (a master's images), {relative/path: base64}.
@@ -168,6 +173,12 @@ def convert():
             # literally: a title is never read as Markdown or HTML.
             for key, value in metadata.items():
                 ast['meta'][str(key)] = safety.to_meta(value)
+            # Without a language Pandoc writes the server's locale ("C")
+            # into an EPUB's dc:language and HTML's lang: say it outright.
+            # Not for LaTeX, where it loads a language package our template
+            # already sets up (the two clash).
+            if 'lang' not in ast['meta'] and out_fmt in ('epub', 'html'):
+                ast['meta']['lang'] = safety.to_meta(language)
             safety.sanitize_svg_files(tmp, [f for f in _files_in(tmp) if f in resources or f in extracted])
             cmd = ['pandoc', '-f', 'json', '-t', writer, '-o', out, '--standalone']
             if cover and out_fmt == 'epub':
