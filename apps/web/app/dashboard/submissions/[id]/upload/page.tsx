@@ -39,6 +39,9 @@ export default function UploadManuscriptPage() {
   const [artworkOpen,       setArtworkOpen]       = useState(false)
   const [selectedAssetType, setSelectedAssetType] = useState<AssetType>('FIGURE')
   const [assetCount,        setAssetCount]        = useState(0)
+  // Artwork chosen but not yet uploaded is not part of the submission.
+  const [stagedArtwork,     setStagedArtwork]     = useState<string | null>(null)
+  const [artworkUploading,  setArtworkUploading]  = useState(false)
   const [disclosuresOpen,   setDisclosuresOpen]   = useState(false)
   const [compliance, setCompliance] = useState({
     licenseType: '',
@@ -112,7 +115,19 @@ export default function UploadManuscriptPage() {
   // with the contract (X4). Journal articles still need one.
   const needsLicence = movesFrom(workflowFor((sub as any)?.workflowKey), (sub as any)?.status ?? 'DRAFT', 'submit')[0]?.gates?.includes('licence') ?? true
 
+  const stagedMessage = (name: string) =>
+    `"${name}" is chosen but not uploaded yet. Click Upload Artwork to add it, or remove it with ✕.`
+
   const handleSubmit = async () => {
+    if (artworkUploading) {
+      toast.error('Wait for the artwork upload to finish, then submit')
+      return
+    }
+    if (stagedArtwork) {
+      setArtworkOpen(true)
+      toast.error(stagedMessage(stagedArtwork))
+      return
+    }
     setComplianceTouched(true)
     if (needsLicence && !complianceValid) {
       toast.error('Choose a license and agree to the copyright terms before submitting')
@@ -363,8 +378,9 @@ export default function UploadManuscriptPage() {
           {artworkOpen ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
         </button>
 
-        {artworkOpen && (
-          <div className="px-6 pb-6 space-y-4 border-t border-gray-100 pt-4">
+        {/* Hidden, not removed, when closed: a chosen file must not vanish. */}
+        {(
+          <div className={`px-6 pb-6 space-y-4 border-t border-gray-100 pt-4 ${artworkOpen ? '' : 'hidden'}`}>
             <div>
               <p className="text-xs font-medium text-gray-700 mb-2">Asset type</p>
               <div className="grid grid-cols-2 gap-2">
@@ -391,7 +407,12 @@ export default function UploadManuscriptPage() {
               submissionId={submissionId}
               assetType={selectedAssetType}
               onUploadComplete={() => handleAssetComplete()}
+              onStagedChange={setStagedArtwork}
+              onUploadingChange={setArtworkUploading}
             />
+            {stagedArtwork && !artworkUploading && (
+              <p role="status" className="text-xs text-amber-700">{stagedMessage(stagedArtwork)}</p>
+            )}
 
             {assetCount > 0 && (
               <p className="text-xs text-gray-500 text-center">
@@ -495,13 +516,20 @@ export default function UploadManuscriptPage() {
       <div className="flex items-center justify-between">
         <Button
           variant="secondary"
-          onClick={() => router.push(`/dashboard/submissions/${submissionId}`)}
+          onClick={async () => {
+            if (stagedArtwork && !(await confirm({
+              title: 'Leave without the artwork?',
+              message: `"${stagedArtwork}" hasn't been uploaded, so it won't be saved with the draft.`,
+              confirmLabel: 'Leave anyway',
+            }))) return
+            router.push(`/dashboard/submissions/${submissionId}`)
+          }}
         >
           Save as Draft
         </Button>
 
         <Button
-          disabled={!manuscriptReady || submitM.isPending || complianceM.isPending}
+          disabled={!manuscriptReady || artworkUploading || submitM.isPending || complianceM.isPending}
           loading={submitM.isPending || complianceM.isPending}
           onClick={handleSubmit}
         >

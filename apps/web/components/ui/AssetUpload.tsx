@@ -13,6 +13,8 @@ interface AssetUploadProps {
   /** So the type can't be switched halfway through. */
   onUploadingChange?: (uploading: boolean) => void
   onUploadComplete?: (assetId: string) => void
+  /** The name of a file chosen but not uploaded yet, or null. */
+  onStagedChange?: (filename: string | null) => void
 }
 
 // The accepted list depends on the asset type — supplementary material
@@ -35,7 +37,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function AssetUpload({ submissionId, assetType, onUploadingChange, onUploadComplete }: AssetUploadProps) {
+export function AssetUpload({ submissionId, assetType, onUploadingChange, onUploadComplete, onStagedChange }: AssetUploadProps) {
   const [file,             setFile]             = useState<File | null>(null)
   const [progress,         setProgress]         = useState(0)
   const [isUploading,      setIsUploading]      = useState(false)
@@ -55,6 +57,7 @@ export function AssetUpload({ submissionId, assetType, onUploadingChange, onUplo
   const acceptedList = [...new Set(Object.values(accepted))].join(', ')
 
   useEffect(() => { onUploadingChange?.(isUploading) }, [isUploading, onUploadingChange])
+  useEffect(() => { onStagedChange?.(file?.name ?? null) }, [file, onStagedChange])
   // A file chosen for one type may not be allowed for another.
   useEffect(() => {
     setFile(f => (f && !acceptedAssetMimeTypes(assetType)[detectAssetMime(f, acceptedAssetMimeTypes(assetType))] ? null : f))
