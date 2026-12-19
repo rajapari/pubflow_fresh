@@ -91,6 +91,54 @@ export async function runLanguageTool(
   return matches
 }
 
+// ── OBS-11: only prose goes to LanguageTool ─────────────
+// The extracted text is Markdown (or LaTeX): maths, table rules, code and
+// link targets are not sentences, and LanguageTool flagged them by the
+// dozen ("repeated whitespace", "\varepsilon"). They are blanked out with
+// spaces, so offsets still point into the original text, and any finding
+// that touches a blanked span is dropped.
+const NON_PROSE: RegExp[] = [
+  /\$\$[\s\S]*?\$\$/g,                       // display maths
+  /\\\[[\s\S]*?\\\]/g, /\\\([\s\S]*?\\\)/g,  // \[ … \]  \( … \)
+  /\\begin\{(equation|align|gather|multline|eqnarray|math|displaymath|tabular|table|figure)\*?\}[\s\S]*?\\end\{\1\*?\}/g,
+  /(?<![\\$\w])\$(?!\s)[^$\n]{1,400}?(?<!\s)\$(?![\w$])/g, // inline $…$ (not "$5 and $6")
+  /```[\s\S]*?```/g, /`[^`\n]+`/g,          // code
+  /^[ \t]*[|+].*$/gm,                        // pipe and grid table rows
+  /^[ \t]*[-=:+ ]{3,}[ \t]*$/gm,             // table rules, horizontal rules
+  /\]\([^)\s]*(?:\s+"[^"]*")?\)/g,           // link and image targets
+  /\{[#.][^}\n]*\}/g,                        // {#fig:1 .class} attributes
+  /<[^>\n]+>/g,                              // raw HTML tags
+  /\\[a-zA-Z]+\*?/g,                         // stray LaTeX commands
+]
+
+export function maskNonProse(text: string): { text: string; masked: Uint8Array } {
+  const masked = new Uint8Array(text.length)
+  for (const re of NON_PROSE) {
+    for (const m of text.matchAll(re)) masked.fill(1, m.index!, m.index! + m[0].length)
+  }
+  let out = ''
+  for (let i = 0; i < text.length; i++) out += masked[i] && text[i] !== '\n' ? ' ' : text[i]
+  return { text: out, masked }
+}
+
+/** Findings worth a copy editor's time: none on a blanked span or right
+ *  beside one, and no spelling flag on a capitalised term the author uses
+ *  more than once ("Kharif" is a season, not a typo for "Sharif"). */
+export function proseFindings<M extends { offset: number; length: number; rule: { issueType: string } }>(
+  original: string, masked: Uint8Array, matches: M[],
+): M[] {
+  const counts = new Map<string, number>()
+  for (const w of original.match(/\p{Lu}[\p{L}\p{M}'-]+/gu) ?? []) counts.set(w, (counts.get(w) ?? 0) + 1)
+  return matches.filter(m => {
+    for (let i = Math.max(0, m.offset - 1); i < Math.min(masked.length, m.offset + m.length + 1); i++) if (masked[i]) return false
+    if (m.rule.issueType === 'misspelling') {
+      const word = original.slice(m.offset, m.offset + m.length)
+      if (/^\p{Lu}/u.test(word) && (counts.get(word) ?? 0) > 1) return false
+    }
+    return true
+  })
+}
+
 async function runAiCopyedit(
   text: string,
   manualLabel: string,
@@ -213,12 +261,13 @@ async function analyseStyle(d: StyleJob, manual: string, cfg: ReturnType<typeof 
 
   // 1) Deterministic mechanics pass (LanguageTool).
   try {
-    const ltMatches = await runLanguageTool(
-      text,
+    const prose = maskNonProse(text)
+    const ltMatches = proseFindings(text, prose.masked, await runLanguageTool(
+      prose.text,
       cfg.lt.language,
       cfg.lt.enabledRules ?? [],
       cfg.lt.disabledRules ?? [],
-    )
+    ))
     report.languageTool = {
       language: cfg.lt.language,
       matchCount: ltMatches.length,

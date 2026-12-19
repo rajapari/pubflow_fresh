@@ -92,20 +92,22 @@ export async function completenessCheck(job: Job) {
         add('references', 'References section', hasReferences ? 'pass' : 'warn',
           hasReferences ? 'Found a references heading' : 'No references/bibliography heading found')
 
-        // Figures mentioned in text vs figure files actually uploaded
+        // Figures named in the text (cited or captioned) vs figure files
+        // uploaded. Whether each is also cited is the query bot's question
+        // (OBS-13), so the wording doesn't claim they are.
         const mentioned = new Set<string>()
         for (const m of text.matchAll(/\b(?:figure|fig\.?)\s+(\d{1,2})/gi)) mentioned.add(m[1])
         const uploadedFigures = sub.assets.filter(a =>
           a.assetType === 'FIGURE' || a.assetType === 'GRAPHICAL_ABSTRACT').length
         if (mentioned.size > 0 && uploadedFigures === 0)
           add('figures', 'Figures', 'fail',
-            `Text references ${mentioned.size} figure(s) but no figure files are uploaded`)
+            `The text has ${mentioned.size} figure(s), counting captions and mentions, but no figure files are uploaded`)
         else if (mentioned.size > uploadedFigures)
           add('figures', 'Figures', 'warn',
-            `Text references ${mentioned.size} figure(s); only ${uploadedFigures} figure file(s) uploaded`)
+            `The text has ${mentioned.size} figure(s), counting captions and mentions; only ${uploadedFigures} figure file(s) uploaded`)
         else
           add('figures', 'Figures', 'pass',
-            `${mentioned.size} referenced in text, ${uploadedFigures} uploaded`)
+            `${mentioned.size} in the text (captions and mentions), ${uploadedFigures} uploaded`)
       } catch (err) {
         add('integrity', 'File integrity', 'fail',
           `DOCX could not be read: ${err instanceof Error ? err.message : String(err)}`)

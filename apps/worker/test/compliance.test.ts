@@ -6,6 +6,7 @@ import type { Job } from 'bullmq'
 import { isPrivateIPv4, isPrivateIPv6, safeFetchCheck } from '../src/lib/safe-fetch.js'
 import { extractLinks, complianceProcessor } from '../src/processors/compliance.js'
 import { prisma } from '../src/lib/prisma.js'
+import { Prisma } from '@pubflow/db'
 import { createFixture, type Fixture } from './helpers.js'
 
 describe('isPrivateIPv4', () => {
@@ -97,6 +98,23 @@ describe('complianceProcessor', () => {
       expect((report as { missing: string[] }).missing).toEqual(
         expect.arrayContaining(['ethicsStatement', 'fundingStatement', 'coiStatement']),
       )
+    })
+
+    it('counts statements found in the manuscript, and says they came from it (OBS-5)', async () => {
+      delete process.env.ANTHROPIC_API_KEY_DEV
+      await prisma.submission.update({
+        where: { id: fx.submissionId },
+        data: { extractedMetadata: {
+          ethicsStatement: 'Approved by the district ethics board.',
+          fundingStatement: 'No specific funding.',
+          coiStatement: 'None declared.',
+        } },
+      })
+      const report = await run('ETHICS') as { status: string; missing: string[]; fromManuscript: string[] }
+      expect(report.missing).toEqual([])
+      expect(report.fromManuscript).toEqual(['ethicsStatement', 'fundingStatement', 'coiStatement'])
+      expect(report.status).toBe('pass')
+      await prisma.submission.update({ where: { id: fx.submissionId }, data: { extractedMetadata: Prisma.DbNull } })
     })
 
     it('with AI: plausibility review stored on complianceReport', async () => {

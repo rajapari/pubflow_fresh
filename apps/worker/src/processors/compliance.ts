@@ -39,17 +39,29 @@ async function runEthics(submissionId: string): Promise<Report> {
       trialRegistrationNumber: true,
       fundingStatement: true,
       coiStatement: true,
+      extractedMetadata: true,
     },
   })
 
+  // OBS-5: a statement the metadata bot found in the manuscript counts,
+  // even if the author hasn't copied it into the form ("Use this"). The
+  // report says which ones came from the manuscript.
+  const found = (sub.extractedMetadata ?? {}) as Record<string, unknown>
   const missing: string[] = []
-  if (!sub.ethicsStatement?.trim()) missing.push('ethicsStatement')
-  if (!sub.fundingStatement?.trim()) missing.push('fundingStatement')
-  if (!sub.coiStatement?.trim()) missing.push('coiStatement')
+  const fromManuscript: string[] = []
+  const statements: Record<string, string | null> = {}
+  for (const key of ['ethicsStatement', 'fundingStatement', 'coiStatement', 'trialRegistrationNumber'] as const) {
+    const given = sub[key]?.trim()
+    const inText = typeof found[key] === 'string' ? (found[key] as string).trim() : ''
+    statements[key] = given || inText || null
+    if (!given && inText) fromManuscript.push(key)
+    if (!statements[key] && key !== 'trialRegistrationNumber') missing.push(key)
+  }
 
   const base: Report = {
     missing,
-    hasTrialRegistration: Boolean(sub.trialRegistrationNumber?.trim()),
+    ...(fromManuscript.length ? { fromManuscript } : {}),
+    hasTrialRegistration: Boolean(statements['trialRegistrationNumber']),
   }
 
   if (!aiEnabled()) {
@@ -63,10 +75,10 @@ async function runEthics(submissionId: string): Promise<Report> {
   try {
     const prompt =
       `Abstract: ${sub.abstract ?? '(none)'}\n\n` +
-      `Ethics statement: ${sub.ethicsStatement ?? '(none provided)'}\n` +
-      `Trial registration: ${sub.trialRegistrationNumber ?? '(none provided)'}\n` +
-      `Funding statement: ${sub.fundingStatement ?? '(none provided)'}\n` +
-      `Conflict-of-interest statement: ${sub.coiStatement ?? '(none provided)'}\n\n` +
+      `Ethics statement: ${statements['ethicsStatement'] ?? '(none provided)'}\n` +
+      `Trial registration: ${statements['trialRegistrationNumber'] ?? '(none provided)'}\n` +
+      `Funding statement: ${statements['fundingStatement'] ?? '(none provided)'}\n` +
+      `Conflict-of-interest statement: ${statements['coiStatement'] ?? '(none provided)'}\n\n` +
       `Judge plausibility only — does the ethics statement match what the abstract ` +
       `describes (e.g. human/animal subjects claimed in the abstract but no IRB/IACUC ` +
       `approval stated)? Do NOT judge scientific merit. JSON: {"plausible": boolean, ` +
