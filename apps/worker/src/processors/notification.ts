@@ -131,6 +131,7 @@ async function resolveRecipients(template: string, data: Record<string, unknown>
       return review ? [review.reviewer.email] : []
     }
 
+    case 'REVIEW_DECLINED':
     case 'REVIEW_SUBMITTED': {
       // Notify all editors in the tenant that a review is ready
       if (!submissionId) return []

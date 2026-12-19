@@ -38,5 +38,7 @@ export type AcceptReview = z.infer<typeof AcceptReviewSchema>
 
 export const DeclineReviewSchema = z.object({
   reviewId: z.string().uuid(),
+  /** Optional: shown to the editors, never to the author. */
+  reason: z.string().trim().max(2000).optional(),
 })
 export type DeclineReview = z.infer<typeof DeclineReviewSchema>

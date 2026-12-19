@@ -16,7 +16,7 @@
 export const EMAIL_TEMPLATE_KEYS = [
   'USER_INVITED',
   'SUBMISSION_RECEIVED', 'SUBMISSION_ACKNOWLEDGED', 'COMPLETENESS_REPORT', 'AUTHORSHIP_CONFIRMATION', 'COAUTHOR_ACCESS', 'SUBMISSION_WITHDRAWN',
-  'REVIEW_INVITED', 'REVIEW_REMINDER', 'REVIEW_OVERDUE', 'REVIEW_SUBMITTED',
+  'REVIEW_INVITED', 'REVIEW_DECLINED', 'REVIEW_REMINDER', 'REVIEW_OVERDUE', 'REVIEW_SUBMITTED',
   'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED',
   'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
   'MANUSCRIPT_VERSION_PROPOSED', 'MANUSCRIPT_VERSION_DECIDED',
@@ -202,6 +202,22 @@ Your review for **{{title}}** was due on **{{dueDate}}** and is now overdue. Ple
 [Submit your review →]({{reviewsUrl}})`,
     variables: [TITLE, v('dueDate', 'Due date', '20 December 2026'), v('reviewsUrl', 'Link to the reviewer’s reviews page', 'https://pubflow.example.org/dashboard/reviews')],
   }),
+  REVIEW_DECLINED: def({
+    key: 'REVIEW_DECLINED', stage: 'Peer review', label: 'Review invitation declined',
+    recipients: 'Chief, section and managing editors (and guest editors of the special issue)',
+    subject: 'Review declined: {{title}}',
+    body: `# A reviewer has declined
+
+**{{reviewerName}}** declined the invitation to review **{{title}}**.
+
+Their reason: {{reason}}
+
+You may want to invite another reviewer.
+
+[View the submission →]({{submissionUrl}})`,
+    variables: [TITLE, SUBMISSION_URL, v('reviewerName', 'The reviewer’s name', 'Carol Diaz'), v('reason', 'Their reason, if they gave one', 'Travelling until March')],
+  }),
+
   REVIEW_SUBMITTED: def({
     key: 'REVIEW_SUBMITTED', stage: 'Peer review', label: 'Review completed',
     recipients: 'Chief, section and managing editors (and guest editors of the special issue)',
@@ -614,6 +630,13 @@ export function emailTemplateFor(template: string, data: Record<string, unknown>
   return (EMAIL_TEMPLATE_KEYS as readonly string[]).includes(template) ? template as EmailTemplateKey : null
 }
 
+/** "2026-12-16" (or a full ISO time) as "16 Dec 2026"; anything else as given. */
+export function humanDate(s: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}(T|$)/.test(s)) return s
+  const d = new Date(s)
+  return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
 const words = (s: unknown) => {
   const t = String(s ?? '').replace(/_/g, ' ').toLowerCase().trim()
   return t ? t[0]!.toUpperCase() + t.slice(1) : ''
@@ -679,7 +702,11 @@ export function emailValues(
       break
     case 'REVIEW_REMINDER':
     case 'REVIEW_OVERDUE':
-      vars['dueDate'] = str('dueDate')
+      vars['dueDate'] = humanDate(str('dueDate'))
+      break
+    case 'REVIEW_DECLINED':
+      vars['reviewerName'] = str('reviewerName') || 'A reviewer'
+      vars['reason'] = str('reason')
       break
     case 'DECISION_MADE':
       vars['decision'] = words(data['decision'])

@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import {
   EMAIL_TEMPLATES, EMAIL_TEMPLATE_KEYS, EMAIL_STAGES, renderEmailTemplate, validateEmailTemplate, exampleValues,
-  emailValues, emailTemplateFor,
+  emailValues, emailTemplateFor, humanDate,
 } from '@pubflow/types'
 import { prisma } from '../src/lib/prisma.js'
 import { composeEmail } from '../src/processors/notification.js'
@@ -71,6 +71,24 @@ describe('built-in templates', () => {
         expect(produced.has(x.name), `${key}: {{${x.name}}}`).toBe(true)
       }
     }
+  })
+
+  it('writes due dates as people read them, however the job sent them', () => {
+    expect(humanDate('2026-12-16')).toBe('16 Dec 2026')
+    expect(humanDate('2026-12-16T00:00:00.000Z')).toBe('16 Dec 2026')
+    expect(humanDate('16 Dec 2026')).toBe('16 Dec 2026')
+    expect(humanDate('(no due date)')).toBe('(no due date)')
+    const v = emailValues('REVIEW_OVERDUE', { dueDate: '2026-12-16T00:00:00.000Z' }, { appUrl: 'https://p.example' })
+    expect(v.vars['dueDate']).toBe('16 Dec 2026')
+  })
+
+  it('leaves out the reason line of a declined review when none was given', () => {
+    const t = EMAIL_TEMPLATES.REVIEW_DECLINED
+    const html = (reason: string) => renderEmailTemplate(t.subject, t.body,
+      emailValues('REVIEW_DECLINED', { reviewerName: 'Carol Diaz', reason, title: 'T', submissionId: 's' }, { appUrl: 'https://p.example' })).html
+    expect(html('Travelling until March')).toContain('Their reason: Travelling until March')
+    expect(html('')).not.toContain('Their reason')
+    expect(html('')).toContain('Carol Diaz')
   })
 
   it('uses the overdue wording for an overdue review reminder', () => {

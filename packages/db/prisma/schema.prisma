@@ -880,6 +880,9 @@ model Review {
   dueAt              DateTime?
   submittedAt        DateTime?
   lastReminderSentAt DateTime?
+  // Why the invited reviewer said no (optional), for the editor.
+  declineReason      String?
+  declinedAt         DateTime?
   // Review-quality bot. Editors only: never the reviewer or the author.
   qualityReport      Json?
   createdAt          DateTime              @default(now())

@@ -83,6 +83,12 @@ function ManuscriptVersionRow({ sub, ms, router, canApprove, onDecided }: {
 // dataAvailabilityReport/licenseReport) is a loosely-shaped JSON blob
 // written by apps/worker's editorial/compliance processors — see those for
 // the authoritative field list per report. All of them carry `status` and
+// What the compliance bots list as missing, in words.
+const MISSING_LABELS: Record<string, string> = {
+  ethicsStatement: 'ethics statement', fundingStatement: 'funding statement', coiStatement: 'conflict of interest statement',
+  licenseType: 'licence', copyrightAgreedAt: 'copyright agreement',
+}
+
 // `ranAt`; this is just the color for whichever status string shows up.
 // Written out in full: Tailwind can't see class names built at run time.
 const REPORT_TONE = {
@@ -208,7 +214,7 @@ function BotReportSection({ title, report }: { title: string; report: any }) {
 
       {/* Compliance (ethics) / data-availability / license completeness */}
       {rest.missing?.length > 0 && (
-        <p className="mt-1.5 text-xs text-red-600"><span className="font-medium">Missing:</span> {rest.missing.join(', ')}</p>
+        <p className="mt-1.5 text-xs text-red-600"><span className="font-medium">Missing:</span> {rest.missing.map((m: string) => MISSING_LABELS[m] ?? m).join(', ')}</p>
       )}
       {rest.concerns?.length > 0 && (
         <p className="mt-1 text-xs text-amber-700"><span className="font-medium">AI concerns:</span> {rest.concerns.join('; ')}</p>
@@ -540,7 +546,21 @@ export default function SubmissionDetailPage() {
                         <div className="text-sm font-medium">{r.reviewer ? `${r.reviewer.firstName} ${r.reviewer.lastName}` : 'Anonymous'}</div>
                         <div className={`ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-${(RECOMMENDATION_LABELS[r.recommendation]?.color ?? 'gray')}-100 text-${(RECOMMENDATION_LABELS[r.recommendation]?.color ?? 'gray')}-700`}>{RECOMMENDATION_LABELS[r.recommendation]?.label ?? r.recommendation}</div>
                       </div>
-                      <div className="text-xs text-gray-500">Submitted: {r.submittedAt ? formatDate(r.submittedAt) : '—'}</div>
+                      <div className="text-xs text-gray-500">
+                        {r.status === 'SUBMITTED'
+                          ? <>Submitted: {r.submittedAt ? formatDate(r.submittedAt) : '—'}</>
+                          : r.status === 'DECLINED'
+                            ? <>Declined{r.declinedAt ? `: ${formatDate(r.declinedAt)}` : ''}</>
+                            : <>
+                                Due: {r.dueAt ? formatDate(r.dueAt) : 'no due date'}
+                                {r.dueAt && new Date(r.dueAt) < new Date() && (
+                                  <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 font-medium text-red-700">Overdue</span>
+                                )}
+                              </>}
+                      </div>
+                      {isEditorial && r.status === 'DECLINED' && (
+                        <div className="mt-1 text-xs text-gray-600">Reason: {r.declineReason || <em className="text-gray-400">none given</em>}</div>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 text-sm text-gray-500">
                       Status: <StatusBadge status={r.status} />

@@ -204,7 +204,7 @@ export const reviewRouter = router({
         template: 'REVIEW_REMINDER',
         data: {
           submissionId: review.submission.id, title: review.submission.title, isOverdue,
-          dueDate: review.dueAt ? review.dueAt.toISOString().slice(0, 10) : '(no due date)',
+          dueDate: review.dueAt ? review.dueAt.toISOString() : '(no due date)',
         },
       })
       return prisma.review.update({
@@ -232,16 +232,27 @@ export const reviewRouter = router({
   declineInvitation: protectedProcedure
     .input(DeclineReviewSchema)
     .mutation(async ({ ctx, input }) => {
-      const { user, prisma } = ctx
-      const review = await prisma.review.findUnique({ where: { id: input.reviewId } })
+      const { user, prisma, queues } = ctx
+      const review = await prisma.review.findUnique({ where: { id: input.reviewId }, include: { submission: { select: { title: true } } } })
       if (!review) throw new TRPCError({ code: 'NOT_FOUND' })
       if (review.reviewerId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
       if (review.status !== 'INVITED') throw new TRPCError({ code: 'BAD_REQUEST', message: 'Review not in INVITED status' })
 
-      return prisma.review.update({
+      const reason = input.reason || null
+      const updated = await prisma.review.update({
         where: { id: input.reviewId },
-        data: { status: 'DECLINED' },
+        data: { status: 'DECLINED', declineReason: reason, declinedAt: new Date() },
       })
+      // The editors need to know, to invite someone else.
+      const me = await prisma.user.findUnique({ where: { id: user.id }, select: { firstName: true, lastName: true, email: true } })
+      await queues[QUEUES.NOTIFICATION].add('review-declined', {
+        type: 'NOTIFICATION', to: [], template: 'REVIEW_DECLINED',
+        data: {
+          submissionId: review.submissionId, reviewId: review.id, title: review.submission.title,
+          reviewerName: [me?.firstName, me?.lastName].filter(Boolean).join(' ') || me?.email || '', reason: reason ?? '',
+        },
+      })
+      return updated
     }),
 
   submit: protectedProcedure

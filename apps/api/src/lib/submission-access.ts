@@ -49,7 +49,7 @@ export function reviewsForAuthor<T extends { status: string }>(reviews: T[], sub
   // Mid-round (a journal's peer review, a book proposal's review): nothing yet.
   if (submissionStatus === 'PEER_REVIEW' || submissionStatus === 'PROPOSAL_REVIEW') return []
   return reviews.filter(r => r.status === 'SUBMITTED')
-    .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null, qualityReport: null }))
+    .map(r => ({ ...r, reviewerId: null, reviewer: null, confidentialNotes: null, qualityReport: null, declineReason: null }))
 }
 
 /** May the author's side change the manuscript at this stage? Each

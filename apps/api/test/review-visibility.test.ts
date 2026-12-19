@@ -7,7 +7,8 @@
 //   3. review.assignReviewer's dueAt was z.date(), which rejects the ISO
 //      string a real (non-superjson) tRPC request actually carries.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { makeCaller, registerTestFileForCleanup } from './caller.js'
+import { QUEUES } from '@pubflow/types'
+import { getQueues, makeCaller, registerTestFileForCleanup } from './caller.js'
 import { createReviewFixture, type ReviewFixture } from './fixtures.js'
 import { prisma } from '../src/lib/prisma.js'
 
@@ -123,5 +124,44 @@ describe('review.assignReviewer — dueAt accepts the wire-format ISO string', (
       .rejects.toThrow(/in the past/)
     const review = await editor.review.assignReviewer({ submissionId: sub.id, reviewerId: fx.peerReviewerId, dueAt: day(0) as unknown as Date })
     expect(review.dueAt?.toISOString().slice(0, 10)).toBe(day(0))
+  })
+})
+
+describe('review.declineInvitation', () => {
+  it('keeps the reason for the editors, tells them, and never shows it to the author', async () => {
+    const sub = await prisma.submission.create({
+      data: {
+        tenantId: fx.tenantId, publicationId: fx.publicationId, authorId: fx.authorId,
+        title: 'Decline reason test submission', keywords: ['t'], status: 'PEER_REVIEW',
+      },
+    })
+    const invited = await editor.review.assignReviewer({ submissionId: sub.id, reviewerId: fx.peerReviewerId })
+    await assignedReviewer.review.declineInvitation({ reviewId: invited.id, reason: '  Outside my field  ' })
+
+    const row = await prisma.review.findUniqueOrThrow({ where: { id: invited.id } })
+    expect(row).toMatchObject({ status: 'DECLINED', declineReason: 'Outside my field' })
+    expect(row.declinedAt).toBeInstanceOf(Date)
+
+    const jobs = await getQueues()[QUEUES.NOTIFICATION].getJobs(['waiting', 'delayed', 'prioritized', 'active', 'completed', 'failed'], 0, 5000)
+    const mail = jobs.find(j => (j.data as { template?: string }).template === 'REVIEW_DECLINED' && (j.data as { data: { reviewId?: string } }).data.reviewId === invited.id)
+    expect(mail?.data).toMatchObject({ to: [], data: { submissionId: sub.id, reason: 'Outside my field' } })
+
+    const forEditor = await editor.review.listForSubmission({ submissionId: sub.id })
+    expect(forEditor.find((r: { id: string }) => r.id === invited.id)).toMatchObject({ declineReason: 'Outside my field' })
+    await prisma.submission.update({ where: { id: sub.id }, data: { status: 'REVISION_REQUIRED' } })
+    const forAuthor = await author.review.listForSubmission({ submissionId: sub.id })
+    expect(JSON.stringify(forAuthor)).not.toContain('Outside my field')
+  })
+
+  it('takes no reason at all', async () => {
+    const sub = await prisma.submission.create({
+      data: {
+        tenantId: fx.tenantId, publicationId: fx.publicationId, authorId: fx.authorId,
+        title: 'Decline without reason test submission', keywords: ['t'], status: 'PEER_REVIEW',
+      },
+    })
+    const invited = await editor.review.assignReviewer({ submissionId: sub.id, reviewerId: fx.peerReviewerId })
+    await assignedReviewer.review.declineInvitation({ reviewId: invited.id })
+    expect(await prisma.review.findUniqueOrThrow({ where: { id: invited.id } })).toMatchObject({ status: 'DECLINED', declineReason: null })
   })
 })

@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import { Clock, CheckCircle, XCircle, PenLine, BookOpen } from 'lucide-react'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useActionLock } from '@/hooks/useActionLock'
+import { usePrompt } from '@/components/ui/ConfirmDialog'
 
 type FilterKey = 'ALL' | 'INVITED' | 'ACCEPTED' | 'IN_PROGRESS' | 'SUBMITTED' | 'DECLINED'
 
@@ -29,6 +30,7 @@ export default function ReviewsPage() {
   const reviews      = trpc.review.list.useQuery({})
   const acceptM      = trpc.review.acceptInvitation.useMutation()
   const declineM     = trpc.review.declineInvitation.useMutation()
+  const { prompt, PromptDialog } = usePrompt()
   const startM       = trpc.review.startReview.useMutation()
 
   const handleAccept = async (reviewId: string) => {
@@ -40,8 +42,14 @@ export default function ReviewsPage() {
   }
 
   const handleDecline = async (reviewId: string) => {
+    const reason = await prompt({
+      title: 'Decline this invitation',
+      label: 'Why are you declining? (optional, only the editors see this — e.g. a conflict of interest, outside your field, no time before the due date)',
+      confirmLabel: 'Decline',
+    })
+    if (reason === null) return
     try {
-      await declineM.mutateAsync({ reviewId })
+      await declineM.mutateAsync({ reviewId, reason: reason.trim() || undefined })
       toast.success('Invitation declined')
       reviews.refetch()
     } catch { toast.error('Failed to decline invitation') }
@@ -68,6 +76,7 @@ export default function ReviewsPage() {
 
   return (
     <div className="max-w-5xl space-y-6">
+      {PromptDialog}
       <div>
         <h1 className="text-2xl font-semibold text-gray-900">My Reviews</h1>
         <p className="mt-1 text-sm text-gray-500">Peer review assignments for your account</p>
