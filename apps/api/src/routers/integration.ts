@@ -65,6 +65,12 @@ export const integrationRouter = router({
     const counts = await rootPrisma.integrationCall.groupBy({
       by: ['service', 'status'], where: { tenantId: ctx.user.tenantId, createdAt: { gte: since } }, _count: { _all: true },
     })
+    // Emails aren't recorded as calls (one per email would bury each
+    // article's calls); each email job is in the audit trail instead.
+    const emails = await rootPrisma.auditEvent.groupBy({
+      by: ['ok'], where: { tenantId: ctx.user.tenantId, tool: 'notification/NOTIFICATION', createdAt: { gte: since } }, _count: { _all: true },
+    })
+    const sent = (ok: boolean) => emails.filter(e => e.ok === ok).reduce((a, e) => a + e._count._all, 0)
     return INTEGRATION_KEYS.map(key => {
       const svc = INTEGRATION_SERVICES[key]
       const missing = viaSettings[key] ? [] : missingCredentials(key)
@@ -75,7 +81,9 @@ export const integrationRouter = router({
         pending: 'pending' in svc ? svc.pending : null,
         mode, blocked: adapterBlocked(key, mode),
         viaSettings: Boolean(viaSettings[key]), missing,
-        last30: { succeeded: n('SUCCEEDED'), failed: n('FAILED'), pending: n('PENDING') + n('RETRYING') },
+        last30: key === 'email'
+          ? { succeeded: sent(true), failed: sent(false), pending: 0 }
+          : { succeeded: n('SUCCEEDED'), failed: n('FAILED'), pending: n('PENDING') + n('RETRYING') },
       }
     })
   }),

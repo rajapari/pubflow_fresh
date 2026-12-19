@@ -13,7 +13,11 @@ export const WORKER_VERSION = process.env.BUILD_VERSION || 'dev'
 export async function recordJob(queue: string, job: Pick<Job, 'name' | 'data'>, ok: boolean, result?: unknown, err?: unknown): Promise<void> {
   try {
     const data = (job.data ?? {}) as Record<string, unknown>
-    const ids = auditIds(data)
+    // An email job keeps what it is about one level down (job.data.data):
+    // without it, emails were recorded with no organisation and appeared
+    // in nobody's audit log or outside-services count.
+    const inner = data['data'] && typeof data['data'] === 'object' && !Array.isArray(data['data']) ? data['data'] as Record<string, unknown> : {}
+    const ids = { ...auditIds(inner), ...auditIds(data) }
     delete ids['id'] // a job's own `id` field names nothing we can place
     const created = result && typeof result === 'object' && !Array.isArray(result) ? (result as { id?: unknown }).id : undefined
     if (typeof created === 'string') ids['resultId'] = created

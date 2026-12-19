@@ -261,6 +261,17 @@ describe('who sees what', () => {
     await expect(as(ed.id, 'SECTION_EDITOR', ed.email).integration.services()).rejects.toThrow(/admins/)
   })
 
+  it('counts emails from the audit trail, since each one is not recorded as a call', async () => {
+    const before = (await as(eic.id, 'EDITOR_IN_CHIEF', eic.email).integration.services()).find(s => s.key === 'email')!.last30
+    await prisma.auditEvent.createMany({ data: [
+      { tenantId: fx.tenantId, actorType: 'TOOL', tool: 'notification/NOTIFICATION', action: 'job', ok: true },
+      { tenantId: fx.tenantId, actorType: 'TOOL', tool: 'notification/NOTIFICATION', action: 'job', ok: false, error: 'SMTP down' },
+    ] })
+    const after = (await as(eic.id, 'EDITOR_IN_CHIEF', eic.email).integration.services()).find(s => s.key === 'email')!.last30
+    expect(after).toEqual({ succeeded: before.succeeded + 1, failed: before.failed + 1, pending: 0 })
+    await prisma.auditEvent.deleteMany({ where: { tenantId: fx.tenantId, tool: 'notification/NOTIFICATION' } })
+  })
+
   it('says when Copyleaks is set up but cannot send its results back here', async () => {
     for (const [k, v] of Object.entries({ COPYLEAKS_EMAIL: 'x@example.org', COPYLEAKS_API_KEY: 'k', COPYLEAKS_SANDBOX: 'true', ADAPTER_DEFAULT: '', ADAPTER_SIMILARITY: '' })) vi.stubEnv(k, v)
     const similarity = async () => (await as(eic.id, 'EDITOR_IN_CHIEF', eic.email).integration.services()).find(s => s.key === 'similarity')!

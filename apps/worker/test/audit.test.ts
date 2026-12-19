@@ -49,6 +49,13 @@ describe('tool runs', () => {
     expect(JSON.stringify(e)).not.toContain('a@x.test')
   })
 
+  it('places an email in its organisation from what it is about, as email jobs carry it (job.data.data)', async () => {
+    await audited('notification', async () => undefined)(job({ type: 'NOTIFICATION', template: 'REVIEW_DECLINED', to: [], data: { submissionId: f.submissionId, reason: 'private words' } }))
+    const e = (await toolEvents()).find(x => x.details && (x.details as { template?: string }).template === 'REVIEW_DECLINED')!
+    expect(e).toMatchObject({ tenantId: f.tenantId, submissionId: f.submissionId, ok: true })
+    expect(JSON.stringify(e)).not.toContain('private words')
+  })
+
   it('records platform jobs that belong to no organisation', async () => {
     await audited('scheduler', async () => 3)(job({ type: 'REVIEW_REMINDER_CHECK' }))
     const e = await prisma.auditEvent.findFirstOrThrow({ where: { tool: 'scheduler/REVIEW_REMINDER_CHECK' }, orderBy: { createdAt: 'desc' } })
