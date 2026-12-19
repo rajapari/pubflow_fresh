@@ -20,7 +20,7 @@ export const EMAIL_TEMPLATE_KEYS = [
   'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED',
   'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
   'MANUSCRIPT_VERSION_PROPOSED', 'MANUSCRIPT_VERSION_DECIDED',
-  'ARTWORK_READY',
+  'ARTWORK_READY', 'ARTWORK_REPLACEMENT_REQUESTED',
   'TYPESETTING_READY', 'OUTPUT_VALIDATION_ISSUES',
   'PROOF_READY', 'PROOF_CHANGES_REQUESTED', 'PROOF_APPROVED',
   'PUBLISHED', 'NOTICE_PUBLISHED',
@@ -240,8 +240,10 @@ You may want to invite another reviewer.
 
 **Decision:** {{decision}}
 
+{{letter}}
+
 [View the decision →]({{submissionUrl}})`,
-    variables: [TITLE, SUBMISSION_URL, v('decision', 'The decision', 'Minor revision')],
+    variables: [TITLE, SUBMISSION_URL, v('decision', 'The decision', 'Minor revision'), v('letter', 'The editor’s letter, with the reviewers’ points', 'Dear Dr Rao,\nThank you for your submission…')],
   }),
   REVISION_REQUESTED: def({
     key: 'REVISION_REQUESTED', stage: 'Decision', label: 'Revision requested',
@@ -356,6 +358,19 @@ The new version you uploaded for **{{title}}** ({{journal}}) was {{outcome}} by 
 
 [Open the submission →]({{submissionUrl}})`,
     variables: [TITLE, SUBMISSION_URL, v('outcome', '"approved" or "declined"', 'approved'), v('note', "The production team's note, if any", 'Thank you, we will use this version.')],
+  }),
+  ARTWORK_REPLACEMENT_REQUESTED: def({
+    key: 'ARTWORK_REPLACEMENT_REQUESTED', stage: 'Artwork', label: 'Replacement artwork requested',
+    recipients: 'The author',
+    subject: 'Please send a new version of {{figure}}: {{title}}',
+    body: `# A figure needs replacing
+
+The artwork editor has asked for a new version of **{{figure}}** in **{{title}}**.
+
+Reason: {{reason}}
+
+[Upload the replacement →]({{assetsUrl}})`,
+    variables: [TITLE, v('figure', 'The figure’s label or file name', 'Figure 2'), v('reason', 'Why it needs replacing', 'The resolution is too low for print (150 dpi)'), v('assetsUrl', 'Link to the submission’s artwork page', 'https://pubflow.example.org/dashboard/submissions/123/assets')],
   }),
   ARTWORK_READY: def({
     key: 'ARTWORK_READY', stage: 'Artwork', label: 'Ready for artwork',
@@ -708,8 +723,14 @@ export function emailValues(
       vars['reviewerName'] = str('reviewerName') || 'A reviewer'
       vars['reason'] = str('reason')
       break
+    case 'ARTWORK_REPLACEMENT_REQUESTED':
+      vars['figure'] = str('figure') || 'a figure'
+      vars['reason'] = str('reason')
+      vars['assetsUrl'] = submissionUrl ? `${submissionUrl}/assets` : ''
+      break
     case 'DECISION_MADE':
       vars['decision'] = words(data['decision'])
+      vars['letter'] = str('letter')
       break
     case 'AUTHOR_QUERIES': {
       const n = Number(data['count']) || 1

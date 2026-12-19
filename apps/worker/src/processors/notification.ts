@@ -148,6 +148,7 @@ async function resolveRecipients(template: string, data: Record<string, unknown>
       return submission ? [submission.author.email] : []
     }
 
+    case 'ARTWORK_REPLACEMENT_REQUESTED':
     case 'SUBMISSION_ACKNOWLEDGED':
     case 'REVISION_ACKNOWLEDGED':
     case 'REVISION_REQUESTED':

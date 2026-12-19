@@ -25,7 +25,11 @@ export default function CopyEditTaskPage() {
   const [refRun, setRefRun] = React.useState<{ previous?: string } | null>(null)
   // While a style check runs, look for its report (give up after 3 minutes).
   const [styleRun, setStyleRun] = React.useState<{ previous?: string; until: number } | null>(null)
-  const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id }, { refetchInterval: styleRun || refRun ? 4000 : false })
+  // Refetched on return: edits saved in the online editor (another tab)
+  // are a new manuscript version.
+  const { data: ce, isLoading, refetch } = trpc.copyEdit.byId.useQuery({ id }, {
+    refetchInterval: styleRun || refRun ? 4000 : false, refetchOnWindowFocus: true, refetchOnMount: 'always',
+  })
   // Through `any`: inferring the Json column here exceeds tsc's depth limit (TS2589).
   const styleReport: unknown = (ce as any)?.botReport
   const styleRanAt = (styleReport as { ranAt?: string } | null | undefined)?.ranAt
@@ -65,6 +69,19 @@ export default function CopyEditTaskPage() {
     const result = await q.refetch()
     if (result.data?.url) window.open(result.data.url, '_blank')
     else toast.error('Could not get download link')
+  }
+
+  const handleSubmitSaved = async () => {
+    setUploading(true)
+    try {
+      await submitM.mutateAsync({ id, comments: comments || undefined })
+      toast.success('Edited manuscript submitted')
+      refetch()
+    } catch (err: any) {
+      toast.error(err.message ?? 'Submission failed')
+    } finally {
+      setUploading(false)
+    }
   }
 
   const handleUploadAndSubmit = async () => {
@@ -125,6 +142,11 @@ export default function CopyEditTaskPage() {
 
   const manuscript = ce.submission.manuscripts?.[0]
   const canSubmit  = (ce.status === 'IN_PROGRESS' || ce.status === 'REVISION_REQUESTED') && !isEditor
+  // The latest version, if this copy editor saved it in the online editor
+  // since being assigned: it can be handed in as it is.
+  const latest = manuscript as { version: number; uploadedById: string | null; uploadedAt: string } | undefined
+  const savedInEditor = latest && latest.uploadedById === (ce as { editorId: string }).editorId
+    && new Date(latest.uploadedAt) >= new Date((ce as { assignedAt: string }).assignedAt) ? latest : null
   const canReview  = ce.status === 'SUBMITTED' && isEditor
 
   return (
@@ -178,7 +200,7 @@ export default function CopyEditTaskPage() {
           <h2 className="text-sm font-semibold text-gray-800 mb-3">Original Manuscript</h2>
           <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
             <div className="text-sm">
-              <p className="font-medium text-gray-800">Version {manuscript.version}</p>
+              <p className="font-medium text-gray-800">Version {manuscript.version}{savedInEditor ? ' (your edits, saved in the editor)' : ''}</p>
               <p className="text-xs text-gray-500 mt-0.5">{manuscript.format} · {(manuscript.fileSizeBytes / 1024).toFixed(0)} KB</p>
             </div>
             <button
@@ -305,6 +327,13 @@ export default function CopyEditTaskPage() {
             <CheckCircle size={15} />
             Submit Edited Manuscript
           </Button>
+          {/* Edits saved in the online editor need no upload. */}
+          {savedInEditor && !file && (
+            <Button variant="secondary" onClick={handleSubmitSaved} disabled={uploading} className="w-full justify-center">
+              <CheckCircle size={15} />
+              Submit version {savedInEditor.version}, saved in the editor
+            </Button>
+          )}
         </div>
       )}
 

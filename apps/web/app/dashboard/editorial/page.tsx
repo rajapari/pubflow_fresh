@@ -109,7 +109,9 @@ export default function EditorialPage() {
 
   const [dueDate, setDueDate]       = useState('')
   const [reviewerId, setReviewerId] = useState('')
-  const [decision, setDecision]     = useState<'ACCEPT' | 'MINOR_REVISION' | 'MAJOR_REVISION' | 'REJECT' | 'DESK_REJECT'>('ACCEPT')
+  // No default: a decision is always chosen on purpose (it used to start on Accept).
+  const [decision, setDecision]     = useState<'' | 'ACCEPT' | 'MINOR_REVISION' | 'MAJOR_REVISION' | 'REJECT' | 'DESK_REJECT'>('')
+  const draftLetterM = trpc.editorial.draftDecisionLetter.useMutation()
   const [decisionNotes, setDecisionNotes] = useState('')
   const [copyEditorId, setCopyEditorId] = useState('')
   const [copyEditNotes, setCopyEditNotes] = useState('')
@@ -197,8 +199,22 @@ Assign this reviewer anyway?`,
     }
   }
 
+  async function draftLetter() {
+    if (!decisionModal || !decision) return
+    if (decisionNotes.trim() && !(await confirm({
+      title: 'Replace your letter?', message: 'The draft from the reviews will replace what you have written.', confirmLabel: 'Replace',
+    }))) return
+    try {
+      const { letter } = await draftLetterM.mutateAsync({ submissionId: decisionModal.submissionId, decision })
+      setDecisionNotes(letter)
+    } catch (err: any) {
+      toast.error(err.message ?? 'Could not draft the letter')
+    }
+  }
+
   async function handleDecision() {
     if (!decisionModal) return
+    if (!decision) { toast.error('Choose a decision'); return }
     try {
       await decisionMutation.mutateAsync({
         submissionId: decisionModal.submissionId,
@@ -207,7 +223,7 @@ Assign this reviewer anyway?`,
       })
       toast.success(`Decision recorded: ${labelFor(decision)}`)
       setDecisionModal(null)
-      setDecision('ACCEPT')
+      setDecision('')
       setDecisionNotes('')
       submissionsQ.refetch()
     } catch (err: any) {
@@ -587,6 +603,7 @@ Assign this reviewer anyway?`,
                 onChange={e => setDecision(e.target.value as any)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
+                <option value="" disabled>Choose a decision…</option>
                 {decisionModal.currentStatus === 'SUBMITTED' || decisionModal.currentStatus === 'DESK_REVIEW'
                   ? <option value="DESK_REJECT">Desk Reject</option>
                   : null}
@@ -597,22 +614,36 @@ Assign this reviewer anyway?`,
               </select>
             </div>
             <div>
-              <label htmlFor="decision-notes" className="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+              <div className="mb-1 flex items-center justify-between">
+                <label htmlFor="decision-notes" className="block text-sm font-medium text-gray-700">Letter to the author</label>
+                <button
+                  type="button" onClick={draftLetter} disabled={!decision || draftLetterM.isPending}
+                  className="text-xs font-medium text-brand-600 hover:text-brand-700 disabled:text-gray-400"
+                  title={decision ? undefined : 'Choose a decision first'}
+                >
+                  {draftLetterM.isPending ? 'Drafting…' : 'Draft from the reviews'}
+                </button>
+              </div>
               <textarea
                 id="decision-notes"
                 value={decisionNotes}
                 onChange={e => setDecisionNotes(e.target.value)}
-                rows={4}
-                placeholder="Provide feedback to the author…"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
+                rows={10}
+                placeholder="Write to the author, or draft a letter from the reviews and edit it…"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
+              <p className="mt-1 text-xs text-gray-500">
+                {decisionNotes.trim()
+                  ? 'This letter is emailed to the author with the decision, exactly as written here.'
+                  : 'Without a letter, the author’s email says only the decision.'}
+              </p>
             </div>
           </div>
 
           <div className="mt-6 flex gap-3">
             <button
               onClick={handleDecision}
-              disabled={decisionMutation.isPending}
+              disabled={decisionMutation.isPending || !decision}
               className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
             >
               {decisionMutation.isPending ? 'Saving…' : 'Record Decision'}

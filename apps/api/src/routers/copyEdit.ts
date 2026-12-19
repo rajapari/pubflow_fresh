@@ -290,7 +290,9 @@ export const copyEditRouter = router({
   submitEdited: protectedProcedure
     .input(z.object({
       id:       z.string().uuid(),
-      minioKey: z.string(),
+      // Left out: hand in the version the copy editor saved in the online
+      // editor, instead of uploading a file.
+      minioKey: z.string().optional(),
       filename: z.string().max(255).optional(),
       comments: z.string().optional(),
     }))
@@ -303,18 +305,32 @@ export const copyEditRouter = router({
       if (ce.editorId !== user.id) throw new TRPCError({ code: 'FORBIDDEN' })
       if (!['IN_PROGRESS', 'REVISION_REQUESTED'].includes(ce.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot submit from current status' })
-      // The key comes from the client — it must be one getUploadUrl could
-      // have issued for this submission, not any object in the bucket.
-      if (!input.minioKey.startsWith(`${ce.submission.tenantId}/${ce.submissionId}/`))
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid upload — please upload the file again.' })
-      await inspectEditedFile(minio, input.minioKey)
+      let editedKey: string
+      let editedFilename: string | null
+      if (input.minioKey) {
+        // The key comes from the client — it must be one getUploadUrl could
+        // have issued for this submission, not any object in the bucket.
+        if (!input.minioKey.startsWith(`${ce.submission.tenantId}/${ce.submissionId}/`))
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid upload — please upload the file again.' })
+        editedKey = input.minioKey
+        editedFilename = input.filename?.split(/[\\/]/).pop() || null
+      } else {
+        // Edits saved in the online editor are already the latest version.
+        const saved = await prisma.manuscript.findFirst({
+          where: { submissionId: ce.submissionId, isLatest: true, uploadedById: user.id, uploadedAt: { gte: ce.assignedAt } },
+        })
+        if (!saved) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Upload the edited manuscript, or save your edits in the online editor first.' })
+        editedKey = saved.minioKey
+        editedFilename = `manuscript v${saved.version}.${saved.minioKey.split('.').pop()}`
+      }
+      await inspectEditedFile(minio, editedKey)
 
       return prisma.copyEdit.update({
         where: { id: input.id },
         data: {
           status:      'SUBMITTED',
-          editedKey:   input.minioKey,
-          editedFilename: input.filename?.split(/[\\/]/).pop() || null,
+          editedKey,
+          editedFilename,
           comments:    input.comments,
           submittedAt: new Date(),
         },

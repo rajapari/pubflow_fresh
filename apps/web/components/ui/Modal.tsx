@@ -20,13 +20,15 @@ export function Modal({ onClose, children, className }: ModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       role="dialog"
       aria-modal="true"
       onClick={onClose}
     >
+      {/* Never taller than the window: a long dialog scrolls inside it (on a
+          1366×768 screen the Assign button used to sit below the edge). */}
       <div
-        className={className ?? 'w-full max-w-md rounded-xl bg-white p-6 shadow-xl'}
+        className={`${className ?? 'w-full max-w-md rounded-xl bg-white p-6 shadow-xl'} max-h-[calc(100vh-2rem)] overflow-y-auto`}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

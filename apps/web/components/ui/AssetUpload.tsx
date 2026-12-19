@@ -60,7 +60,11 @@ export function AssetUpload({ submissionId, assetType, onUploadingChange, onUplo
   useEffect(() => { onStagedChange?.(file?.name ?? null) }, [file, onStagedChange])
   // A file chosen for one type may not be allowed for another.
   useEffect(() => {
-    setFile(f => (f && !acceptedAssetMimeTypes(assetType)[detectAssetMime(f, acceptedAssetMimeTypes(assetType))] ? null : f))
+    if (file && !acceptedAssetMimeTypes(assetType)[detectAssetMime(file, acceptedAssetMimeTypes(assetType))]) {
+      // Say so: a chosen file must never just disappear.
+      toast.error(`"${file.name}" can't be uploaded as this type, so it was removed. Choose it again under the right type.`)
+      setFile(null)
+    }
     if (fileInputRef.current) fileInputRef.current.value = ''
   }, [assetType])
 

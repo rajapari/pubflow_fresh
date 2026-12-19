@@ -135,7 +135,7 @@ import { assertNotLockedByOther, lockedByOther, notifyApprovers, onNewLatest, sa
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
-import { isProofApproved, assertPrintPreflightPassed } from '../lib/proof-gates.js'
+import { isProofApproved, assertPrintPreflightPassed, unappliedCorrections } from '../lib/proof-gates.js'
 import {
   isBlindReviewer, blindCopyKeyOrThrow, redactForBlindReviewer, safeManuscript, requestBlindCopy,
 } from '../lib/blind-review.js'
@@ -762,7 +762,8 @@ export const submissionRouter = router({
       // Always notify author of the decision
       await queues[QUEUES.NOTIFICATION].add('decision', {
         type: 'NOTIFICATION', to: [], template: 'DECISION_MADE',
-        data: { submissionId: input.submissionId, decision: input.decision },
+        // The editor's letter goes with it (it used to say only the decision).
+        data: { submissionId: input.submissionId, decision: input.decision, letter: input.notes?.trim() || '' },
       })
 
       // Send a focused revision-requested notification for revision decisions
@@ -1497,6 +1498,12 @@ export const submissionRouter = router({
           code: 'BAD_REQUEST',
           message: 'A proofreader must approve the proof first. Open the Proof review page to assign one or check progress.',
         })
+      }
+      // Accepted corrections must be in the text before it is approved (a
+      // paper used to reach Approved with them never applied).
+      if (gates.includes('proof-approved')) {
+        const pending = await unappliedCorrections(prisma, input.submissionId)
+        if (pending) throw new TRPCError({ code: 'BAD_REQUEST', message: `${pending} accepted correction${pending === 1 ? ' is' : 's are'} not applied yet. Apply them from the proof workbench and typeset again, or reject them.` })
       }
 
       // Files the QA flagged, or nobody has reviewed yet, are a warning

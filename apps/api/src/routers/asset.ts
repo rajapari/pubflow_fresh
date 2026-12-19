@@ -4,7 +4,7 @@ import { router, protectedProcedure } from '../trpc/procedures.js'
 import { authorMayWrite, coAuthorAccess } from '../lib/submission-access.js'
 import { MinioStorage } from '../plugins/minio.js'
 import {
-  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, isEditorialStaff, isProductionManager, workflowFor, type AssetType,
+  acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, QUEUES, isEditorialStaff, isProductionManager, workflowFor, type AssetType,
 } from '@pubflow/types'
 import { checkAsset, minioReader } from '../lib/file-inspect.js'
 import type { Prisma } from '@pubflow/db'
@@ -108,7 +108,8 @@ export const assetRouter = router({
       // them. ACCEPTED/ARTWORK_PROCESSING: production-stage artwork uploads.
       // Books (X4): also wherever the author writes the manuscript
       // (manuscript delivery, the editing rounds, a volume's front matter).
-      const UPLOAD_STATUSES = ['DRAFT', 'SUBMITTED', 'ACCEPTED', 'ARTWORK_PROCESSING']
+      // REVISION_REQUIRED: a revision often brings new or redrawn figures.
+      const UPLOAD_STATUSES = ['DRAFT', 'SUBMITTED', 'REVISION_REQUIRED', 'ACCEPTED', 'ARTWORK_PROCESSING']
       const bookWriting = (workflowFor(submission.workflowKey).publicationTypes as readonly string[]).includes('BOOK') && authorMayWrite(submission)
       if (!UPLOAD_STATUSES.includes(submission.status) && !bookWriting && !coverDesigner) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Asset upload not allowed while submission is ${submission.status}` })
@@ -332,7 +333,7 @@ export const assetRouter = router({
       })
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      return ctx.prisma.asset.update({
+      const updated = await ctx.prisma.asset.update({
         where: { id: input.id },
         data: {
           status: 'NEEDS_REVISION',
@@ -347,6 +348,13 @@ export const assetRouter = router({
           } as Prisma.InputJsonValue,
         },
       })
+      // The author is the one who can send a new version (they used to
+      // hear nothing).
+      await ctx.queues[QUEUES.NOTIFICATION].add('artwork-replacement', {
+        type: 'NOTIFICATION', to: [], template: 'ARTWORK_REPLACEMENT_REQUESTED',
+        data: { submissionId: existing.submissionId, assetId: existing.id, figure: existing.figureLabel || existing.filename, reason: input.reason },
+      })
+      return updated
     }),
 
   // List all assets across submissions (for artwork editors/section editors)

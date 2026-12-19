@@ -359,14 +359,17 @@ export default function SubmissionDetailPage() {
   }
 
   const handleSubmit = async () => {
+    const revising = sub?.status === 'REVISION_REQUIRED'
     if (!(await confirm({
-      title: 'Submit for review',
-      message: "Send this manuscript to the editorial team? You can't edit it again until revisions are requested.",
-      confirmLabel: 'Submit',
+      title: revising ? 'Submit your revision' : 'Submit for review',
+      message: revising
+        ? "Send the revised manuscript to the editors? You can't change it again unless they ask for another revision."
+        : "Send this manuscript to the editorial team? You can't edit it again until revisions are requested.",
+      confirmLabel: revising ? 'Submit revision' : 'Submit',
     }))) return
     try {
       await submitMutation.mutateAsync({ id: submissionId })
-      toast.success('Submission sent for editorial review')
+      toast.success(revising ? 'Revision sent to the editors' : 'Submission sent for editorial review')
       await Promise.all([submissionQ.refetch(), reviewsQ.refetch(), workflowQ.refetch()])
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to submit'
@@ -450,6 +453,10 @@ export default function SubmissionDetailPage() {
               <p className="text-xs text-gray-500 mt-2">Submitted: {sub.submittedAt ? formatDate(sub.submittedAt) : '—'}</p>
               {/* Its files, at what this person may do with them now (W1). */}
               <Link href={`/dashboard/workspace/${sub.id}`} className="mt-2 inline-block text-xs font-medium text-brand-600 hover:text-brand-700">Open in the workspace →</Link>
+              {/* Figures can be added or replaced after submitting; nothing used to link here. */}
+              {isAuthor && ['DRAFT', 'SUBMITTED', 'REVISION_REQUIRED', 'ACCEPTED', 'ARTWORK_PROCESSING'].includes(sub.status) && (
+                <Link href={`/dashboard/submissions/${sub.id}/assets`} className="ml-4 mt-2 inline-block text-xs font-medium text-brand-600 hover:text-brand-700">Figures and other files →</Link>
+              )}
             </div>
           </div>
 
@@ -626,6 +633,21 @@ export default function SubmissionDetailPage() {
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-lg font-semibold mb-4">{isDraft ? 'Upload Manuscript' : 'Upload Revised Manuscript'}</h3>
             <FileUpload submissionId={sub.id} onUploadComplete={async () => { await handleUploadComplete() }} />
+            {sub.status === 'REVISION_REQUIRED' && isAuthor && (() => {
+              // The decision kept the reviewed version as a snapshot; a
+              // revision is anything uploaded or saved after it.
+              const revised = !!latestVersion && latestVersion.source !== 'snapshot'
+              return (
+                <div className="mt-4 flex items-center gap-3 border-t border-gray-100 pt-4">
+                  <Button onClick={handleSubmit} loading={submitMutation.isPending} disabled={!revised}>Submit revision</Button>
+                  <p className="text-xs text-gray-500">
+                    {revised
+                      ? `Version ${latestVersion.version} will be sent to the editors.`
+                      : 'Upload your revised manuscript first.'}
+                  </p>
+                </div>
+              )
+            })()}
           </div>
         )}
       </div>
