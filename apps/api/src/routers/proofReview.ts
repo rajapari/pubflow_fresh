@@ -4,7 +4,7 @@ import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES, isProductionManager, workflowFor } from '@pubflow/types'
-import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed } from '../lib/proof-gates.js'
+import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
 export const proofReviewRouter = router({
@@ -118,7 +118,9 @@ export const proofReviewRouter = router({
       z.object({
         submissionId: z.string().uuid(),
         reviewerId: z.string().uuid(),
-        round: z.number().min(1).default(1),
+        // Leave out to join the current round, or start the next one if
+        // the current round is finished.
+        round: z.number().int().min(1).optional(),
         // Which typeset PDF to proof. Defaults to the latest completed PDF.
         outputId: z.string().uuid().optional(),
       })
@@ -153,6 +155,17 @@ export const proofReviewRouter = router({
         if (!['SECTION_EDITOR', 'PRODUCTION_EDITOR', 'EDITOR_IN_CHIEF', 'PROOF_READER'].includes(reviewer.role)) {
           throw new TRPCError({ code: 'BAD_REQUEST', message: 'Proofs can only be assigned to the paper\'s author, a proofreader, production editor, section editor or editor-in-chief' })
         }
+      }
+
+      // A finished round has already moved the paper on: a reviewer added
+      // to it would re-run that decision (an old "needs revision" sent the
+      // paper back to typesetting every time).
+      const rounds = await proofRounds(ctx.prisma, submission.id)
+      const round = input.round ?? rounds.next
+      if (round !== rounds.next && round !== rounds.open) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: rounds.open
+          ? `Round ${rounds.open} is still open: add the reviewer to it.`
+          : `Round ${round} is finished. The next proof round is ${rounds.next}.` })
       }
 
       // There is nothing to proof without an actual typeset PDF. This used to
@@ -200,7 +213,7 @@ export const proofReviewRouter = router({
           where: {
             submissionId: input.submissionId,
             reviewerId: input.reviewerId,
-            round: input.round,
+            round,
             status: { in: ['OPEN', 'IN_PROGRESS'] },
           },
         })
@@ -211,7 +224,7 @@ export const proofReviewRouter = router({
           data: {
             submissionId: input.submissionId,
             reviewerId: input.reviewerId,
-            round: input.round,
+            round,
             status: 'OPEN',
             outputId: proofOutput.id,
           },
@@ -227,14 +240,15 @@ export const proofReviewRouter = router({
           toStatus: 'PROOF_REVIEW',
           performedBy: ctx.user.id,
           note: `Assigned proof reviewer: ${reviewer.email}`,
-          metadata: { reviewerId: input.reviewerId, round: input.round },
+          metadata: { reviewerId: input.reviewerId, round },
         },
       })
 
-      // Notify the author that their proof is ready for review
+      // Tell the person asked to check the proof (it used to be the author
+      // every time, whoever was assigned).
       await ctx.queues[QUEUES.NOTIFICATION].add('proof-ready', {
         type: 'NOTIFICATION',
-        to: [submission.author.email],
+        to: [reviewer.email],
         template: 'PROOF_READY',
         data: { submissionId: input.submissionId, title: submission.title },
       })
@@ -311,7 +325,11 @@ export const proofReviewRouter = router({
         // corrections.
         const outcomes = workflowFor(updatedReview.submission.workflowKey).proofOutcomes
           ?? { approved: 'APPROVED' as const, changes: 'TYPESETTING' as const }
-        const approved = round.every(r => r.status === 'APPROVED')
+        // Accepted corrections not yet in the text send it back to
+        // typesetting even when every reviewer approved: the approved
+        // version must be the corrected one.
+        const pendingCorrections = await unappliedCorrections(tx, review.submissionId)
+        const approved = round.every(r => r.status === 'APPROVED') && pendingCorrections === 0
         const toStatus = approved ? outcomes.approved : outcomes.changes
         await tx.submission.update({
           where: { id: review.submissionId },
@@ -319,7 +337,9 @@ export const proofReviewRouter = router({
             status: toStatus,
             workflowLogs: { create: {
               fromStatus: 'PROOF_REVIEW', toStatus, performedBy: ctx.user.id,
-              note: approved ? 'Proof approved' : 'Proof needs corrections — returned to typesetting',
+              note: approved ? 'Proof approved'
+                : pendingCorrections ? `Proof approved, but ${pendingCorrections} accepted correction(s) still to apply — returned to typesetting`
+                : 'Proof needs corrections — returned to typesetting',
             } },
           },
         })
@@ -538,8 +558,18 @@ export const proofReviewRouter = router({
       const isAuthor   = review.submission.authorId === ctx.user.id
         || (await coAuthorAccess(ctx.prisma, ctx.user, review.submissionId)) === 'EDIT'
       const isReviewer = review.reviewerId === ctx.user.id
-      const isEditor   = (isProductionManager(ctx.user.role) || ctx.user.role === 'PROOF_READER')
-      if (!isAuthor && !isReviewer && !isEditor) throw new TRPCError({ code: 'FORBIDDEN' })
+      const isEditor   = isProductionManager(ctx.user.role)
+      // Each round is one person's: the author marks corrections in the
+      // round they were asked to check, never in a proofreader's (they
+      // used to land in whichever round the author opened).
+      // A co-author with edit access works in the author's round as the
+      // author does.
+      const authorsRound = review.reviewerId === review.submission.authorId
+      if (!isReviewer && !isEditor && !(isAuthor && authorsRound)) {
+        throw new TRPCError({ code: 'FORBIDDEN', message: isAuthor
+          ? 'This is another reviewer’s proof. Mark your corrections in your own proof round.'
+          : 'Only this round’s reviewer can mark corrections on it' })
+      }
       if (review.submission.tenantId !== ctx.user.tenantId) throw new TRPCError({ code: 'FORBIDDEN' })
       if ((PROOF_DECIDED_STATUSES as readonly string[]).includes(review.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Proof already submitted — corrections are closed' })

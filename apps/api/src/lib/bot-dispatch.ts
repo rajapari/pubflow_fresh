@@ -220,19 +220,10 @@ export async function dispatchStageBots(
         break
       }
 
-      // Entering proof review: the proof is ready — tell the author, the
-      // editors, and the proofreaders.
+      // Entering proof review: tell the editors and proofreaders. The author
+      // hears when they are given a proof round to check (proofReview.assign);
+      // also emailing them here sent the same "Proof ready" several times.
       case 'PROOF_REVIEW': {
-        const sub = await prisma.submission.findUnique({
-          where: { id: submissionId },
-          include: { author: { select: { email: true } } },
-        })
-        if (sub?.author?.email) {
-          await queues[QUEUES.NOTIFICATION].add('proof-ready-author', {
-            type: 'NOTIFICATION', to: [sub.author.email], template: 'PROOF_READY',
-            data: { submissionId, title: sub.title },
-          })
-        }
         await notifyRole(prisma, queues, submissionId, ['PROOF_READER', 'EDITOR_IN_CHIEF'], 'PROOF_READY')
         break
       }

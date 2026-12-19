@@ -68,6 +68,11 @@ export default function ProofReviewPage() {
   const outputs = (outputsQ.data as any[]) ?? []
   const pdfOutputs = outputs.filter((o: any) => PDF_FORMATS.includes(o.format))
   const latestRound = reviews.reduce((max: number, r: any) => Math.max(max, r.round), 0)
+  // Once everyone in the latest round has decided, a new reviewer starts
+  // the next round (the API refuses a finished one).
+  const DECIDED = ['APPROVED', 'REJECTED', 'NEEDS_REVISION', 'SUBMITTED']
+  const latestDecided = latestRound > 0 && reviews.filter((r: any) => r.round === latestRound).every((r: any) => DECIDED.includes(r.status))
+  const nextRound = latestRound === 0 ? 1 : latestDecided ? latestRound + 1 : latestRound
 
   const [selectedId, setSelectedId]         = React.useState<string | null>(null)
   const [comments, setComments]             = React.useState('')
@@ -77,7 +82,7 @@ export default function ProofReviewPage() {
   const [assignOutputId, setAssignOutputId] = React.useState('')
 
   // Default the new assignment to the current round and the newest PDF.
-  React.useEffect(() => { setAssignRound(Math.max(1, latestRound)) }, [latestRound])
+  React.useEffect(() => { setAssignRound(nextRound) }, [nextRound])
   React.useEffect(() => {
     if (!assignOutputId && pdfOutputs[0]) setAssignOutputId(pdfOutputs[0].id)
   }, [pdfOutputs, assignOutputId])
@@ -280,12 +285,15 @@ export default function ProofReviewPage() {
                   >
                     View details
                   </button>
-                  <Link
-                    href={`/dashboard/submissions/${submissionId}/proof/${r.id}`}
-                    className="text-xs font-medium text-brand-600 hover:underline"
-                  >
-                    Open proof workbench →
-                  </Link>
+                  {/* The author opens only the round they were asked to check. */}
+                  {(isEditor || r.reviewerId === user?.id) && (
+                    <Link
+                      href={`/dashboard/submissions/${submissionId}/proof/${r.id}`}
+                      className="text-xs font-medium text-brand-600 hover:underline"
+                    >
+                      Open proof workbench →
+                    </Link>
+                  )}
                 </div>
               </div>
             ))

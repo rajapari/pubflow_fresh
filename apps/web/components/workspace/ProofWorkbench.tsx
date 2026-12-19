@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { toast } from 'sonner'
 import { useAuth } from '@/hooks/useAuth'
+import { isProductionManager } from '@pubflow/types'
+import { labelFor } from '@/lib/utils'
 import {
   MessageCircleQuestion, ListChecks, Plus, Check, X, Trash2, Send, FileText,
 } from 'lucide-react'
@@ -54,6 +56,7 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
   const setCorrM      = trpc.proofReview.setCorrectionStatus.useMutation()
   const delCorrM      = trpc.proofReview.deleteCorrection.useMutation()
   const submitM       = trpc.proofReview.submit.useMutation()
+  const applyM        = trpc.proofReview.applyCorrections.useMutation()
 
   const [tab, setTab] = React.useState<'queries' | 'corrections'>('corrections')
 
@@ -85,7 +88,9 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
   // addCorrection's own role check is narrower than workbench's `role.isEditor`
   // (which also counts TYPESETTER as an editor) — TYPESETTER would get a
   // FORBIDDEN from the mutation, so exclude them from the button here.
-  const canAddCorrection = role.isAuthor || role.isReviewer || (role.isEditor && user?.role !== 'TYPESETTER')
+  // Each round is its reviewer's: the author marks corrections only in the
+  // round they were asked to check, as the API enforces.
+  const canAddCorrection = role.isReviewer || isProductionManager(user?.role)
   // answerQuery only allows EDITOR_IN_CHIEF/SECTION_EDITOR (plus the author) —
   // narrower than workbench's `role.isEditor`, which also covers
   // PROOF_READER/TYPESETTER.
@@ -148,7 +153,7 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
         <div>
           <h1 className="text-lg font-semibold text-gray-900">{review.submission.title}</h1>
           <p className="text-sm text-gray-500">
-            Proof round {review.round} · {review.status} ·{' '}
+            Proof round {review.round} · {role.isReviewer ? 'your proof' : `${[review.reviewer?.firstName, review.reviewer?.lastName].filter(Boolean).join(' ') || review.reviewer?.email}’s proof`} · {labelFor(review.status)} ·{' '}
             {openQueries} open {openQueries === 1 ? 'query' : 'queries'},{' '}
             {openCorrections} open {openCorrections === 1 ? 'correction' : 'corrections'}
           </p>
@@ -225,6 +230,29 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             {tab === 'corrections' && (
               <>
+                {/* Accepted corrections only count once a new version carries
+                    them; nothing used to apply them at all. */}
+                {isProductionManager(user?.role) && corrections.some((c: any) => c.status === 'ACCEPTED') && (
+                  <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-900">
+                    <p className="mb-2">
+                      {corrections.filter((c: any) => c.status === 'ACCEPTED').length} accepted correction(s) are not in the text yet.
+                      Applying them makes a new manuscript version; any the bot can&apos;t place exactly stay accepted for you to make by hand.
+                    </p>
+                    <Button
+                      onClick={async () => {
+                        try {
+                          const { queued } = await applyM.mutateAsync({ submissionId: review.submissionId })
+                          toast.success(`Applying ${queued} correction(s): typeset again once the new version is made`)
+                          setTimeout(refresh, 4000)
+                        } catch (e) { toast.error(e instanceof Error ? e.message : 'Could not apply the corrections') }
+                      }}
+                      loading={applyM.isPending}
+                      className="w-full justify-center"
+                    >
+                      Apply accepted corrections
+                    </Button>
+                  </div>
+                )}
                 {!readonly && canAddCorrection && (
                   <Button variant="secondary" onClick={() => setShowCorrForm((v) => !v)} className="w-full">
                     <Plus className="mr-1 h-4 w-4" /> Mark a correction

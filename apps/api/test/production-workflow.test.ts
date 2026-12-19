@@ -100,7 +100,7 @@ describe('proofReview.assign requires a completed output; submit requires one to
   afterAll(async () => { await fx.cleanup() })
 
   it('assign is rejected with no completed Output for the submission', async () => {
-    await expect(editor.proofReview.assign({ submissionId: fx.submissionId, reviewerId: fx.proofReaderId, round: 2 }))
+    await expect(editor.proofReview.assign({ submissionId: fx.submissionId, reviewerId: fx.editorId }))
       .rejects.toThrow(/no typeset PDF/i)
   })
 
@@ -111,7 +111,9 @@ describe('proofReview.assign requires a completed output; submit requires one to
         minioKey: `outputs/${fx.submissionId}/test.pdf`, status: 'COMPLETED', generatedAt: new Date(),
       },
     })
-    const review = await editor.proofReview.assign({ submissionId: fx.submissionId, reviewerId: fx.proofReaderId, round: 2 })
+    // The fixture's round 1 is still open, so the new reviewer joins it.
+    const review = await editor.proofReview.assign({ submissionId: fx.submissionId, reviewerId: fx.editorId })
+    expect(review.round).toBe(1)
     expect(review.outputId).toBe(output.id)
   })
 

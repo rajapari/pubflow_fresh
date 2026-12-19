@@ -85,33 +85,39 @@ describe('queries', () => {
 
 describe('corrections', () => {
   it('REPLACE without targetText is rejected', async () => {
-    await expect(author.proofReview.addCorrection({
+    await expect(proofReader.proofReview.addCorrection({
       proofReviewId: fx.proofReviewId, kind: 'REPLACE', newText: 'new words',
     })).rejects.toThrow(/targetText/)
   })
 
   it('INSERT without newText is rejected', async () => {
-    await expect(author.proofReview.addCorrection({
+    await expect(proofReader.proofReview.addCorrection({
       proofReviewId: fx.proofReviewId, kind: 'INSERT', note: 'insert something',
     })).rejects.toThrow(/newText/)
   })
 
-  it('author marks a REPLACE correction', async () => {
-    const c = await author.proofReview.addCorrection({
+  it('the round’s reviewer marks a REPLACE correction', async () => {
+    const c = await proofReader.proofReview.addCorrection({
       proofReviewId: fx.proofReviewId, kind: 'REPLACE', page: 2,
       targetText: 'teh results', newText: 'the results', note: 'typo',
     })
     expect(c.status).toBe('OPEN')
-    expect(c.markedById).toBe(fx.authorId)
+    expect(c.markedById).toBe(fx.proofReaderId)
+  })
+
+  it('the author cannot mark corrections in another reviewer’s round', async () => {
+    await expect(author.proofReview.addCorrection({
+      proofReviewId: fx.proofReviewId, kind: 'COMMENT', note: 'mine',
+    })).rejects.toThrow(/another reviewer’s proof/)
   })
 
   it('only the owner may delete an OPEN correction; editors may too', async () => {
-    const own = await author.proofReview.addCorrection({
+    const own = await proofReader.proofReview.addCorrection({
       proofReviewId: fx.proofReviewId, kind: 'COMMENT', note: 'temp note',
     })
-    await expect(proofReader.proofReview.deleteCorrection({ correctionId: own.id }))
+    await expect(author.proofReview.deleteCorrection({ correctionId: own.id }))
       .rejects.toThrow(/FORBIDDEN|Forbidden/i)
-    await author.proofReview.deleteCorrection({ correctionId: own.id })
+    await proofReader.proofReview.deleteCorrection({ correctionId: own.id })
     await expect(prisma.proofCorrection.findUniqueOrThrow({ where: { id: own.id } }))
       .rejects.toThrow()
   })
@@ -164,7 +170,7 @@ describe('submit lock', () => {
     await prisma.proofReview.update({
       where: { id: fx.proofReviewId }, data: { status: 'SUBMITTED' },
     })
-    await expect(author.proofReview.addCorrection({
+    await expect(proofReader.proofReview.addCorrection({
       proofReviewId: fx.proofReviewId, kind: 'COMMENT', note: 'too late',
     })).rejects.toThrow(/closed/i)
   })

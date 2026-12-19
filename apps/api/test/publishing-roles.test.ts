@@ -383,7 +383,7 @@ describe('co-author access given by the corresponding author', () => {
     const review = await call('section').proofReview.assign({ submissionId: id, reviewerId: u['author']!.id })
     const correction = { proofReviewId: review.id, kind: 'COMMENT' as const, note: 'Typo' }
     expect((await co.proofReview.workbench({ proofReviewId: review.id })).role.isAuthor).toBe(false)
-    await expect(co.proofReview.addCorrection(correction)).rejects.toThrow(/FORBIDDEN/)
+    await expect(co.proofReview.addCorrection(correction)).rejects.toThrow(/round’s reviewer/)
     await give('EDIT')
     await co.proofReview.addCorrection(correction)
     expect(await roles()).toEqual(['AUTHOR', 'CO_AUTHOR'])

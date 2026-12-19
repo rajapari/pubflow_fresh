@@ -23,6 +23,11 @@ export async function isProofApproved(db: Db, submissionId: string): Promise<boo
   return round.length > 0 && round.every(r => r.status === 'APPROVED')
 }
 
+/** Corrections production accepted but no new version carries yet. */
+export function unappliedCorrections(db: Db, submissionId: string): Promise<number> {
+  return db.proofCorrection.count({ where: { submissionId, status: 'ACCEPTED' } })
+}
+
 /** A produced print PDF must have passed (or only warned on) preflight
  *  before the paper enters proof review. No print PDF at all isn't a block
  *  (some publications only produce PDF_WEB/EPUB). */
@@ -75,4 +80,18 @@ export async function publishValidationProblems(
       : `"${title.get(o.submissionId)}": ${what} failed validation — fix it and regenerate`)
   }
   return problems
+}
+
+/** The round a new proof reviewer joins: the current round while anyone in
+ *  it is still working, the next one once all of it is decided (a decided
+ *  round has already sent the paper on, or back to typesetting). */
+export async function proofRounds(
+  db: { proofReview: { findMany(args: { where: { submissionId: string }; select: { round: true; status: true } }): Promise<Array<{ round: number; status: string }>> } },
+  submissionId: string,
+): Promise<{ open: number | null; next: number }> {
+  const rows = await db.proofReview.findMany({ where: { submissionId }, select: { round: true, status: true } })
+  const latest = rows.reduce((m, r) => Math.max(m, r.round), 0)
+  if (!latest) return { open: null, next: 1 }
+  const decided = rows.filter(r => r.round === latest).every(r => (PROOF_DECIDED_STATUSES as readonly string[]).includes(r.status))
+  return decided ? { open: null, next: latest + 1 } : { open: latest, next: latest }
 }
