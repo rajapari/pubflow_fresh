@@ -6,6 +6,7 @@ import { defaultLayoutTemplate } from '../lib/production-scope.js'
 
 // Books add their own production stages (X4): parts ready to join, a book
 // of parts at assembly, indexing and final proofs.
+const EARLY_PRODUCTION: string[] = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING']
 const TYPESETTING_STATUSES = ['ACCEPTED', 'COPY_EDITING', 'ARTWORK_PROCESSING', 'TYPESETTING', 'PROOF_REVIEW', 'READY_FOR_ASSEMBLY', 'ASSEMBLY', 'INDEXING', 'FINAL_PROOFS', 'APPROVED', 'PUBLISHED'] as const
 // editorProcedure requires rank >= SECTION_EDITOR (60), which excludes
 // TYPESETTER (50) — but this whole page/queue exists FOR typesetters. Using
@@ -126,6 +127,12 @@ export const typeSettingRouter = router({
       if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
       if (!TYPESETTING_STATUSES.includes(sub.status as typeof TYPESETTING_STATUSES[number]))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Submission must be in a production stage (currently ${sub.status})` })
+      // OBS-20: the typesetter's work starts at Typesetting. Before that the
+      // text is still being copyedited and the figures prepared, so outputs
+      // made earlier would be typeset from the wrong text. Production staff
+      // can still make a draft earlier.
+      if (user.role === 'TYPESETTER' && EARLY_PRODUCTION.includes(sub.status))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Typesetting opens once the paper reaches the typesetting stage. It is still being copyedited or its figures prepared.' })
       // New outputs go straight onto the public page, unproofed.
       if (sub.status === 'PUBLISHED')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'This article is published, so its files can no longer be regenerated' })

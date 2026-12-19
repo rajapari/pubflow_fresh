@@ -5,6 +5,7 @@ import { authorMayWrite, coAuthorAccess } from '../lib/submission-access.js'
 import { MinioStorage } from '../plugins/minio.js'
 import {
   acceptedAssetMimeTypes, ARTWORK_QA_ASSET_TYPES, CHECKED_ARTWORK_MIME_TYPES, QUEUES, isEditorialStaff, isProductionManager, workflowFor, type AssetType,
+  PRODUCTION_STATUSES,
 } from '@pubflow/types'
 import { checkAsset, minioReader } from '../lib/file-inspect.js'
 import type { Prisma } from '@pubflow/db'
@@ -363,7 +364,9 @@ export const assetRouter = router({
       status: z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'NEEDS_REVISION']).optional(),
       statuses: z.array(z.enum(['PENDING', 'PROCESSING', 'APPROVED', 'REJECTED', 'NEEDS_REVISION'])).optional(),
       assetType: z.enum(['FIGURE', 'TABLE', 'SUPPLEMENTARY', 'GRAPHICAL_ABSTRACT', 'COVER']).optional(),
-      // Leave out drafts and papers that are finished (published, rejected, withdrawn).
+      // Only papers in production (OBS-18): figures of a paper still in
+      // review or revision aren't the artwork editor's yet, and finished
+      // papers' figures need nothing more.
       inProgressOnly: z.boolean().optional(),
       page: z.number().min(1).default(1),
       limit: z.number().min(1).max(100).default(20),
@@ -375,7 +378,7 @@ export const assetRouter = router({
       const where: Record<string, unknown> = {
         submission: {
           tenantId: ctx.user.tenantId,
-          ...(input.inProgressOnly ? { status: { notIn: ['DRAFT', 'PUBLISHED', 'REJECTED', 'WITHDRAWN'] } } : {}),
+          ...(input.inProgressOnly ? { status: { in: [...PRODUCTION_STATUSES] } } : {}),
         },
       }
       if (input.status) where['status'] = input.status

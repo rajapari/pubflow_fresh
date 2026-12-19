@@ -23,7 +23,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { useActionLock } from '@/hooks/useActionLock'
 import { useAuth } from '@/hooks/useAuth'
 import { IntegrationCalls } from '@/components/ui/IntegrationCalls'
-import { hasMinRole, isSetupManager, type UserRole } from '@pubflow/types'
+import { hasMinRole, isSetupManager, isProductionManager, type UserRole } from '@pubflow/types'
 
 const CURRENT_YEAR = new Date().getFullYear()
 
@@ -49,6 +49,11 @@ export default function PublicationDetailPage() {
   // Production setup (settings, templates, style, files, author guidelines)
   // belongs to production editors, chief editors and admins (setupProcedure).
   const canEditProduction = !!user && isSetupManager(user.role)
+  // OBS-24: issue contents are the publisher's in-house production staff's
+  // (inHouseProductionProcedure), not a vendor's, a project editor's or a
+  // managing editor's.
+  const canArrangeIssues = !!user && isProductionManager(user.role)
+    && !user.vendorId && user.role !== 'PROJECT_EDITOR'
   const searchParams = useSearchParams()
   const { confirm, ConfirmDialog } = useConfirm()
   const { locked, guard } = useActionLock()
@@ -298,11 +303,14 @@ export default function PublicationDetailPage() {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
+                            {canArrangeIssues && (
                             <Button size="sm" variant="secondary" onClick={() => setAssignTarget(isAssigning ? null : issue.id)}>
                               <UserCheck size={13} />
                               {isAssigning ? 'Done' : 'Assign'}
                             </Button>
-                            {canManage && (!isPublished || ready > 0) && (
+                            )}
+                            {/* OBS-23: nothing to publish, no Publish button. */}
+                            {canManage && ready > 0 && (
                               <Button
                                 size="sm"
                                 onClick={guard(() => handlePublish(issue.id, ready, isPublished))}
@@ -331,10 +339,15 @@ export default function PublicationDetailPage() {
                         <p className="text-xs font-semibold text-blue-700 mb-3">Add articles to this issue</p>
                         {candidatesQ.isLoading ? (
                           <p className="text-xs text-gray-500">Loading candidates…</p>
+                        ) : candidatesQ.error ? (
+                          <div className="flex items-center gap-2 text-xs text-red-600">
+                            <AlertCircle size={13} />
+                            {candidatesQ.error.message}
+                          </div>
                         ) : !candidatesQ.data?.length ? (
                           <div className="flex items-center gap-2 text-xs text-gray-500">
                             <AlertCircle size={13} />
-                            No APPROVED submissions available to assign
+                            No approved articles are waiting for an issue
                           </div>
                         ) : (
                           <div className="space-y-2">

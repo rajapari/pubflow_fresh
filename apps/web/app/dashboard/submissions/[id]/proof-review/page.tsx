@@ -29,7 +29,8 @@ const DECISION_CONFIRM: Record<'APPROVED' | 'NEEDS_REVISION' | 'REJECTED', { tit
   },
   NEEDS_REVISION: {
     title: 'Request corrections',
-    message: 'Send this proof back to typesetting for corrections?',
+    // OBS-22: the paper goes back only once every proofreader has finished.
+    message: 'Ask for corrections to this proof? Once every proofreader has finished, the paper goes back to typesetting for them.',
     label: 'Request corrections',
   },
   REJECTED: {

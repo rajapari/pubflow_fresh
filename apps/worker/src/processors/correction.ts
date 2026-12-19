@@ -3,12 +3,13 @@
 // the latest DOCX manuscript:
 //   REPLACE  targetText → newText
 //   DELETE   targetText → ''
+//   INSERT   newText after targetText, its anchor (OBS-21), exactly as typed
 // Matching happens on the concatenated visible text of each paragraph, so a
 // target split across DOCX runs (<w:r>/<w:t> boundaries from formatting or
 // tracked-change history) is still found. Anything the bot cannot locate
 // exactly ONCE is left ACCEPTED with an explanatory note — the bot never
-// guesses. INSERT/MOVE/COMMENT/QUERY_ANSWER are inherently positional and are
-// always routed to manual application.
+// guesses. An INSERT with no anchor, and MOVE/COMMENT/QUERY_ANSWER, are
+// positional and always routed to manual application.
 //
 // Output: a new numbered manuscript version (the proofed version stays
 // immutable), APPLIED flags, a WorkflowLog entry, and a notification nudge to
@@ -65,6 +66,21 @@ function applyOne(xml: string, targetText: string, newText: string):
 
 // ── Processor ─────────────────────────────────────────────────────────────────
 
+/** What one correction does to the text: replace `target` with
+ *  `replacement`, or why it must be made by hand. */
+export function correctionEdit(c: { kind: string; targetText: string | null; newText: string | null }):
+  { target: string; replacement: string } | { manual: string } {
+  if (c.kind === 'REPLACE' || c.kind === 'DELETE') {
+    if (!c.targetText) return { manual: 'no target text recorded' }
+    return { target: c.targetText, replacement: c.kind === 'DELETE' ? '' : (c.newText ?? '') }
+  }
+  if (c.kind === 'INSERT') {
+    if (!c.targetText || !c.newText) return { manual: 'no text to insert after was recorded; apply manually' }
+    return { target: c.targetText, replacement: c.targetText + c.newText }
+  }
+  return { manual: `${c.kind} corrections are positional; apply manually` }
+}
+
 export async function correctionProcessor(job: Job) {
   const data = CorrectionApplyJobSchema.parse(job.data)
   const { submissionId, requestedById } = data
@@ -118,9 +134,9 @@ export async function correctionProcessor(job: Job) {
     const manual: Array<{ id: string; reason: string }> = []
 
     for (const c of corrections) {
-      if (c.kind === 'REPLACE' || c.kind === 'DELETE') {
-        if (!c.targetText) { manual.push({ id: c.id, reason: 'no target text recorded' }); continue }
-        const result = applyOne(xml, c.targetText, c.kind === 'DELETE' ? '' : (c.newText ?? ''))
+      const edit = correctionEdit(c)
+      if ('target' in edit) {
+        const result = applyOne(xml, edit.target, edit.replacement)
         if ('xml' in result) {
           xml = result.xml
           applied.push(c.id)
@@ -133,7 +149,7 @@ export async function correctionProcessor(job: Job) {
           })
         }
       } else {
-        manual.push({ id: c.id, reason: `${c.kind} corrections are positional; apply manually` })
+        manual.push({ id: c.id, reason: edit.manual })
       }
     }
 

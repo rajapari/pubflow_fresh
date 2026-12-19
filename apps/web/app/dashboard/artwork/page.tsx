@@ -40,7 +40,7 @@ export default function ArtworkPage() {
   const active = FILTERS.find(f => f.key === filter)!
   const assetsQ  = trpc.asset.listAll.useQuery({
     statuses: active.statuses,
-    // Nothing to do for files of published, rejected or draft papers.
+    // Only papers in production: not yet in review or revision, not finished.
     inProgressOnly: filter === 'attention',
     page,
     limit: 20,

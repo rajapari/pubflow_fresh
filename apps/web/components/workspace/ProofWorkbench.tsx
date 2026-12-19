@@ -284,9 +284,18 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                         className="w-full rounded border px-2 py-1.5 text-sm" rows={2} required
                       />
                     )}
+                    {/* OBS-21: where the new text goes. */}
+                    {corrKind === 'INSERT' && (
+                      <input
+                        placeholder="Insert after this exact text on the proof…"
+                        aria-label="Insert after"
+                        value={corrTarget} onChange={(e) => setCorrTarget(e.target.value)}
+                        className="w-full rounded border px-2 py-1.5 text-sm" required
+                      />
+                    )}
                     {(corrKind === 'REPLACE' || corrKind === 'INSERT') && (
                       <textarea
-                        placeholder="New / inserted text…"
+                        placeholder={corrKind === 'INSERT' ? 'Text to insert, with any space it needs…' : 'New text…'}
                         value={corrNew} onChange={(e) => setCorrNew(e.target.value)}
                         className="w-full rounded border px-2 py-1.5 text-sm" rows={2} required
                       />
@@ -315,9 +324,9 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                         {c.status}
                       </span>
                     </div>
-                    {c.targetText && (
-                      <p className="text-red-700 line-through">{c.targetText}</p>
-                    )}
+                    {c.targetText && (c.kind === 'INSERT'
+                      ? <p className="text-gray-600">After: “{c.targetText}”</p>
+                      : <p className="text-red-700 line-through">{c.targetText}</p>)}
                     {c.newText && <p className="text-green-700">{c.newText}</p>}
                     {c.note && <p className="mt-1 text-gray-500">{c.note}</p>}
                     <div className="mt-2 flex gap-2">

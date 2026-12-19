@@ -373,7 +373,7 @@ export const issueRouter = router({
           code: 'BAD_REQUEST',
           message: issue.publishedAt
             ? 'Every article in this issue that is ready is already published'
-            : 'No APPROVED submissions to publish',
+            : 'This issue has no approved articles to publish',
         })
       }
 
