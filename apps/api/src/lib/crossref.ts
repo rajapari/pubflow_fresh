@@ -218,7 +218,8 @@ export function crossrefDeposit(db: IntegrationCallDb, p: {
   return runIntegration(db, {
     service: 'crossref', operation: 'deposit', tenantId: p.tenantId, subject: p.subject,
     adapter: { tenantSlug: p.tenantSlug, configured: Boolean(p.creds.loginId && p.creds.loginPassword) },
-    request: { dois: p.issue.articles.map(a => a.doi) },
+    // OBS-28: what each DOI was registered to point at, for checking later.
+    request: { dois: p.issue.articles.map(a => a.doi), articles: p.issue.articles.map(a => ({ doi: a.doi, resourceUrl: a.resourceUrl })) },
     retries: 2, retryDelayMs: 2000,
     ref: r => r.batchId,
     summary: r => ({ dois: r.dois, response: r.rawResponse.slice(0, 300) }),

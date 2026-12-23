@@ -46,6 +46,11 @@ export function IntegrationCalls({ submissionId, issueId }: { submissionId?: str
               <span className="text-xs text-gray-500">{new Date(c.createdAt).toLocaleString()}</span>
               {c.externalRef && <span className="font-mono text-xs text-gray-500" title="The service's reference">{c.externalRef}</span>}
               {c.error && <p className="w-full text-xs text-red-700">{c.error}</p>}
+              {(c.registered ?? []).map(a => (
+                <p key={a.doi} className="w-full text-xs text-gray-600">
+                  DOI {a.doi} → <a href={a.resourceUrl} target="_blank" rel="noopener noreferrer" className="text-brand-600 hover:underline break-all">{a.resourceUrl}</a>
+                </p>
+              ))}
             </li>
           )
         })}

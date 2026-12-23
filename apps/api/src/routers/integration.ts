@@ -47,6 +47,8 @@ export type CallRow = {
   error: string | null
   createdAt: Date
   finishedAt: Date | null
+  /** A DOI deposit's DOIs and the pages they point at. */
+  registered?: Array<{ doi: string; resourceUrl: string }>
 }
 
 export const integrationRouter = router({
@@ -93,11 +95,13 @@ export const integrationRouter = router({
     .input(z.union([z.object({ submissionId: z.string().uuid() }), z.object({ issueId: z.string().uuid() })]))
     .query(async ({ ctx, input }): Promise<CallRow[]> => {
       let or: Array<Record<string, unknown>>
+      let doi: string | null = null
       if ('submissionId' in input) {
         // The scoped client: a vendor sees only articles assigned to it.
-        const sub = await ctx.prisma.submission.findFirst({ where: { id: input.submissionId, tenantId: ctx.user.tenantId }, select: { id: true, issueId: true } })
+        const sub = await ctx.prisma.submission.findFirst({ where: { id: input.submissionId, tenantId: ctx.user.tenantId }, select: { id: true, issueId: true, doi: true } })
         if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
         or = [{ submissionId: sub.id }, ...(sub.issueId ? [{ subjectType: 'issue', subjectId: sub.issueId }] : [])]
+        doi = sub.doi
       } else {
         const issue = await ctx.prisma.issue.findFirst({ where: { id: input.issueId, publication: { tenantId: ctx.user.tenantId } }, select: { id: true } })
         if (!issue) throw new TRPCError({ code: 'NOT_FOUND' })
@@ -106,8 +110,14 @@ export const integrationRouter = router({
       const rows = await rootPrisma.integrationCall.findMany({
         where: { tenantId: ctx.user.tenantId, OR: or },
         orderBy: { createdAt: 'desc' }, take: 100,
-        select: { id: true, service: true, mode: true, operation: true, subjectType: true, status: true, attempts: true, externalRef: true, error: true, createdAt: true, finishedAt: true },
+        select: { id: true, service: true, mode: true, operation: true, subjectType: true, status: true, attempts: true, externalRef: true, error: true, createdAt: true, finishedAt: true, request: true },
       })
-      return rows.map(r => ({ ...r, serviceName: INTEGRATION_SERVICES[r.service as IntegrationKey]?.name ?? r.service }))
+      return rows.map(({ request, ...r }) => {
+        // OBS-28: the DOIs a deposit registered and where each points (on
+        // an article's page, only that article's).
+        const articles = ((request as { articles?: Array<{ doi: string; resourceUrl: string }> } | null)?.articles ?? [])
+          .filter(a => !doi || a.doi === doi)
+        return { ...r, serviceName: INTEGRATION_SERVICES[r.service as IntegrationKey]?.name ?? r.service, registered: articles }
+      })
     }),
 })

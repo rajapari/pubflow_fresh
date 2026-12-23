@@ -465,6 +465,12 @@ export default function SubmissionDetailPage() {
                 Submitted: {sub.submittedAt ? formatDate(sub.submittedAt) : '—'}
                 {(sub as { revisedAt?: string | null }).revisedAt && <> · Revised: {formatDate((sub as { revisedAt: string }).revisedAt)}</>}
               </p>
+              {/* OBS-28: the DOI the article was registered under. */}
+              {sub.doi && (
+                <p className="mt-1 text-xs text-gray-500">
+                  DOI: <a href={`https://doi.org/${sub.doi}`} target="_blank" rel="noopener noreferrer" className="font-mono text-brand-600 hover:underline">{sub.doi}</a>
+                </p>
+              )}
               {/* Its files, at what this person may do with them now (W1). */}
               <Link href={`/dashboard/workspace/${sub.id}`} className="mt-2 inline-block text-xs font-medium text-brand-600 hover:text-brand-700">Open in the workspace →</Link>
               {/* Figures can be added or replaced after submitting; nothing used to link here. */}

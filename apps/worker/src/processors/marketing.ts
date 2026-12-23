@@ -205,7 +205,8 @@ async function runPromoKit(submissionId: string): Promise<Report> {
         system: 'You draft accurate, restrained science-communication copy for human review before posting.', maxTokens: 2000,
         mock: {
           laySummary: AI_MOCK_NOTE,
-          posts: { x: `Mock post. ${link}`, linkedin: `Mock post.\n\n${link}`, bluesky: `Mock post. ${link}`, mastodon: `Mock post. ${link}` },
+          // OBS-37: each draft says it's a mock, not only the lay summary.
+          posts: { x: `[Mock post: no AI was called] ${link}`, linkedin: `[Mock post: no AI was called]\n\n${link}`, bluesky: `[Mock post: no AI was called] ${link}`, mastodon: `[Mock post: no AI was called] ${link}` },
           pressHeadline: 'Mock headline',
         },
       },

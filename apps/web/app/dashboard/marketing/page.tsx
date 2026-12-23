@@ -25,14 +25,21 @@ function PromoKit({ kit }: { kit: any }) {
   }
   const posts: [string, string][] = Object.entries(drafts.posts ?? {})
     .filter(([, v]) => typeof v === 'string') as [string, string][]
+  // OBS-37: mock drafts are marked, and can't be copied out by mistake.
+  const mock = !!kit?.mock
   return (
     <div className="space-y-2 text-sm">
+      {mock && (
+        <p className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-800" role="note">
+          Mock drafts: no AI was called (the AI service is set to mock). They aren&apos;t real posts, so they can&apos;t be copied.
+        </p>
+      )}
       {drafts.pressHeadline && <p className="font-medium text-gray-900">{drafts.pressHeadline}</p>}
       {drafts.laySummary && (
         <div>
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium text-gray-500">Lay summary</p>
-            <button onClick={() => copy(drafts.laySummary)} className="text-xs text-brand-600 hover:underline">Copy</button>
+            {!mock && <button onClick={() => copy(drafts.laySummary)} className="text-xs text-brand-600 hover:underline">Copy</button>}
           </div>
           <p className="text-gray-700">{drafts.laySummary}</p>
         </div>
@@ -41,7 +48,7 @@ function PromoKit({ kit }: { kit: any }) {
         <div key={channel}>
           <div className="flex items-center justify-between">
             <p className="text-xs font-medium capitalize text-gray-500">{channel}</p>
-            <button onClick={() => copy(text)} className="text-xs text-brand-600 hover:underline">Copy</button>
+            {!mock && <button onClick={() => copy(text)} className="text-xs text-brand-600 hover:underline">Copy</button>}
           </div>
           <p className="whitespace-pre-line text-gray-700">{text}</p>
         </div>
