@@ -489,11 +489,17 @@ export const copyEditRouter = router({
       // typesetting and everything after always work from the latest version.
       // Without this they kept using the author's original.
       const file = await inspectEditedFile(minio, ce.editedKey)
-      // A separate copy, so later edits to the manuscript (in-browser saves)
-      // don't alter the record of what the copy editor handed in.
-      const newKey = MinioStorage.siblingKey(ce.editedKey, `copyedited.${file.ext}`)
-      const buffer = await minio.download(ce.editedKey)
-      await minio.putObject(newKey, buffer, file.mime)
+      // OBS-33: an edit saved in the online editor is already the latest
+      // manuscript version; approving it used to add an identical copy. Every
+      // later save is a new version (W2), so that version stays as approved.
+      const current = await prisma.manuscript.findFirst({
+        where: { submissionId: ce.submissionId, isLatest: true }, select: { minioKey: true, version: true },
+      })
+      const alreadyLatest = current?.minioKey === ce.editedKey
+      // Otherwise a separate copy of the uploaded file becomes the new version.
+      const newKey = alreadyLatest ? null : MinioStorage.siblingKey(ce.editedKey, `copyedited.${file.ext}`)
+      const buffer = newKey ? await minio.download(ce.editedKey) : null
+      if (newKey && buffer) await minio.putObject(newKey, buffer, file.mime)
 
       const now = new Date()
       let version: number
@@ -515,6 +521,15 @@ export const copyEditRouter = router({
           if (claimed.count !== 1 || moved.count !== 1)
             throw new TRPCError({ code: 'CONFLICT', message: 'This copy edit has just changed. Reload and try again.' })
 
+          if (!newKey || !buffer) {
+            await tx.workflowLog.create({
+              data: {
+                submissionId: ce.submissionId, fromStatus: 'COPY_EDITING', toStatus: 'ARTWORK_PROCESSING', performedBy: user.id,
+                note: `Copy edit approved: manuscript v${current!.version}, as saved in the editor`,
+              },
+            })
+            return current!.version
+          }
           const { _max } = await tx.manuscript.aggregate({
             where: { submissionId: ce.submissionId }, _max: { version: true },
           })
@@ -548,7 +563,7 @@ export const copyEditRouter = router({
           return next
         })
       } catch (err) {
-        await minio.delete(newKey).catch(() => {})
+        if (newKey) await minio.delete(newKey).catch(() => {})
         throw err
       }
 

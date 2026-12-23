@@ -143,6 +143,11 @@ export async function dispatchStageBots(
         // Phase C: verify every reviewer point was addressed (uses the diff
         // the revision bot just produced, so it runs on the same transition).
         if (on('rebuttal')) await queues[QUEUES.EDITORIAL].add('rebuttal', { type: 'REBUTTAL', submissionId })
+        // OBS-31: the revised text gets its own screening, similarity and
+        // ethics reports; the first version's stayed on the paper.
+        if (on('screening')) await queues[QUEUES.EDITORIAL].add('screening', { type: 'SCREENING', submissionId })
+        if (on('similarity')) await queues[QUEUES.EDITORIAL].add('similarity', { type: 'SIMILARITY', submissionId })
+        if (on('ethics')) await queues[QUEUES.COMPLIANCE].add('ethics', { type: 'ETHICS', submissionId })
         if (on('references')) await queues[QUEUES.EDITORIAL].add('references', { type: 'REFERENCES', submissionId })
         if (on('integrity')) await queues[QUEUES.EDITORIAL].add('integrity', { type: 'INTEGRITY', submissionId })
         if (on('permissions')) await queues[QUEUES.COMPLIANCE].add('permissions', { type: 'PERMISSIONS', submissionId })

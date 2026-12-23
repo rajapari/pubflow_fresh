@@ -18,7 +18,8 @@ const JOURNAL_BEFORE_X4: Record<string, string[]> = {
   DESK_REVIEW:        ['PEER_REVIEW', 'REVISION_REQUIRED', 'REJECTED', 'WITHDRAWN'],
   PEER_REVIEW:        ['REVISION_REQUIRED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'],
   REVISION_REQUIRED:  ['REVISED', 'WITHDRAWN'],
-  REVISED:            ['PEER_REVIEW', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'],
+  // UI test OBS-32 (2026-12-23): a revised paper can be sent back for another round.
+  REVISED:            ['PEER_REVIEW', 'REVISION_REQUIRED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'],
   ACCEPTED:           ['COPY_EDITING'],
   COPY_EDITING:       ['ARTWORK_PROCESSING'],
   ARTWORK_PROCESSING: ['TYPESETTING'],
@@ -56,7 +57,8 @@ describe('the definitions', () => {
     const journal = workflowFor('journal-article')
     const bots = (s: string) => [...(stageOf(journal, s)?.bots ?? [])].sort()
     expect(bots('SUBMITTED')).toEqual(['completeness', 'data-availability', 'ethics', 'intake-classify', 'integrity', 'license', 'permissions', 'references', 'screening', 'similarity'])
-    expect(bots('REVISED')).toEqual(['integrity', 'permissions', 'rebuttal', 'references', 'revision-diff'])
+    // OBS-31: screening, similarity and ethics run again on a revision.
+    expect(bots('REVISED')).toEqual(['ethics', 'integrity', 'permissions', 'rebuttal', 'references', 'revision-diff', 'screening', 'similarity'])
     expect(bots('COPY_EDITING')).toEqual(['author-queries', 'reference-style', 'style-manual'])
     expect(bots('ARTWORK_PROCESSING')).toEqual(['alt-text', 'artwork-qa'])
     expect(bots('ACCEPTED')).toEqual(['apc-invoice'])

@@ -119,7 +119,8 @@ const t = (from: SubmissionStatus, to: SubmissionStatus, action: WorkflowAction,
   ({ from, to, action, ...extra })
 
 const SUBMISSION_BOTS = ['completeness', 'screening', 'similarity', 'references', 'integrity', 'ethics', 'data-availability', 'license', 'permissions', 'intake-classify']
-const REVISION_BOTS = ['revision-diff', 'rebuttal', 'references', 'integrity', 'permissions']
+// OBS-31: a revision is screened, similarity-checked and ethics-checked again.
+const REVISION_BOTS = ['revision-diff', 'rebuttal', 'screening', 'similarity', 'references', 'integrity', 'ethics', 'permissions']
 const COPYEDIT_BOTS = ['style-manual', 'reference-style', 'author-queries']
 const ARTWORK_BOTS = ['artwork-qa', 'alt-text']
 // X1: the content master is built on first arriving at typesetting (or, for
@@ -203,6 +204,8 @@ const journalArticle: WorkflowDefinition = {
     t('REVISION_REQUIRED', 'REVISED', 'submit', { gates: ['manuscript', 'licence'] }),
     t('REVISION_REQUIRED', 'WITHDRAWN', 'withdraw'),
     t('REVISED', 'PEER_REVIEW', 'advance'),
+    // OBS-32: another round of revision (up to the 3-round cap).
+    t('REVISED', 'REVISION_REQUIRED', 'decision'),
     t('REVISED', 'ACCEPTED', 'decision'),
     t('REVISED', 'REJECTED', 'decision'),
     t('REVISED', 'WITHDRAWN', 'withdraw'),
@@ -374,6 +377,8 @@ const chapter: WorkflowDefinition = {
     t('REVISION_REQUIRED', 'REVISED', 'submit', { gates: ['manuscript'] }),
     t('REVISION_REQUIRED', 'WITHDRAWN', 'withdraw'),
     t('REVISED', 'PEER_REVIEW', 'advance'),
+    // OBS-32: another round of revision (up to the 3-round cap).
+    t('REVISED', 'REVISION_REQUIRED', 'decision'),
     t('REVISED', 'ACCEPTED', 'decision'),
     t('REVISED', 'REJECTED', 'decision'),
     t('REVISED', 'WITHDRAWN', 'withdraw'),
