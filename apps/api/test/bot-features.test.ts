@@ -45,13 +45,14 @@ describe('author queries', () => {
 
   it('only the assigned copy editor can ask', async () => {
     const input = { submissionId: fx.submissionId, question: 'Which year was the survey?' }
-    await expect(desk().authorQuery.add(input)).rejects.toThrow('FORBIDDEN')
+    // DEF-23: an unassigned copy editor doesn't see the paper at all.
+    await expect(desk().authorQuery.add(input)).rejects.toThrow(/FORBIDDEN|NOT_FOUND/)
     await prisma.copyEdit.create({ data: { submissionId: fx.submissionId, editorId: fx.copyEditorId } })
     q1 = (await desk().authorQuery.add(input)).id
     q2 = (await desk().authorQuery.add({ ...input, question: 'Please define "NDVI".' })).id
     await expect(author().authorQuery.add(input)).rejects.toThrow('FORBIDDEN')
     await expect(as(fx.outsiderEditorId, 'SECTION_EDITOR', fx.outsiderTenantId).authorQuery.list({ submissionId: fx.submissionId })).rejects.toThrow('NOT_FOUND')
-    await expect(as(fx.proofReaderId, 'PROOF_READER').authorQuery.list({ submissionId: fx.submissionId })).rejects.toThrow('FORBIDDEN')
+    await expect(as(fx.proofReaderId, 'PROOF_READER').authorQuery.list({ submissionId: fx.submissionId })).rejects.toThrow(/FORBIDDEN|NOT_FOUND/)
   })
 
   it('reach the author only when sent, numbered in order', async () => {

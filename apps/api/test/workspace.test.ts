@@ -52,7 +52,7 @@ const as = (role: UserRole) => makeCaller(users[role]!)
 type Expect = { file: FileKind; access: Access; editor: EditorId; inBrowser?: Access }
 type Case = {
   row: StageRow; flow: 'journal' | 'book'; role: UserRole; status: string; workflowKey: string
-  format?: string; expect: Expect[]; assignment?: 'review' | 'proof'
+  format?: string; expect: Expect[]; assignment?: 'review' | 'copyedit' | 'proof'
 }
 
 const J = 'journal-article'
@@ -66,7 +66,7 @@ const CASES: Case[] = [
     { file: 'manuscript', access: 'read', editor: 'onlyoffice' }] },
   { row: 'revision', flow: 'journal', role: 'AUTHOR', status: 'REVISION_REQUIRED', workflowKey: J, format: 'LATEX', expect: [
     { file: 'manuscript', access: 'edit', editor: 'file', inBrowser: 'read' }] },
-  { row: 'copyediting', flow: 'journal', role: 'COPY_EDITOR', status: 'COPY_EDITING', workflowKey: J, expect: [
+  { row: 'copyediting', flow: 'journal', role: 'COPY_EDITOR', status: 'COPY_EDITING', workflowKey: J, assignment: 'copyedit', expect: [
     { file: 'manuscript', access: 'suggest', editor: 'onlyoffice' }, { file: 'master', access: 'suggest', editor: 'master', inBrowser: 'read' }] },
   { row: 'artwork', flow: 'journal', role: 'ARTWORK_EDITOR', status: 'ARTWORK_PROCESSING', workflowKey: J, expect: [
     { file: 'artwork', access: 'edit', editor: 'images', inBrowser: 'read' }] },
@@ -137,6 +137,8 @@ async function work(c: Pick<Case, 'role' | 'status' | 'workflowKey' | 'format' |
     await prisma.roleAssignment.create({ data: { tenantId, userId: users[c.role]!.id, submissionId: sub.id } })
   if (c.assignment === 'review') await prisma.review.create({ data: { submissionId: sub.id, reviewerId: users[c.role]!.id, status: 'IN_PROGRESS' } })
   if (c.assignment === 'proof') await prisma.proofReview.create({ data: { submissionId: sub.id, reviewerId: users[c.role]!.id } })
+  // DEF-23: a copy editor sees the papers given to them.
+  if (c.assignment === 'copyedit') await prisma.copyEdit.create({ data: { submissionId: sub.id, editorId: users[c.role]!.id } })
   return sub.id
 }
 
@@ -194,8 +196,9 @@ describe('what the shell lists and opens', () => {
   it('no task where the person only reads, and nothing beyond the manuscript and details to read', async () => {
     const id = await work({ role: 'COPY_EDITOR', status: 'PEER_REVIEW', workflowKey: J })
     expect((await as('COPY_EDITOR').workspace.tasks()).some(t => t.submissionId === id)).toBe(false)
-    await expect(as('COPY_EDITOR').workspace.open({ submissionId: id, file: 'master' })).rejects.toThrow(/nothing for you to do/)
-    expect((await as('COPY_EDITOR').workspace.open({ submissionId: id, file: 'manuscript' })).access).toBe('read')
+    // DEF-23: a paper under review doesn't exist for a copy editor at all.
+    await expect(as('COPY_EDITOR').workspace.open({ submissionId: id, file: 'master' })).rejects.toThrow(/nothing for you to do|NOT_FOUND|not found/i)
+    await expect(as('COPY_EDITOR').workspace.open({ submissionId: id, file: 'manuscript' })).rejects.toThrow(/NOT_FOUND|not found/i)
   })
 
   it('a reviewer not assigned to the paper sees no task and cannot open it', async () => {

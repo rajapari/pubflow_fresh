@@ -98,7 +98,7 @@ describe('OBS-42: a replaced figure’s caption is checked', () => {
 
   it('the author or artwork staff can correct the caption, which clears the check', async () => {
     const a = await figure()
-    await expect(reader.asset.updateDetails({ id: a.id, caption: 'x' })).rejects.toThrow(/artwork staff or the author/)
+    await expect(reader.asset.updateDetails({ id: a.id, caption: 'x' })).rejects.toThrow(/artwork staff or the author|NOT_FOUND/)
     await author.asset.updateDetails({ id: a.id, caption: 'Rainfall by district, 2025' })
     const after = await prisma.asset.findUniqueOrThrow({ where: { id: a.id } })
     expect(after.caption).toBe('Rainfall by district, 2025')
@@ -111,7 +111,7 @@ describe('OBS-42: a replaced figure’s caption is checked', () => {
     await artwork.asset.approve({ id: a.id })
     expect((await prisma.asset.findUniqueOrThrow({ where: { id: a.id } })).metadata).not.toHaveProperty('captionCheck')
     const published = await figure('PUBLISHED')
-    await expect(artwork.asset.updateDetails({ id: published.id, caption: 'x' })).rejects.toThrow(/published/)
+    await expect(artwork.asset.updateDetails({ id: published.id, caption: 'x' })).rejects.toThrow(/published|NOT_FOUND/)
   })
 })
 

@@ -271,6 +271,8 @@ afterAll(async () => {
 describe('the online editor opens in the level the matrix gives', () => {
   it('copyediting: the copy editor with tracked changes only, the author with comments only', async () => {
     const id = await work(journal, 'journal-article', 'COPY_EDITING')
+    // DEF-23: the copy editor sees the paper once it is given to them.
+    await prisma.copyEdit.create({ data: { submissionId: id, editorId: u['copy']!.id } })
     const ce = await editorFor('copy', id)
     expect(ce.access).toBe('suggest')
     expect(ce.config.document.permissions).toMatchObject({ edit: false, review: true, comment: true })

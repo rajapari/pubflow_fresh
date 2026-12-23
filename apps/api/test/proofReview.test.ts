@@ -34,6 +34,8 @@ describe('queries', () => {
   })
 
   it('copyeditor raises Q1, typesetter raises Q2 (sequential labels)', async () => {
+    // DEF-23: a copy editor works on the papers given to them.
+    await prisma.copyEdit.create({ data: { submissionId: fx.submissionId, editorId: fx.copyEditorId } })
     const q1 = await copyEditor.proofReview.addQuery({
       proofReviewId: fx.proofReviewId, question: 'Please confirm the corresponding author.', page: 1,
     })

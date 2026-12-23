@@ -1,5 +1,6 @@
 import { TRPCError } from '@trpc/server'
 import type { PrismaClient, Prisma } from '@pubflow/db'
+import { prisma as raw } from './prisma.js'
 
 type Db = PrismaClient | Prisma.TransactionClient
 
@@ -72,8 +73,12 @@ export async function assertReadyForProof(db: Db, submissionId: string, outputId
  *  files take the title, abstract and keywords from the submission record,
  *  so a proof correction made there (proofReview.applyToRecord, OBS-38)
  *  outdates the PDF too. */
-export async function pdfOutdatedBy(db: Db, submissionId: string, made: Date, masterId?: string | null): Promise<string | null> {
-  const manuscript = await db.manuscript.findFirst({
+export async function pdfOutdatedBy(_db: Db, submissionId: string, made: Date, masterId?: string | null): Promise<string | null> {
+  // Read in full, not through the caller's scoped client: a production
+  // role's copy of the history has its metadata removed, which hid a title
+  // change from this check (found with DEF-23). The caller's access to the
+  // paper is checked before this runs.
+  const manuscript = await raw.manuscript.findFirst({
     // (`not` alone would also skip rows with no source recorded.)
     where: { submissionId, isLatest: true, OR: [{ source: null }, { source: { not: 'snapshot' } }] },
     orderBy: { uploadedAt: 'desc' },
@@ -82,12 +87,12 @@ export async function pdfOutdatedBy(db: Db, submissionId: string, made: Date, ma
   if (manuscript && manuscript.uploadedAt > made) return `The manuscript changed (version ${manuscript.version})`
   // F0: a newer content master than the one the PDF was made from (the
   // artwork put in, corrections applied, the record's text changed).
-  const master = await db.contentMaster.findFirst({
+  const master = await raw.contentMaster.findFirst({
     where: { submissionId, isLatest: true, status: 'COMPLETED' }, select: { id: true, version: true, completedAt: true },
   })
   if (master && master.id !== masterId && master.completedAt && master.completedAt > made)
     return `The content master changed (version ${master.version})`
-  const since = await db.workflowLog.findMany({
+  const since = await raw.workflowLog.findMany({
     where: { submissionId, createdAt: { gt: made } },
     orderBy: { createdAt: 'desc' },
     select: { metadata: true },

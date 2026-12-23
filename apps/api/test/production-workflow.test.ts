@@ -80,10 +80,11 @@ describe('proofReview.listForSubmission / listOutputs — assigned proof reader 
   })
 
   it('a proof reader with no assignment on this submission is still denied', async () => {
+    // DEF-23: the paper doesn't exist for them.
     await expect(unassignedReader.proofReview.listForSubmission({ submissionId: fx.submissionId }))
-      .rejects.toThrow(/not authorized/i)
+      .rejects.toThrow(/not authorized|NOT_FOUND/i)
     await expect(unassignedReader.proofReview.listOutputs({ submissionId: fx.submissionId }))
-      .rejects.toThrow(/FORBIDDEN|Forbidden/i)
+      .rejects.toThrow(/FORBIDDEN|Forbidden|NOT_FOUND/i)
   })
 })
 

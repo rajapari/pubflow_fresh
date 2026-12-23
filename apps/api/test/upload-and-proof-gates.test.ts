@@ -317,7 +317,7 @@ describe('withdrawing a submission', () => {
 
   it('is refused once the paper is accepted, and for anyone but the author or an editor', async () => {
     const other = makeCaller({ id: fx.copyEditorId, tenantId: fx.tenantId, role: 'COPY_EDITOR' })
-    await expect(other.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/Only the author or the editor-in-chief/)
+    await expect(other.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/Only the author or the editor-in-chief|NOT_FOUND/)
     await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'ACCEPTED' } })
     await expect(author.submission.withdraw({ id: fx.submissionId })).rejects.toThrow(/in production/)
   })

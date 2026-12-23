@@ -98,6 +98,8 @@ describe('an author replacing the manuscript', () => {
 describe('staff uploads in production', () => {
   it("a vendor's copy editor and the production editor upload directly", async () => {
     const id = await paper('COPY_EDITING')
+    // DEF-23: the copy editor sees the paper once it is given to them.
+    await prisma.copyEdit.create({ data: { submissionId: id, editorId: u['vendorCopy']!.id } })
     expect(await upload('vendorCopy', id)).toMatchObject({ pendingApproval: false, version: 2 })
     expect(await upload('production', id)).toMatchObject({ pendingApproval: false, version: 3 })
   })

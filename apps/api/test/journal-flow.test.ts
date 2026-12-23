@@ -162,10 +162,11 @@ describe('a journal article, from draft to published issue', () => {
   })
 
   it('5 · the editor-in-chief accepts it; the vendor sees it only now', async () => {
+    // DEF-23: the vendor's copy editor sees it only once it is given to them, in step 6.
     await expectAccess({ sees: ['chief'], hidden: VENDOR })
     await as('chief').submission.makeDecision({ submissionId: paperId, decision: 'ACCEPT' })
     expect(await status()).toBe('ACCEPTED')
-    await expectAccess({ sees: ['vendorPm', 'copy', 'production'], hidden: ['otherReviewer', 'outsider'] })
+    await expectAccess({ sees: ['vendorPm', 'production'], hidden: ['copy', 'otherReviewer', 'outsider'] })
     // Vendor staff never get the reviews.
     const asVendor = await as('vendorPm').submission.byId({ id: paperId }) as { reviews?: unknown[] }
     expect(asVendor.reviews ?? []).toEqual([])

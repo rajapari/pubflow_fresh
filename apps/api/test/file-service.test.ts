@@ -37,6 +37,8 @@ async function work(status: string, paras = ['First paragraph.', 'Second paragra
   const ms = await prisma.manuscript.create({
     data: { submissionId: sub.id, format: 'DOCX', minioPath: `s3://x/${key}`, minioKey: key, fileSizeBytes: body.length, version: 1, isLatest: true, source: 'upload', stage: status, uploadedById: u['author']!.id, savedByRole: 'AUTHOR' },
   })
+  // DEF-23: both copy editors are given the paper, so they can see it.
+  for (const who of ['copyA', 'copyB']) await prisma.copyEdit.create({ data: { submissionId: sub.id, editorId: u[who]!.id } })
   return { id: sub.id, v1: ms.id }
 }
 

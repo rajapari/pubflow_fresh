@@ -40,14 +40,38 @@ export type AccessScope = {
   productionOnly?: boolean
 }
 
+/** Production roles, in-house or at a vendor: their work starts once a
+ *  paper is accepted (DEF-23: in-house ones used to read the whole tenant,
+ *  drafts and papers under review included). */
+export const PRODUCTION_STAFF_ROLES: readonly string[] = ['COPY_EDITOR', 'ARTWORK_EDITOR', 'TYPESETTER', 'PROOF_READER']
+
+/** Copy editors and proofreaders are given each paper (a copyedit, a proof
+ *  round), so they see the papers they were given. Artwork editors and
+ *  typesetters pick up any paper at their stage until per-stage routing
+ *  (L9) assigns them. */
+function assignedTo(user: AuthUser): Prisma.SubmissionWhereInput | null {
+  if (user.role === 'COPY_EDITOR') return { copyEdits: { some: { editorId: user.id } } }
+  if (user.role === 'PROOF_READER') return { proofReviews: { some: { reviewerId: user.id } } }
+  return null
+}
+
 export async function accessScopeFor(prisma: PrismaClient, user: AuthUser): Promise<AccessScope | null> {
+  const assigned = assignedTo(user)
   if (user.vendorId) {
     return {
       submission: {
         publication: { vendorId: user.vendorId },
         status: { in: [...PRODUCTION_STATUSES] },
+        ...(assigned ? { AND: [assigned] } : {}),
       },
       publication: { vendorId: user.vendorId },
+      productionOnly: true,
+    }
+  }
+  if (PRODUCTION_STAFF_ROLES.includes(user.role)) {
+    return {
+      submission: { status: { in: [...PRODUCTION_STATUSES] }, ...(assigned ? { AND: [assigned] } : {}) },
+      publication: null,
       productionOnly: true,
     }
   }

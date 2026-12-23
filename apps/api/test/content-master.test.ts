@@ -80,7 +80,8 @@ describe('content router', () => {
     await setStatus('COPY_EDITING')
     await expect(typesetter().content.build({ submissionId: fx.submissionId })).rejects.toThrow(/once copyediting is done/)
     await setStatus('PUBLISHED')
-    await expect(typesetter().content.build({ submissionId: fx.submissionId })).rejects.toThrow(/published/)
+    // DEF-23: production staff no longer see a published paper at all.
+    await expect(typesetter().content.build({ submissionId: fx.submissionId })).rejects.toThrow(/published|NOT_FOUND/)
     await setStatus('TYPESETTING')
   })
 

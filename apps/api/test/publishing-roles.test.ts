@@ -165,6 +165,9 @@ describe('vendor staff', () => {
   })
 
   it('see only papers in production', async () => {
+    // DEF-23: a copy editor, the vendor's included, sees a paper only once it is given to them.
+    expect(ids((await call('vendorCopy').submission.list({ limit: 100 })).submissions)).toEqual([])
+    await prisma.copyEdit.create({ data: { submissionId: s['acceptedA']!, editorId: u['vendorCopy']!.id } })
     for (const who of ['vendorPm', 'vendorCopy']) {
       const { submissions, total } = await call(who).submission.list({ limit: 100 })
       expect(ids(submissions)).toEqual([s['acceptedA']])
