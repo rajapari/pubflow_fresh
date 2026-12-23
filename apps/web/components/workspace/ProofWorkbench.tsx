@@ -347,7 +347,7 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                         {isProductionManager(user?.role) && !user?.vendorId && data.recordFields[c.id] !== 'author names' && ['ACCEPTED', 'APPLIED'].includes(c.status) && (
                           <button
                             onClick={async () => {
-                              try { const r = await toRecordM.mutateAsync({ correctionId: c.id }); toast.success(`Changed in the ${r.field}. Typeset again to see it.`); refresh() }
+                              try { const r = await toRecordM.mutateAsync({ correctionId: c.id }); toast.success(`Changed in the ${r.field}${r.rebuilt ? '; the content master is being rebuilt' : ''}. Typeset again: until then this PDF can't be approved.`); refresh() }
                               catch (err: any) { toast.error(err.message ?? 'Could not change the record') }
                             }}
                             className="ml-1 font-medium text-sky-700 underline"

@@ -3,7 +3,8 @@ import { TRPCError } from '@trpc/server'
 import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
-import { QUEUES, isProductionManager, workflowFor } from '@pubflow/types'
+import { MASTER_OUTPUTS, QUEUES, isProductionManager, masterKindFor, mastersOpenAt, workflowFor } from '@pubflow/types'
+import { hasMaster, queueMasterBuild } from '../lib/content-master.js'
 import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, correctionsConflict, moveOpenRoundsToNewestPdf, pdfOutdatedBy, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
@@ -297,7 +298,7 @@ export const proofReviewRouter = router({
       // approved; asking for corrections to it is still fine.
       if (input.status === 'APPROVED' && review.output) {
         const stale = await pdfOutdatedBy(ctx.prisma, review.submissionId, review.output.generatedAt ?? review.output.createdAt)
-        if (stale) throw new TRPCError({ code: 'BAD_REQUEST', message: `This PDF is out of date: manuscript version ${stale} was made after it. Once the paper is typeset again, this proof moves to the new PDF.` })
+        if (stale) throw new TRPCError({ code: 'BAD_REQUEST', message: `This PDF is out of date: ${stale[0].toLowerCase() + stale.slice(1)} after it was made. Once the paper is typeset again, this proof moves to the new PDF.` })
       }
 
       // The review's status *is* the decision. It used to be overwritten with
@@ -713,7 +714,7 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the publisher’s production staff change the submission record' })
       const c = await ctx.prisma.proofCorrection.findFirst({
         where: { id: input.correctionId, proofReview: { submission: { tenantId: ctx.user.tenantId } } },
-        include: { proofReview: { include: { submission: { select: { id: true, title: true, abstract: true, keywords: true, status: true } } } } },
+        include: { proofReview: { include: { submission: { select: { id: true, title: true, abstract: true, keywords: true, status: true, workflowKey: true } } } } },
       })
       if (!c) throw new TRPCError({ code: 'NOT_FOUND' })
       if (!['ACCEPTED', 'APPLIED'].includes(c.status))
@@ -738,9 +739,18 @@ export const proofReviewRouter = router({
         data: { ...data, workflowLogs: { create: {
           fromStatus: sub.status, toStatus: sub.status, performedBy: ctx.user.id,
           note: `Proof correction made in the ${field}: “${target}” → “${c.kind === 'DELETE' ? '' : replacement}”`,
+          // Read by pdfOutdatedBy: PDFs made before this are out of date.
+          metadata: { recordChange: field, correctionId: c.id },
         } } },
       })
-      return { field }
+      // The master takes these from the record too: rebuild it, as after
+      // applying corrections to the manuscript (OBS-39).
+      const kind = masterKindFor(sub.workflowKey)
+      const rebuilt = !!kind && kind !== 'assembled' && mastersOpenAt(sub.workflowKey, sub.status) && await hasMaster(ctx.prisma, sub.id)
+      if (rebuilt) await queueMasterBuild(ctx.prisma, ctx.queues, sub.id, {
+        action: 'build', generate: MASTER_OUTPUTS, createdById: ctx.user.id, note: `Rebuilt after the ${field} changed`,
+      })
+      return { field, rebuilt }
     }),
 
   // Run the Correction Applier bot: applies every ACCEPTED correction to the

@@ -58,7 +58,7 @@ describe('DEF-21 on the assignment route', () => {
     const round = await prisma.proofReview.create({ data: { submissionId: sub.id, reviewerId: fx.proofReaderId, outputId: old.id, round: 2 } })
     await manuscript(sub.id, 6, minutesAgo(50))
     // Corrections made, not yet typeset: the old PDF can't be approved.
-    await expect(reader.proofReview.submit({ id: round.id, status: 'APPROVED' })).rejects.toThrow(/out of date: manuscript version 6/)
+    await expect(reader.proofReview.submit({ id: round.id, status: 'APPROVED' })).rejects.toThrow(/out of date: the manuscript changed \(version 6\)/)
     // Typeset again: the round follows the new PDF and can be approved.
     const fresh = await pdf(sub.id, minutesAgo(5))
     const wb = await reader.proofReview.workbench({ proofReviewId: round.id })
@@ -71,7 +71,9 @@ describe('DEF-21 on the assignment route', () => {
 describe('corrections to the title (OBS-38)', () => {
   it('are flagged as record text and can be made in the record', async () => {
     const sub = await paperInProof()
-    const round = await prisma.proofReview.create({ data: { submissionId: sub.id, reviewerId: fx.proofReaderId } })
+    const made = await pdf(sub.id, minutesAgo(30))
+    await prisma.contentMaster.create({ data: { submissionId: sub.id, kind: 'JATS', status: 'COMPLETED', source: 'manuscript' } })
+    const round = await prisma.proofReview.create({ data: { submissionId: sub.id, reviewerId: fx.proofReaderId, outputId: made.id } })
     const c = await prisma.proofCorrection.create({
       data: { proofReviewId: round.id, submissionId: sub.id, markedById: fx.proofReaderId, kind: 'REPLACE', targetText: 'Rainwater Harvesting', newText: 'Rainwater harvesting' },
     })
@@ -80,9 +82,15 @@ describe('corrections to the title (OBS-38)', () => {
     await expect(production.proofReview.applyToRecord({ correctionId: c.id })).rejects.toThrow(/Accept the correction first/)
     await prisma.proofCorrection.update({ where: { id: c.id }, data: { status: 'ACCEPTED' } })
     await expect(reader.proofReview.applyToRecord({ correctionId: c.id })).rejects.toThrow(/production staff/)
-    expect(await production.proofReview.applyToRecord({ correctionId: c.id })).toEqual({ field: 'title' })
+    expect(await production.proofReview.applyToRecord({ correctionId: c.id })).toEqual({ field: 'title', rebuilt: true })
     const after = await prisma.submission.findUniqueOrThrow({ where: { id: sub.id } })
     expect(after.title).toMatch(/Rainwater harvesting in Dry Farms$/)
+    // The master is rebuilt from the changed record (OBS-39)...
+    expect(await prisma.contentMaster.findFirst({ where: { submissionId: sub.id, status: 'QUEUED', note: 'Rebuilt after the title changed' } })).not.toBeNull()
+    // ...and the PDF made before the change can't be approved.
+    await expect(reader.proofReview.submit({ id: round.id, status: 'APPROVED' })).rejects.toThrow(/out of date: the title in the submission record changed/)
+    await pdf(sub.id, new Date(Date.now() + 1000))
+    await reader.proofReview.submit({ id: round.id, status: 'APPROVED' })
     // Done: no longer flagged.
     expect((await production.proofReview.workbench({ proofReviewId: round.id })).recordFields[c.id]).toBeUndefined()
   })

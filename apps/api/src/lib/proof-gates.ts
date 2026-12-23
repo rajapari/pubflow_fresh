@@ -63,19 +63,30 @@ export async function assertReadyForProof(db: Db, submissionId: string, outputId
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'There is no typeset PDF to proof yet. Typeset the paper first.' })
   const stale = await pdfOutdatedBy(db, submissionId, pdf.generatedAt ?? pdf.createdAt)
   if (stale)
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `The manuscript changed (version ${stale}) after this PDF was made. Typeset it again before sending it to proof.` })
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `${stale} after this PDF was made. Typeset it again before sending it to proof.` })
   await assertPrintPreflightPassed(db, submissionId)
 }
 
-/** The version of the manuscript made after a PDF of this date, if any. */
-export async function pdfOutdatedBy(db: Db, submissionId: string, made: Date): Promise<number | null> {
+/** What changed after a PDF of this date was made, as the start of a
+ *  sentence ("The manuscript changed (version 6)"), or null. The typeset
+ *  files take the title, abstract and keywords from the submission record,
+ *  so a proof correction made there (proofReview.applyToRecord, OBS-38)
+ *  outdates the PDF too. */
+export async function pdfOutdatedBy(db: Db, submissionId: string, made: Date): Promise<string | null> {
   const manuscript = await db.manuscript.findFirst({
     // (`not` alone would also skip rows with no source recorded.)
     where: { submissionId, isLatest: true, OR: [{ source: null }, { source: { not: 'snapshot' } }] },
     orderBy: { uploadedAt: 'desc' },
     select: { version: true, uploadedAt: true },
   })
-  return manuscript && manuscript.uploadedAt > made ? manuscript.version : null
+  if (manuscript && manuscript.uploadedAt > made) return `The manuscript changed (version ${manuscript.version})`
+  const since = await db.workflowLog.findMany({
+    where: { submissionId, createdAt: { gt: made } },
+    orderBy: { createdAt: 'desc' },
+    select: { metadata: true },
+  })
+  const field = since.map(l => (l.metadata as { recordChange?: string } | null)?.recordChange).find(Boolean)
+  return field ? `The ${field} in the submission record changed` : null
 }
 
 /** DEF-21: an open proof round follows the newest PDF of its kind. A round
