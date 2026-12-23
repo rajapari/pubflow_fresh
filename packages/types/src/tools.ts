@@ -105,7 +105,7 @@ export const BUILTIN_TOOLS: readonly ToolManifest[] = [
   builtin({ key: 'author-queries', name: 'Author query suggestions', version: '1.0.0', stage: 'COPY_EDITING', inputs: ['manuscriptText'], outputs: ['queries'], usesAi: true, costPerRun: AI_COST }),
   builtin({ key: 'artwork-qa', name: 'Image QA', version: '1.0.0', stage: 'ARTWORK_PROCESSING', inputs: ['manuscript'], outputs: ['report'], description: 'Resolution, colour mode and format of each figure.' }),
   builtin({ key: 'alt-text', name: 'Alt-text drafts', version: '1.0.0', stage: 'ARTWORK_PROCESSING', inputs: ['manuscript'], outputs: ['suggestions'], usesAi: true, costPerRun: AI_COST }),
-  builtin({ key: 'content-master', name: 'Content master', version: '1.0.0', stage: 'TYPESETTING', inputs: ['metadata', 'manuscript'], outputs: ['report'], description: 'The article as JATS or the book as BITS, with PDF, EPUB and HTML drafts made from it.' }),
+  builtin({ key: 'content-master', name: 'Content master', version: '1.0.0', stage: 'TYPESETTING', inputs: ['metadata', 'manuscript'], outputs: ['report'], description: 'The article as JATS or the book as BITS; the typesetter makes PDF, EPUB and HTML from it.' }),
   builtin({ key: 'apc-invoice', name: 'APC invoice', version: '1.0.0', stage: 'ACCEPTED', inputs: ['metadata'], outputs: ['report'] }),
   builtin({ key: 'promo-kit', name: 'Promotion kit', version: '1.0.0', stage: 'PUBLISHED', inputs: ['metadata'], outputs: ['suggestions', 'report'], usesAi: true, costPerRun: AI_COST }),
   builtin({ key: 'archival', name: 'Archive deposits', version: '1.0.0', stage: 'PUBLISHED', inputs: ['metadata'], outputs: ['report'] }),

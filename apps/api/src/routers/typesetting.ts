@@ -142,13 +142,15 @@ export const typeSettingRouter = router({
         where: { submissionId: sub.id, isLatest: true, status: 'COMPLETED' },
         select: { id: true, kind: true, minioKey: true, media: true },
       })
-      // A rebuild under way (after corrections, or a title change in the
-      // record) would make this file from the old master: a PDF with the
-      // old text that still looks up to date. Wait for it. (Builds older
-      // than half an hour are treated as stuck, not waited on.)
-      if (master) {
+      // A build under way would make this file from the old master (after
+      // corrections, or a title change in the record) or, on the first
+      // arrival at typesetting, from the manuscript while the master is
+      // still coming: a file with the wrong text, or a second file once the
+      // master is there. Wait for it. (Builds older than half an hour are
+      // treated as stuck, not waited on.) Scribus lays out the manuscript.
+      if (input.engine !== 'SCRIBUS') {
         const building = await prisma.contentMaster.findFirst({
-          where: { submissionId: sub.id, status: { in: ['QUEUED', 'PROCESSING'] }, createdAt: { gt: new Date(Date.now() - 30 * 60_000) } },
+          where: { submissionId: sub.id, status: { in: ['QUEUED', 'PROCESSING', 'RETRYING'] }, createdAt: { gt: new Date(Date.now() - 30 * 60_000) } },
           select: { id: true },
         })
         if (building)

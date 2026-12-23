@@ -246,6 +246,10 @@ describe('approving a copy edit', () => {
     expect((await editor.copyEdit.getDownloadUrl({ id: ceId, which: 'original' })).url).toContain('original.docx')
 
     await editor.submission.advanceStatus({ submissionId: fx.submissionId, toStatus: 'TYPESETTING' })
+    // No worker runs here: the master build queued on arrival at
+    // typesetting never finishes. Typesetting waits for a build under way
+    // (OBS-40), so mark it failed; the file is then made from the manuscript.
+    await prisma.contentMaster.updateMany({ where: { submissionId: fx.submissionId, status: 'QUEUED' }, data: { status: 'FAILED' } })
     const { outputId } = await editor.typesetting.triggerJob({ submissionId: fx.submissionId, engine: 'LATEX', outputFormat: 'PDF_WEB' })
     const jobs = await getQueues().latex.getJobs(['waiting', 'delayed', 'active', 'completed', 'failed', 'prioritized'])
     const job = jobs.find(j => j?.data?.outputId === outputId)

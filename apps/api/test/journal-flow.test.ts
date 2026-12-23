@@ -209,6 +209,10 @@ describe('a journal article, from draft to published issue', () => {
 
   it("8 · the vendor's typesetter typesets it (the worker's part done here)", async () => {
     await expectAccess({ sees: ['typesetter'], hidden: ['outsider'], tasks: ['typesetter'] })
+    // No worker runs here: the master build queued on arrival at
+    // typesetting never finishes. Typesetting waits for a build under way
+    // (OBS-40), so mark it failed; the file is then made from the manuscript.
+    await prisma.contentMaster.updateMany({ where: { submissionId: paperId, status: 'QUEUED' }, data: { status: 'FAILED' } })
     const job = await as('typesetter').typesetting.triggerJob({ submissionId: paperId, engine: 'LATEX', outputFormat: 'PDF_PRINT' }) as { outputId?: string; id?: string }
     const output = await prisma.output.findFirstOrThrow({ where: { submissionId: paperId, format: 'PDF_PRINT' }, orderBy: { createdAt: 'desc' } })
     expect(job).toBeTruthy()
