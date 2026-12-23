@@ -1676,8 +1676,9 @@ export const submissionRouter = router({
         where: { id },
         data: {
           ...fields,
+          // Keep the date it was first agreed when it's saved again.
           ...(agreeToCopyright !== undefined
-            ? { copyrightAgreedAt: agreeToCopyright ? new Date() : null }
+            ? { copyrightAgreedAt: agreeToCopyright ? (sub.copyrightAgreedAt ?? new Date()) : null }
             : {}),
         },
       })

@@ -110,9 +110,25 @@ export default function EditSubmissionPage() {
   // deleting and the author list, which stay with the corresponding author.
   const isCoAuthor = !!submissionData?.myAccess
 
+  // The licence, copyright agreement and statements are saved separately
+  // from the rest (DEF-24: Save Changes used to drop them). An emptied
+  // statement is saved empty, so it can be removed too.
+  const compliancePayload = () => ({
+    id: submissionId,
+    licenseType: (compliance.licenseType || undefined) as any,
+    agreeToCopyright: compliance.agreeToCopyright,
+    ethicsStatement: compliance.ethicsStatement.trim(),
+    trialRegistrationNumber: compliance.trialRegistrationNumber.trim(),
+    fundingStatement: compliance.fundingStatement.trim(),
+    coiStatement: compliance.coiStatement.trim(),
+    dataAvailabilityStatement: compliance.dataAvailabilityStatement.trim(),
+  })
+
   const onSubmit = async ({ coAuthors, ...data }: any) => {
     try {
       await updateMutation.mutateAsync({ id: submissionId, ...data, ...(isCoAuthor ? {} : { coAuthors }) })
+      // Licensing stays with the corresponding author.
+      if (!isCoAuthor) await complianceM.mutateAsync(compliancePayload())
       await utils.submission.byId.invalidate({ id: submissionId })
       toast.success('Submission updated!')
       router.push(`/dashboard/submissions/${submissionId}`)
@@ -180,16 +196,7 @@ export default function EditSubmissionPage() {
       confirmLabel: 'Submit',
     }))) return
     try {
-      await complianceM.mutateAsync({
-        id: submissionId,
-        licenseType: compliance.licenseType as any,
-        agreeToCopyright: compliance.agreeToCopyright,
-        ethicsStatement: compliance.ethicsStatement || undefined,
-        trialRegistrationNumber: compliance.trialRegistrationNumber || undefined,
-        fundingStatement: compliance.fundingStatement || undefined,
-        coiStatement: compliance.coiStatement || undefined,
-        dataAvailabilityStatement: compliance.dataAvailabilityStatement || undefined,
-      })
+      await complianceM.mutateAsync(compliancePayload())
       await submitM.mutateAsync({ id: submissionId })
       await utils.submission.byId.invalidate({ id: submissionId })
       toast.success('Manuscript submitted for review!')
