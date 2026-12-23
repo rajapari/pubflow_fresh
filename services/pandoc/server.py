@@ -145,7 +145,11 @@ def convert():
             # A master (X1): BITS is read as one JATS article, a section per part.
             if in_fmt in ('jats', 'bits'):
                 try:
-                    content = masters.ET.tostring(masters.as_article(content), encoding='unicode').encode('utf-8')
+                    article = masters.as_article(content)
+                    # F0: pandoc drops <label>; keep "Figure 1." in the caption.
+                    if out_fmt != 'jats':
+                        masters.fold_figure_labels(article)
+                    content = masters.ET.tostring(article, encoding='unicode').encode('utf-8')
                 except masters.ContentError as e:
                     return jsonify({'error': str(e)}), 400
             open(inp,'wb').write(content)
@@ -250,19 +254,31 @@ def _master_reply(root, media=None, notes=None, warnings=None):
     })
 
 
+def masters_safe_href(href):
+    """A figure's file goes beside the master: relative, never upward."""
+    return isinstance(href, str) and bool(href) and not href.startswith('/') and '..' not in href.split('/') \
+        and not re.match(r'^[A-Za-z]:|^[a-z]+:', href)
+
+
 @app.route('/master', methods=['POST'])
 def build_master():
     """{kind: jats|book|part, inputFormat: docx|odt|latex|markdown|xml,
-    content (base64), meta, jatsFlavour} -> the master and its images."""
+    content (base64), meta, jatsFlavour, figures?} -> the master and its
+    images. figures (F0): approved artwork to put in place, [{number, label,
+    href, caption, altText, filename}]; the files themselves are the worker's."""
     try:
         d = request.get_json(force=True)
         meta = d.get('meta') or {}
         if not isinstance(meta, dict):
             return jsonify({'error': 'meta must be an object'}), 400
+        figures = d.get('figures') or []
+        if not isinstance(figures, list) or not all(
+                isinstance(f, dict) and isinstance(f.get('number'), int) and masters_safe_href(f.get('href')) for f in figures):
+            return jsonify({'error': 'figures must be a list of {number, href, ...} with a relative href'}), 400
         with tempfile.TemporaryDirectory() as tmp:
             root, media, notes, warnings = masters.build(
                 d.get('kind'), meta, d.get('inputFormat'), base64.b64decode(d.get('content', '')), tmp,
-                d.get('jatsFlavour') or 'archiving')
+                d.get('jatsFlavour') or 'archiving', figures)
             return _master_reply(root, media, notes, warnings)
     except masters.ContentError as e:
         return jsonify({'error': str(e)}), 422

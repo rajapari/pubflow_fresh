@@ -221,5 +221,95 @@ class MasterTests(unittest.TestCase):
         self.assertEqual(parts[0].findtext('book-part-meta/title-group/title'), 'Plain')
 
 
+FIGURES_MD = """# Results
+
+Figure 1 shows rainfall; Figure 2 shows yields.
+
+![Figure 1. Rainfall by district (72 dpi test file)](a.png)
+
+Figure 2 shows that yields rose.
+
+![**Figure 2:** Yields](a.png)
+
+![no caption here](a.png)
+"""
+
+
+class FigureTests(unittest.TestCase):
+    """F0: figures in the master, and PubFlow's approved artwork in them."""
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.tmp = self.tmpdir.name
+        with open(os.path.join(self.tmp, 'a.png'), 'wb') as fh:
+            fh.write(PNG)
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def master(self, figures=None):
+        data = docx(FIGURES_MD, self.tmp)
+        with tempfile.TemporaryDirectory() as t2:
+            return m.build('jats', META, 'docx', data, t2, figures=figures)
+
+    def test_word_figures_become_labelled_figs(self):
+        root, _, notes, _ = self.master()
+        figs = root.findall('.//fig')
+        self.assertEqual([f.findtext('label') for f in figs], ['Figure 1', 'Figure 2'])
+        self.assertEqual(m._text_of(figs[0].find('caption')), 'Rainfall by district (72 dpi test file)')
+        self.assertEqual(m._text_of(figs[1].find('caption')), 'Yields')
+        # The caption repeated as alt text is not a description.
+        self.assertIsNone(figs[0].find('graphic/alt-text'))
+        # "Figure 2 shows that…" is text, not a caption; an uncaptioned image stays as it was.
+        self.assertIn('Figure 2 shows that yields rose.', m._text_of(root.find('body')))
+        self.assertEqual(len(root.findall('.//body//graphic')), 3)
+        self.assertEqual(m.check_ids(root), [])
+
+    def test_approved_artwork_caption_and_alt_text_are_put_in_place(self):
+        root, _, notes, _ = self.master([
+            {'number': 1, 'label': 'Figure 1', 'href': 'artwork/figure-1.jpg', 'caption': 'Rainfall by district, 2025',
+             'altText': 'Bar chart: rainfall is highest in the north', 'filename': 'fig01-new.jpg'},
+            {'number': 3, 'label': 'Figure 3', 'href': 'artwork/figure-3.png', 'filename': 'fig03.png'},
+        ])
+        fig1 = root.findall('.//fig')[0]
+        g = fig1.find('graphic')
+        self.assertEqual(g.get(f'{{{m.XLINK}}}href'), 'artwork/figure-1.jpg')
+        self.assertEqual(g.get('mime-subtype'), 'jpeg')
+        self.assertEqual(g.findtext('alt-text'), 'Bar chart: rainfall is highest in the north')
+        self.assertEqual(m._text_of(fig1.find('caption')), 'Rainfall by district, 2025')
+        self.assertEqual([c.tag for c in fig1], ['label', 'caption', 'graphic'])
+        # Figure 2 keeps the manuscript's image and caption.
+        fig2 = root.findall('.//fig')[1]
+        self.assertTrue(fig2.find('graphic').get(f'{{{m.XLINK}}}href').startswith('media/'))
+        self.assertEqual(m._text_of(fig2.find('caption')), 'Yields')
+        self.assertIn('Figure 3 (fig03.png) matches no figure in the text, so it is not placed.', notes)
+        self.assertIn('Approved artwork placed: Figure 1.', notes)
+        self.assertTrue(any('Figure 2' in n and 'manuscript' in n for n in notes))
+
+    def test_reapplying_to_the_master_keeps_its_edits(self):
+        root, *_ = self.master()
+        xml = m.serialise(root).replace('Rainfall by district', 'Rainfall per district')
+        with tempfile.TemporaryDirectory() as t2:
+            again, _, notes, _ = m.build('jats', META, 'xml', xml.encode(), t2, figures=[
+                {'number': 2, 'label': 'Figure 2', 'href': 'artwork/figure-2.png', 'filename': 'f2.png'}])
+        figs = again.findall('.//fig')
+        self.assertIn('Rainfall per district', m._text_of(figs[0].find('caption')))
+        self.assertEqual(figs[1].find('graphic').get(f'{{{m.XLINK}}}href'), 'artwork/figure-2.png')
+
+    def test_outputs_and_the_editing_copy_keep_the_label(self):
+        root, media, _, _ = self.master()
+        xml = m.serialise(root)
+        art = m.fold_figure_labels(m.as_article(xml.encode()))
+        self.assertTrue(m._text_of(art.find('.//fig/caption')).startswith('Figure 1. Rainfall'))
+        # The Word editing copy comes back as the same figures.
+        for rel, data in media.items():
+            os.makedirs(os.path.dirname(os.path.join(self.tmp, rel)), exist_ok=True)
+            with open(os.path.join(self.tmp, rel), 'wb') as fh:
+                fh.write(data)
+        copy = m.editing_copy(xml, self.tmp)
+        with tempfile.TemporaryDirectory() as t2:
+            back, *_ = m.build('jats', META, 'docx', copy, t2)
+        self.assertEqual([f.findtext('label') for f in back.findall('.//fig')], ['Figure 1', 'Figure 2'])
+
+
 if __name__ == '__main__':
     unittest.main()

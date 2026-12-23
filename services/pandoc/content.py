@@ -560,7 +560,183 @@ def assemble(meta, parts, intro=None):
     return root
 
 
-def build(kind, meta, input_format, content, tmp, flavour='archiving'):
+# ── Figures (F0) ─────────────────────────────────────────
+# Pandoc reads a Word figure as a bare <graphic> with its caption as the
+# next ordinary paragraph ("Figure 1. Rainfall…"), the caption repeated as
+# alt text. The master holds proper figures instead: <fig> with a label, a
+# caption and the image, so the approved artwork and the caption and alt
+# text kept in PubFlow can be put in place by number.
+
+# A caption has punctuation after the number ("Figure 2." / "Figure 2:");
+# "Figure 2 shows that…" opens a sentence of the text instead.
+FIG_PREFIX = re.compile(r'^\s*(fig(?:ure)?\.?)\s*(\d{1,3})(?![\d.]\d)\s*(?:[.:|–—-]\s*|$)', re.I)
+FIG_PARENTS = ('body', 'sec', 'back', 'app', 'boxed-text', 'book-part', 'body-matter', 'named-book-part-body')
+MIME = {'.png': ('image', 'png'), '.jpg': ('image', 'jpeg'), '.jpeg': ('image', 'jpeg'), '.pdf': ('application', 'pdf')}
+
+
+def _caption_number(p):
+    """(number, strip) if the paragraph starts "Figure N" / "Fig. N";
+    strip() removes that prefix, keeping the caption's own markup."""
+    if p is None or p.tag != 'p':
+        return None
+    if p.text and p.text.strip():
+        m = FIG_PREFIX.match(p.text)
+        if not m:
+            return None
+        def strip():
+            p.text = p.text[m.end():]
+        return int(m.group(2)), strip
+    first = p[0] if len(p) else None
+    # "<bold>Figure 1.</bold> Rainfall…": the label in its own markup.
+    if first is not None and first.tag in ('bold', 'italic') and first.text:
+        m = FIG_PREFIX.match(first.text)
+        if not m:
+            return None
+        def strip():
+            rest = first.text[m.end():]
+            if rest.strip():
+                first.text = rest
+            else:
+                p.text = (first.tail or '').lstrip()
+                p.remove(first)
+        return int(m.group(2)), strip
+    return None
+
+
+def structure_figures(root):
+    """Turn each bare graphic with a "Figure N" caption beside it into a
+    labelled <fig>, and label <fig>s whose caption starts "Figure N"."""
+    ids = {e.get('id') for e in root.iter() if e.get('id')}
+    for parent in list(root.iter()):
+        if parent.tag not in FIG_PARENTS:
+            continue
+        for g in [c for c in list(parent) if c.tag == 'graphic']:
+            kids = list(parent)
+            i = kids.index(g)
+            found = None
+            for p in ([kids[i + 1]] if i + 1 < len(kids) else []) + ([kids[i - 1]] if i > 0 else []):
+                hit = _caption_number(p)
+                if hit:
+                    found = (p, *hit)
+                    break
+            if not found:
+                continue
+            p, number, strip = found
+            caption_text = _text_of(p)
+            strip()
+            fig_id = f'fig-{number}'
+            while fig_id in ids:
+                fig_id += '-x'
+            ids.add(fig_id)
+            fig = ET.Element('fig', {'id': fig_id})
+            _el(fig, 'label', f'Figure {number}')
+            cap = _el(fig, 'caption')
+            p.tail = None
+            cap.append(p)
+            # Pandoc's alt text is the caption again: not a description.
+            alt = g.find('alt-text')
+            if alt is not None and _norm(_text_of(alt)) == _norm(caption_text):
+                g.remove(alt)
+            parent.remove(p)
+            i = list(parent).index(g)
+            parent.remove(g)
+            g.tail, fig.tail = None, '\n'
+            fig.append(g)
+            parent.insert(i, fig)
+    for fig in root.iter('fig'):
+        if fig.find('label') is not None:
+            continue
+        cap = fig.find('caption')
+        hit = _caption_number(cap.find('p') if cap is not None else None)
+        if hit:
+            number, strip = hit
+            strip()
+            label = ET.Element('label')
+            label.text = f'Figure {number}'
+            fig.insert(0, label)
+    return root
+
+
+def figure_number(fig):
+    label = fig.find('label')
+    m = FIG_PREFIX.match(_text_of(label)) if label is not None else None
+    return int(m.group(2)) if m else None
+
+
+def apply_figures(root, figures):
+    """Put PubFlow's approved artwork in place: [{number, label, href,
+    caption, altText, filename}]. Returns notes for the editor."""
+    notes = []
+    if not figures:
+        return notes
+    by_number = {}
+    for fig in root.iter('fig'):
+        n = figure_number(fig)
+        if n is not None:
+            by_number.setdefault(n, fig)
+    placed = []
+    for f in figures:
+        number, label = f.get('number'), f.get('label') or f'Figure {f.get("number")}'
+        fig = by_number.get(number)
+        if fig is None:
+            notes.append(f'{label} ({f.get("filename")}) matches no figure in the text, so it is not placed.')
+            continue
+        href = str(f['href'])
+        g = fig.find('graphic')
+        if g is None:
+            g = _el(fig, 'graphic')
+        mimetype, subtype = MIME.get(os.path.splitext(href)[1].lower(), ('image', 'png'))
+        g.set(f'{{{XLINK}}}href', href)
+        g.set('mimetype', mimetype)
+        g.set('mime-subtype', subtype)
+        for alt in g.findall('alt-text'):
+            g.remove(alt)
+        if f.get('altText'):
+            alt = ET.Element('alt-text')
+            alt.text = str(f['altText'])
+            g.insert(0, alt)
+        if f.get('caption'):
+            for old in fig.findall('caption'):
+                fig.remove(old)
+            cap = ET.Element('caption')
+            _el(cap, 'p', str(f['caption']))
+            lab = fig.find('label')
+            fig.insert(list(fig).index(lab) + 1 if lab is not None else 0, cap)
+        placed.append(label)
+    if placed:
+        notes.append('Approved artwork placed: ' + ', '.join(placed) + '.')
+    missing = sorted(n for n in by_number if n not in {f.get('number') for f in figures})
+    if missing:
+        notes.append('No approved artwork for ' + ', '.join(f'Figure {n}' for n in missing) + ': the manuscript’s image is used.')
+    return notes
+
+
+def fold_figure_labels(root):
+    """For outputs made through pandoc (HTML, EPUB, the Word editing copy):
+    pandoc's JATS reader drops <label>, so "Figure 1." goes into the
+    caption. LaTeX numbers its figures itself and is not given this."""
+    for fig in root.iter('fig'):
+        label = fig.find('label')
+        if label is None:
+            continue
+        text = _text_of(label)
+        fig.remove(label)
+        cap = fig.find('caption')
+        if cap is None:
+            cap = ET.Element('caption')
+            fig.insert(0, cap)
+        p = cap.find('p')
+        if p is None:
+            p = _el(cap, 'p')
+        b = ET.Element('bold')
+        b.text = text + '.'
+        b.tail = ' ' + (p.text or '')
+        p.text = None
+        p.insert(0, b)
+    return root
+
+
+def build(kind, meta, input_format, content, tmp, flavour='archiving', figures=None):
     """Any input → the master of the given kind. Returns (root, media, notes, warnings)."""
     if kind not in KINDS:
         raise ContentError(f'Unknown master kind: {kind}')
@@ -584,7 +760,9 @@ def build(kind, meta, input_format, content, tmp, flavour='archiving'):
             art = _rewrite_body(art, writer, tmp)
     else:
         raise ContentError(f'{input_format} files cannot become a master; use Word, ODT, LaTeX, Markdown or XML.')
+    structure_figures(art)
     root = make_jats(meta, art, flavour) if kind == 'jats' else make_book(meta, art) if kind == 'book' else make_part(meta, art)
+    notes += apply_figures(root, figures or [])
     problems = check_ids(root)
     if problems:
         notes += problems
@@ -641,6 +819,8 @@ def editing_copy(xml, tmp):
     front = art.find('front')
     if front is not None:
         art.remove(front)
+    # "Figure 1." stays in the caption, so the edited file comes back as figures.
+    fold_figure_labels(art)
     src = os.path.join(tmp, 'pubflow-master.xml')
     with open(src, 'w', encoding='utf-8') as fh:
         fh.write(ET.tostring(art, encoding='unicode'))
