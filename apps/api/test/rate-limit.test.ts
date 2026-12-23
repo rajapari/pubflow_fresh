@@ -34,6 +34,10 @@ describe('OBS-48: request limits', () => {
       codes.push(r.statusCode)
     }
     expect(codes).toEqual([200, 200, 429])
+    // OBS-50: the refusal says how long to wait.
+    const refused = await a.inject({ method: 'GET', url: '/x', remoteAddress: '203.0.113.5' })
+    expect(refused.statusCode).toBe(429)
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0)
     await a.close()
   })
 

@@ -39,10 +39,25 @@ async function forward(req: NextRequest, { params }: { params: { path: string[] 
     return failed(502, 'Could not reach the server. Please try again.')
   }
 
+  // OBS-50: over the request limit. Pass on how long to wait, and say it in
+  // the shape the app's error messages expect.
+  if (upstream.status === 429) {
+    const wait = Number(upstream.headers.get('retry-after')) || 60
+    const res = failed(429, `Too many requests. Please wait ${wait} second${wait === 1 ? '' : 's'} and try again.`)
+    res.headers.set('retry-after', String(wait))
+    res.headers.set('cache-control', 'no-store')
+    session.apply(res)
+    return res
+  }
+
   const res = new NextResponse(await upstream.arrayBuffer(), {
     status: upstream.status,
     headers: { 'content-type': upstream.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store' },
   })
+  for (const h of ['x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset']) {
+    const v = upstream.headers.get(h)
+    if (v) res.headers.set(h, v)
+  }
   session.apply(res)
   return res
 }
