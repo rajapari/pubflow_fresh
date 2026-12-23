@@ -15,7 +15,8 @@ import { createProofFixture, type ApiFixture } from './fixtures.js'
 const JOURNAL_BEFORE_X4: Record<string, string[]> = {
   DRAFT:              ['SUBMITTED', 'WITHDRAWN'],
   SUBMITTED:          ['DRAFT', 'DESK_REVIEW', 'REJECTED', 'WITHDRAWN'],
-  DESK_REVIEW:        ['PEER_REVIEW', 'REVISION_REQUIRED', 'REJECTED', 'WITHDRAWN'],
+  // UI test round 12 (2026-12-24): no revision before review; back to the author as a draft instead.
+  DESK_REVIEW:        ['PEER_REVIEW', 'DRAFT', 'REJECTED', 'WITHDRAWN'],
   PEER_REVIEW:        ['REVISION_REQUIRED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'],
   REVISION_REQUIRED:  ['REVISED', 'WITHDRAWN'],
   // UI test OBS-32 (2026-12-23): a revised paper can be sent back for another round.

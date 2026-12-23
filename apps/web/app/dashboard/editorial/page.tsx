@@ -85,6 +85,9 @@ function EditorialDesk() {
   const [page, setPage]                 = useState(1)
   const [assignModal, setAssignModal]   = useState<AssignModal | null>(null)
   const [decisionModal, setDecisionModal] = useState<DecisionModal | null>(null)
+  // Returning a paper to its author before review, with what to change.
+  const [returnModal, setReturnModal] = useState<{ submissionId: string; submissionTitle: string } | null>(null)
+  const [returnReason, setReturnReason] = useState('')
   const [copyEditModal, setCopyEditModal] = useState<CopyEditModal | null>(null)
   const { locked, guard } = useActionLock()
   const { confirm, ConfirmDialog } = useConfirm()
@@ -133,6 +136,18 @@ function EditorialDesk() {
   const [copyEditorId, setCopyEditorId] = useState('')
   const [copyEditNotes, setCopyEditNotes] = useState('')
   const [copyEditDue, setCopyEditDue] = useState('')
+
+  async function handleReturn() {
+    if (!returnModal || !returnReason.trim()) return
+    try {
+      await advanceMutation.mutateAsync({ submissionId: returnModal.submissionId, toStatus: 'DRAFT', note: returnReason.trim() })
+      toast.success('Returned to the author, who has been emailed')
+      setReturnModal(null); setReturnReason('')
+      submissionsQ.refetch()
+    } catch (err: any) {
+      toast.error(err?.message ?? 'Could not return it')
+    }
+  }
 
   async function handleAdvance(submissionId: string, toStatus: string) {
     try {
@@ -305,6 +320,7 @@ Assign this reviewer anyway?`,
                   const nextStatus = (editorialOnly && !editorialMove) || (productionOnly && editorialMove) || !allowed ? undefined : nextMove.to
                   const startsCopyEdit = flow.transitions.some(t => t.from === sub.status && t.action === 'assign-copyeditor')
                   const viaIssue = flow.transitions.some(t => t.from === sub.status && t.action === 'publish-issue')
+                  const canReturn = canAssign && !productionOnly && flow.transitions.some(t => t.from === sub.status && t.to === 'DRAFT' && t.action === 'advance')
                   return (
                     <tr key={sub.id} className="hover:bg-gray-50 transition-colors">
                       <td className="px-4 py-3 max-w-xs">
@@ -338,6 +354,16 @@ Assign this reviewer anyway?`,
                             >
                               <ArrowRight size={12} />
                               {labelFor(nextStatus)}
+                            </button>
+                          )}
+
+                          {/* Before review: back to the author for changes, with the reason. */}
+                          {canReturn && (
+                            <button
+                              onClick={() => { setReturnReason(''); setReturnModal({ submissionId: sub.id, submissionTitle: sub.title }) }}
+                              className="rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-200 transition-colors"
+                            >
+                              Return to author
                             </button>
                           )}
 
@@ -689,6 +715,37 @@ Assign this reviewer anyway?`,
             </button>
             <button
               onClick={() => setDecisionModal(null)}
+              className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+          </div>
+        </Modal>
+      )}
+      {returnModal && (
+        <Modal onClose={() => setReturnModal(null)}>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">Return to author</h2>
+            <button onClick={() => setReturnModal(null)} className="text-gray-400 hover:text-gray-600"><XCircle size={20} /></button>
+          </div>
+          <p className="text-sm text-gray-600 mb-2 truncate">{returnModal.submissionTitle}</p>
+          <p className="text-xs text-gray-500 mb-3">
+            The paper goes back to the author as a draft, before review. They are emailed what to change, and it doesn&apos;t count as a revision round.
+          </p>
+          <label htmlFor="return-reason" className="block text-sm font-medium text-gray-700 mb-1">What needs to change</label>
+          <textarea
+            id="return-reason" rows={5} value={returnReason} onChange={e => setReturnReason(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+          />
+          <div className="mt-4 flex gap-3">
+            <button
+              onClick={guard(handleReturn)} disabled={!returnReason.trim() || advanceMutation.isPending || locked}
+              className="flex-1 rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-50 transition-colors"
+            >
+              {advanceMutation.isPending ? 'Returning…' : 'Return to author'}
+            </button>
+            <button
+              onClick={() => setReturnModal(null)}
               className="flex-1 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
             >
               Cancel

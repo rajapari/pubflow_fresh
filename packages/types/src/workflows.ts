@@ -194,7 +194,11 @@ const journalArticle: WorkflowDefinition = {
     // retraction-style editorial matter, not a workflow step.
     t('SUBMITTED', 'WITHDRAWN', 'withdraw'),
     t('DESK_REVIEW', 'PEER_REVIEW', 'advance'),
-    t('DESK_REVIEW', 'REVISION_REQUIRED', 'decision'),
+    // Before review there is nothing to revise against: a paper that needs
+    // fixing goes back to the author as a draft, with the reason, and uses
+    // no revision round. (A revision here also led to REVISED, from where it
+    // could be accepted without ever being reviewed.)
+    t('DESK_REVIEW', 'DRAFT', 'advance'),
     t('DESK_REVIEW', 'REJECTED', 'decision'),
     t('DESK_REVIEW', 'WITHDRAWN', 'withdraw'),
     t('PEER_REVIEW', 'REVISION_REQUIRED', 'decision'),
@@ -628,7 +632,9 @@ export function decisionsAt(def: WorkflowDefinition, status: string, revisionRou
   return (Object.entries(def.decisions) as Array<[EditorialDecisionKey, string | undefined]>)
     .filter(([d, to]) => to && findMove(def, status, to, 'decision')
       && !(capped && to === 'REVISION_REQUIRED')
-      && (d !== 'DESK_REJECT' || DESK_REJECT_STAGES.includes(status)))
+      && (d !== 'DESK_REJECT' || DESK_REJECT_STAGES.includes(status))
+      // Before review a rejection is a desk reject; one choice, not two.
+      && !(d === 'REJECT' && def.decisions.DESK_REJECT && DESK_REJECT_STAGES.includes(status)))
     .map(([d]) => d)
 }
 

@@ -156,6 +156,8 @@ const HIDDEN_FIELDS = new Set([
   'screeningReport', 'similarityReport', 'referenceReport', 'integrityReport', 'qualityReport', 'extractedMetadata', 'rebuttalReport', 'complianceReport', 'dataAvailabilityReport',
   'licenseReport', 'apcReport', 'apcWaivedAt', 'apcWaiverReason', 'apcWaivedById', 'apcWaivedBy',
   'promoKit', 'archivalReport', 'anonymizedKey', 'anonymization',
+  // OBS-49: it often quotes the reviews, which these roles don't see.
+  'responseToReviewers',
 ])
 // Bots also log editorial reports against whatever status the paper is in.
 const PRODUCTION_BOT_NOTE = /^(Style bot|Correction bot|LaTeX|Pandoc|Scribus|Preflight|JATS|EPUB|XML)/i

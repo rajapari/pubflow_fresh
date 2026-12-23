@@ -16,7 +16,7 @@ import { articleUrl } from './public-url.js'
 
 export const EMAIL_TEMPLATE_KEYS = [
   'USER_INVITED',
-  'SUBMISSION_RECEIVED', 'SUBMISSION_ACKNOWLEDGED', 'COMPLETENESS_REPORT', 'AUTHORSHIP_CONFIRMATION', 'COAUTHOR_ACCESS', 'SUBMISSION_WITHDRAWN',
+  'SUBMISSION_RECEIVED', 'SUBMISSION_ACKNOWLEDGED', 'RETURNED_TO_AUTHOR', 'COMPLETENESS_REPORT', 'AUTHORSHIP_CONFIRMATION', 'COAUTHOR_ACCESS', 'SUBMISSION_WITHDRAWN',
   'REVIEW_INVITED', 'REVIEW_DECLINED', 'REVIEW_REMINDER', 'REVIEW_OVERDUE', 'REVIEW_SUBMITTED',
   'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED',
   'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'COPYEDIT_SUBMITTED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
@@ -109,6 +109,21 @@ We have received **{{title}}** for **{{journal}}**. The editorial office will ch
 You can follow its progress at any time:
 [View your submission →]({{submissionUrl}})`,
     variables: [TITLE, SUBMISSION_URL],
+  }),
+  RETURNED_TO_AUTHOR: def({
+    key: 'RETURNED_TO_AUTHOR', stage: 'Submission', label: 'Returned to the author before review',
+    recipients: 'The author',
+    subject: 'Changes needed before review: {{title}}',
+    body: `# Your submission needs some changes before review
+
+The editorial office has returned **{{title}}** to you before sending it for review.
+
+What needs to change: {{reason}}
+
+Make the changes and submit it again. This doesn't count as a revision round.
+
+[Open your submission →]({{submissionUrl}})`,
+    variables: [TITLE, SUBMISSION_URL, v('reason', 'What the author needs to change', 'Please add the data availability statement and number the figures.')],
   }),
   COMPLETENESS_REPORT: def({
     key: 'COMPLETENESS_REPORT', stage: 'Submission', label: 'Submission incomplete',
@@ -766,6 +781,9 @@ export function emailValues(
     case 'COPYEDIT_SUBMITTED':
       vars['copyEditorName'] = str('copyEditorName') || 'The copy editor'
       vars['comments'] = str('comments')
+      break
+    case 'RETURNED_TO_AUTHOR':
+      vars['reason'] = str('reason')
       break
     case 'REVIEW_DECLINED':
       vars['reviewerName'] = str('reviewerName') || 'A reviewer'

@@ -527,7 +527,8 @@ export const submissionRouter = router({
       await dispatchStageBots(prisma, queues, sub.id, toStatus)
 
       // Ask each co-author to confirm their authorship (first submission only).
-      if (sub.status === 'DRAFT') {
+      // (Not again when a paper returned to its author before review comes back.)
+      if (sub.status === 'DRAFT' && !sub.submittedAt) {
         const emails = [...new Set((Array.isArray(sub.coAuthors) ? sub.coAuthors as Array<{ email?: string }> : [])
           .map(c => (c?.email ?? '').trim().toLowerCase()).filter(e => e && e !== user.email.toLowerCase()))]
         if (emails.length) {
@@ -706,6 +707,8 @@ export const submissionRouter = router({
 
       if (input.decision === 'DESK_REJECT' && !DESK_REJECT_STAGES.includes(sub.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'A desk reject is only for a paper not yet sent for review. After review, choose Reject.' })
+      if (input.decision === 'REJECT' && def.decisions.DESK_REJECT && DESK_REJECT_STAGES.includes(sub.status))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Before review, choose Desk reject.' })
 
       // Revision-round cap: at most 3 author↔reviewer rounds. After the third,
       // the editor must make a final call — accept or reject.
@@ -1568,6 +1571,12 @@ export const submissionRouter = router({
         }
       }
 
+      // Returning a paper to its author before review needs the reason; the
+      // author is emailed it, and no revision round is used.
+      const returnedToAuthor = input.toStatus === 'DRAFT' && DESK_REJECT_STAGES.includes(sub.status)
+      if (returnedToAuthor && !input.note?.trim())
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Say what the author needs to change before the paper can go to review.' })
+
       // Preflight gate: a PDF_PRINT output must have passed (or warned — not
       // failed) preflight before the submission can move into PROOF_REVIEW.
       if (gates.includes('print-preflight')) await assertReadyForProof(prisma, input.submissionId)
@@ -1622,6 +1631,13 @@ export const submissionRouter = router({
           },
         },
       })
+
+      if (returnedToAuthor) {
+        await queues[QUEUES.NOTIFICATION].add('returned-to-author', {
+          type: 'NOTIFICATION', to: [], template: 'RETURNED_TO_AUTHOR',
+          data: { submissionId: sub.id, title: sub.title, reason: input.note!.trim() },
+        })
+      }
 
       // Stage bots owning the new status run automatically.
       await dispatchStageBots(prisma, queues, input.submissionId, input.toStatus)

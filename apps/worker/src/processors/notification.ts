@@ -150,6 +150,7 @@ async function resolveRecipients(template: string, data: Record<string, unknown>
 
     case 'ARTWORK_REPLACEMENT_REQUESTED':
     case 'SUBMISSION_ACKNOWLEDGED':
+    case 'RETURNED_TO_AUTHOR':
     case 'REVISION_ACKNOWLEDGED':
     case 'REVISION_REQUESTED':
     case 'PROOF_READY':
