@@ -123,3 +123,16 @@ export async function proofRounds(
   const decided = rows.filter(r => r.round === latest).every(r => (PROOF_DECIDED_STATUSES as readonly string[]).includes(r.status))
   return decided ? { open: null, next: latest + 1 } : { open: latest, next: latest }
 }
+
+/** Two corrections that change overlapping words in different ways
+ *  (OBS-36: the author and the proofreader both rewrote the same heading).
+ *  The same change marked twice is a duplicate, not a conflict. */
+export function correctionsConflict(
+  a: { kind: string; targetText: string | null; newText: string | null },
+  b: { kind: string; targetText: string | null; newText: string | null },
+): boolean {
+  const x = a.targetText?.trim(), y = b.targetText?.trim()
+  if (!x || !y) return false
+  if (!(x.includes(y) || y.includes(x))) return false
+  return !(a.kind === b.kind && x === y && (a.newText ?? '') === (b.newText ?? ''))
+}

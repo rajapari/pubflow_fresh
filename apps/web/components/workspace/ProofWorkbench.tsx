@@ -98,6 +98,10 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
   const canAnswerQuery = role.isAuthor || ['EDITOR_IN_CHIEF', 'SECTION_EDITOR', 'PRODUCTION_EDITOR', 'VENDOR_MANAGER'].includes(user?.role ?? '')
 
   const refresh = () => wb.refetch()
+  // OBS-36: production staff and typesetters decide corrections, a
+  // typesetter never their own; proofreaders only mark them.
+  const canDecide = (c: { markedById: string }) =>
+    isProductionManager(user?.role) || (user?.role === 'TYPESETTER' && c.markedById !== user?.id)
 
   const handleAddCorrection = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -335,17 +339,28 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                       : <p className="text-red-700 line-through">{c.targetText}</p>)}
                     {c.newText && <p className="text-green-700">{c.newText}</p>}
                     {c.note && <p className="mt-1 text-gray-500">{c.note}</p>}
+                    {(data.conflicts?.[c.id] ?? []).map((k: any, i: number) => (
+                      <p key={i} className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800" role="alert">
+                        Conflicts with {k.who}&apos;s {k.status === 'ACCEPTED' ? 'accepted' : 'open'} correction: “{k.targetText}”{k.newText ? <> → “{k.newText}”</> : ' deleted'}. Accept only one of them.
+                      </p>
+                    ))}
                     <div className="mt-2 flex gap-2">
-                      {role.isEditor && c.status === 'OPEN' && (
+                      {canDecide(c) && c.status === 'OPEN' && (
                         <>
                           <button
-                            onClick={async () => { await setCorrM.mutateAsync({ correctionId: c.id, status: 'ACCEPTED' }); refresh() }}
+                            onClick={async () => {
+                              try { await setCorrM.mutateAsync({ correctionId: c.id, status: 'ACCEPTED' }); refresh() }
+                              catch (err: any) { toast.error(err.message ?? 'Could not accept the correction') }
+                            }}
                             className="text-xs text-green-700 hover:underline"
                           >
                             <Check className="inline h-3 w-3" /> Accept
                           </button>
                           <button
-                            onClick={async () => { await setCorrM.mutateAsync({ correctionId: c.id, status: 'REJECTED' }); refresh() }}
+                            onClick={async () => {
+                              try { await setCorrM.mutateAsync({ correctionId: c.id, status: 'REJECTED' }); refresh() }
+                              catch (err: any) { toast.error(err.message ?? 'Could not reject the correction') }
+                            }}
                             className="text-xs text-red-600 hover:underline"
                           >
                             <X className="inline h-3 w-3" /> Reject

@@ -351,7 +351,8 @@ export default function TypesettingPage() {
                 onChange={e => handleFormatChange(e.target.value as OutputFmt)}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
-                <option value="PDF_PRINT">PDF (Print) — high-res, crop marks</option>
+                {/* OBS-34: no trim, bleed or crop marks until J1 (print specification). */}
+                <option value="PDF_PRINT">PDF (Print) — checked by preflight; same layout as the web PDF for now</option>
                 <option value="PDF_WEB">PDF (Web) — optimised for screen</option>
                 <option value="EPUB">EPUB — e-reader format</option>
                 <option value="HTML">HTML — web publication</option>

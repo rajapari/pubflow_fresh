@@ -67,7 +67,10 @@ export default function ProofReviewPage() {
 
   const reviews = (reviewsQ.data as any[]) ?? []
   const outputs = (outputsQ.data as any[]) ?? []
-  const pdfOutputs = outputs.filter((o: any) => PDF_FORMATS.includes(o.format))
+  // OBS-35: only the newest PDF of each kind is offered (older ones looked
+  // identical, and a proof of an outdated PDF is refused anyway).
+  const pdfOutputs = outputs.filter((o: any, i: number) => PDF_FORMATS.includes(o.format)
+    && outputs.findIndex((x: any) => x.format === o.format && x.engine === o.engine) === i)
   const latestRound = reviews.reduce((max: number, r: any) => Math.max(max, r.round), 0)
   // Once everyone in the latest round has decided, a new reviewer starts
   // the next round (the API refuses a finished one).
@@ -140,7 +143,8 @@ export default function ProofReviewPage() {
   ]
 
   const outputLabel = (o: any) =>
-    [FORMAT_LABEL[o.format] ?? o.format, o.engine ? `via ${engineLabel(o.engine)}` : null, o.generatedAt ? formatDate(o.generatedAt) : null]
+    [FORMAT_LABEL[o.format] ?? o.format, o.engine ? `via ${engineLabel(o.engine)}` : null,
+      o.generatedAt ? `made ${formatDate(o.generatedAt)} ${new Date(o.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : null]
       .filter(Boolean).join(' · ')
 
   return (

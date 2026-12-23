@@ -4,7 +4,7 @@ import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES, isProductionManager, workflowFor } from '@pubflow/types'
-import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
+import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, correctionsConflict, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
 export const proofReviewRouter = router({
@@ -466,7 +466,25 @@ export const proofReviewRouter = router({
         ? { ok: lastApplyRow.ok, at: lastApplyRow.createdAt, error: lastApplyRow.ok ? null : 'The correction bot stopped with an error. Try again; if it fails again, the corrections must be made by hand.' }
         : null
 
-      return { review, pdfUrl, role: { isAuthor, isReviewer, isEditor }, lastApply }
+      // OBS-36: corrections here that change the same words as one in
+      // another round, differently — for whoever decides them.
+      const conflicts: Record<string, Array<{ who: string; targetText: string | null; newText: string | null; status: string }>> = {}
+      if (isEditor) {
+        const elsewhere = await ctx.prisma.proofCorrection.findMany({
+          where: { submissionId: review.submissionId, proofReviewId: { not: review.id }, status: { in: ['OPEN', 'ACCEPTED'] } },
+          select: { kind: true, targetText: true, newText: true, status: true, markedById: true },
+        })
+        const names = new Map((await ctx.prisma.user.findMany({
+          where: { id: { in: [...new Set(elsewhere.map(e => e.markedById))] } }, select: { id: true, firstName: true, lastName: true, email: true },
+        })).map(u => [u.id, [u.firstName, u.lastName].filter(Boolean).join(' ') || u.email]))
+        for (const c of review.corrections) {
+          if (!['OPEN', 'ACCEPTED'].includes(c.status)) continue
+          const hits = elsewhere.filter(e => correctionsConflict(c, e))
+          if (hits.length) conflicts[c.id] = hits.map(e => ({ who: names.get(e.markedById) ?? 'someone', targetText: e.targetText, newText: e.newText, status: e.status }))
+        }
+      }
+
+      return { review, pdfUrl, role: { isAuthor, isReviewer, isEditor }, lastApply, conflicts }
     }),
 
   // Raise a query on the proof (copyeditor/typesetter/editor).
@@ -612,7 +630,11 @@ export const proofReviewRouter = router({
       status: z.enum(['ACCEPTED', 'REJECTED', 'APPLIED']),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (!(isProductionManager(ctx.user.role) || ['TYPESETTER', 'PROOF_READER'].includes(ctx.user.role)))
+      // OBS-36: production staff and typesetters decide corrections; a
+      // proofreader marks them but doesn't judge them, and a typesetter
+      // doesn't judge their own.
+      const manager = isProductionManager(ctx.user.role)
+      if (!(manager || ctx.user.role === 'TYPESETTER'))
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Only production staff can action corrections' })
       const correction = await ctx.prisma.proofCorrection.findUniqueOrThrow({
         where: { id: input.correctionId },
@@ -620,6 +642,18 @@ export const proofReviewRouter = router({
       })
       if (correction.proofReview.submission.tenantId !== ctx.user.tenantId)
         throw new TRPCError({ code: 'FORBIDDEN' })
+      if (!manager && correction.markedById === ctx.user.id && input.status !== 'APPLIED')
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Someone else decides on a correction you marked.' })
+      // Two accepted changes to the same words can't both be applied.
+      if (input.status === 'ACCEPTED') {
+        const others = await ctx.prisma.proofCorrection.findMany({
+          where: { submissionId: correction.submissionId, status: 'ACCEPTED', id: { not: correction.id } },
+          select: { kind: true, targetText: true, newText: true },
+        })
+        const clash = others.find(o => correctionsConflict(correction, o))
+        if (clash)
+          throw new TRPCError({ code: 'CONFLICT', message: `Another accepted correction already changes “${clash.targetText}” differently. Reject one of the two first.` })
+      }
 
       return ctx.prisma.proofCorrection.update({
         where: { id: input.correctionId },
