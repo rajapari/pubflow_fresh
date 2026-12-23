@@ -157,6 +157,14 @@ export default function SubmitReviewPage() {
               </p>
             </div>
           )}
+          {(review.data.submission as { responseToReviewers?: string | null } | undefined)?.responseToReviewers && (
+            <div className="mt-4 pt-4 border-t border-gray-100">
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">The author’s response to the reviewers</p>
+              <p className="text-sm leading-relaxed text-gray-700 whitespace-pre-wrap">
+                {(review.data.submission as { responseToReviewers: string }).responseToReviewers}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-lg p-6 shadow space-y-6">

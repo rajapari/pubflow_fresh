@@ -339,6 +339,8 @@ export default function SubmissionDetailPage() {
   const reviewsQ = trpc.review.listForSubmission.useQuery({ submissionId }, { enabled: !!submissionId && !!user && !user.vendorId }) as any
   const workflowQ = trpc.submission.getWorkflowHistory.useQuery({ id: submissionId }, { enabled: !!submissionId }) as any
 
+  const [responseText, setResponseText] = useState('')
+
   const submitMutation = trpc.submission.submit.useMutation()
   const withdrawMutation = trpc.submission.withdraw.useMutation()
   const { confirm, ConfirmDialog } = useConfirm()
@@ -364,6 +366,11 @@ export default function SubmissionDetailPage() {
 
   const handleSubmit = async () => {
     const revising = sub?.status === 'REVISION_REQUIRED'
+    if (revising && !responseText.trim() && !(await confirm({
+      title: 'No response to the reviewers',
+      message: 'You have not written a response to the reviewers. Send the revision without one?',
+      confirmLabel: 'Send without a response',
+    }))) return
     if (!(await confirm({
       title: revising ? 'Submit your revision' : 'Submit for review',
       message: revising
@@ -372,7 +379,7 @@ export default function SubmissionDetailPage() {
       confirmLabel: revising ? 'Submit revision' : 'Submit',
     }))) return
     try {
-      await submitMutation.mutateAsync({ id: submissionId })
+      await submitMutation.mutateAsync({ id: submissionId, ...(revising ? { responseToReviewers: responseText } : {}) })
       toast.success(revising ? 'Revision sent to the editors' : 'Submission sent for editorial review')
       await Promise.all([submissionQ.refetch(), reviewsQ.refetch(), workflowQ.refetch()])
     } catch (err) {
@@ -454,7 +461,10 @@ export default function SubmissionDetailPage() {
             </div>
             <div className="text-right">
               <StatusBadge status={sub.status} />
-              <p className="text-xs text-gray-500 mt-2">Submitted: {sub.submittedAt ? formatDate(sub.submittedAt) : '—'}</p>
+              <p className="text-xs text-gray-500 mt-2">
+                Submitted: {sub.submittedAt ? formatDate(sub.submittedAt) : '—'}
+                {(sub as { revisedAt?: string | null }).revisedAt && <> · Revised: {formatDate((sub as { revisedAt: string }).revisedAt)}</>}
+              </p>
               {/* Its files, at what this person may do with them now (W1). */}
               <Link href={`/dashboard/workspace/${sub.id}`} className="mt-2 inline-block text-xs font-medium text-brand-600 hover:text-brand-700">Open in the workspace →</Link>
               {/* Figures can be added or replaced after submitting; nothing used to link here. */}
@@ -642,13 +652,23 @@ export default function SubmissionDetailPage() {
               // revision is anything uploaded or saved after it.
               const revised = !!latestVersion && latestVersion.source !== 'snapshot'
               return (
-                <div className="mt-4 flex items-center gap-3 border-t border-gray-100 pt-4">
+                <div className="mt-4 border-t border-gray-100 pt-4">
+                  {/* OBS-28: the author answers the reviewers with the revision. */}
+                  <label htmlFor="response-to-reviewers" className="block text-sm font-medium text-gray-700">Response to the reviewers</label>
+                  <p className="mb-1 text-xs text-gray-500">Say how you dealt with each comment. The editors and reviewers see it with the revision, so if the review is anonymous, leave your name out.</p>
+                  <textarea
+                    id="response-to-reviewers" rows={6} maxLength={50_000}
+                    value={responseText} onChange={e => setResponseText(e.target.value)}
+                    className="mb-3 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  />
+                <div className="flex items-center gap-3">
                   <Button onClick={handleSubmit} loading={submitMutation.isPending} disabled={!revised}>Submit revision</Button>
                   <p className="text-xs text-gray-500">
                     {revised
                       ? `Version ${latestVersion.version} will be sent to the editors.`
                       : 'Upload your revised manuscript first.'}
                   </p>
+                </div>
                 </div>
               )
             })()}
@@ -684,6 +704,13 @@ export default function SubmissionDetailPage() {
 
         {user && (isEditorial || isProductionManager(user.role)) && <IntegrationCalls submissionId={sub.id} />}
         {user && (isEditorial || isProductionManager(user.role)) && <ToolRuns submissionId={sub.id} />}
+
+        {!isVendor && (sub as { responseToReviewers?: string | null }).responseToReviewers && (
+          <div className="bg-white rounded-lg p-6 shadow">
+            <h3 className="text-sm text-gray-600 mb-2">Response to the reviewers</h3>
+            <p className="whitespace-pre-wrap text-sm text-gray-700">{(sub as { responseToReviewers: string }).responseToReviewers}</p>
+          </div>
+        )}
 
         {!isVendor && <div className="bg-white rounded-lg p-6 shadow">
           <h3 className="text-sm text-gray-600 mb-3">Decisions</h3>

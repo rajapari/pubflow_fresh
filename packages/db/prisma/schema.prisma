@@ -616,7 +616,12 @@ model Submission {
   apcWaiverReason           String?
   apcWaivedById             String?
   doi                       String?
+  // First submission. A revision no longer overwrites it (OBS-28).
   submittedAt               DateTime?
+  // The latest revision sent back, and the author's response to the
+  // reviewers that came with it.
+  revisedAt                 DateTime?
+  responseToReviewers       String?
   // When this article went public. An issue can be published in several
   // rounds, so issue.publishedAt is only the date of the first one.
   publishedAt               DateTime?

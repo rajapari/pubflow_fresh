@@ -135,7 +135,7 @@ import { assertNotLockedByOther, lockedByOther, notifyApprovers, onNewLatest, sa
 import { requireEnv } from '../lib/env.js'
 import { authorLogs, seesNoReports } from '../lib/author-view.js'
 import { checkManuscript, minioReader, type ManuscriptKind } from '../lib/file-inspect.js'
-import { isProofApproved, assertPrintPreflightPassed, unappliedCorrections } from '../lib/proof-gates.js'
+import { isProofApproved, assertReadyForProof, unappliedCorrections } from '../lib/proof-gates.js'
 import {
   isBlindReviewer, blindCopyKeyOrThrow, redactForBlindReviewer, safeManuscript, requestBlindCopy,
 } from '../lib/blind-review.js'
@@ -461,7 +461,11 @@ export const submissionRouter = router({
     }),
 
   submit: protectedProcedure
-    .input(z.object({ id: z.string().uuid() }))
+    .input(z.object({
+      id: z.string().uuid(),
+      // OBS-28: sent with a revision, for the editors and reviewers.
+      responseToReviewers: z.string().max(50_000).optional(),
+    }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma, queues } = ctx
       const sub = await prisma.submission.findFirst({
@@ -493,8 +497,18 @@ export const submissionRouter = router({
       const updated = await prisma.submission.update({
         where: { id: input.id },
         data: {
-          status: toStatus, submittedAt: new Date(),
-          workflowLogs: { create: { fromStatus: sub.status, toStatus, performedBy: user.id } },
+          status: toStatus,
+          // The first submission's date stays; a revision has its own.
+          submittedAt: sub.submittedAt ?? new Date(),
+          ...(sub.status === 'REVISION_REQUIRED' ? {
+            revisedAt: new Date(),
+            responseToReviewers: input.responseToReviewers?.trim() || null,
+          } : {}),
+          workflowLogs: { create: {
+            fromStatus: sub.status, toStatus, performedBy: user.id,
+            ...(sub.status === 'REVISION_REQUIRED' && input.responseToReviewers?.trim()
+              ? { note: 'Revision sent with a response to the reviewers' } : {}),
+          } },
         },
       })
 
@@ -1554,7 +1568,7 @@ export const submissionRouter = router({
 
       // Preflight gate: a PDF_PRINT output must have passed (or warned — not
       // failed) preflight before the submission can move into PROOF_REVIEW.
-      if (gates.includes('print-preflight')) await assertPrintPreflightPassed(prisma, input.submissionId)
+      if (gates.includes('print-preflight')) await assertReadyForProof(prisma, input.submissionId)
 
       // An edited volume or reference work is assembled, and a set indexed,
       // only once every part is ready.

@@ -96,6 +96,7 @@ export const reviewRouter = router({
               status: true,
               abstract: true,
               createdAt: true,
+              responseToReviewers: true,
               author: { select: { id: true, firstName: true, lastName: true, email: true } },
               publication: { select: { doubleBlindReview: true } },
             },
