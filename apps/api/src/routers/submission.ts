@@ -4,7 +4,7 @@ import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus,
-         workflowFor, stageOf, findMove, decisionsAt, movesFrom, MAX_REVISION_ROUNDS, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
+         workflowFor, stageOf, findMove, decisionsAt, movesFrom, MAX_REVISION_ROUNDS, DESK_REJECT_STAGES, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
          type WorkflowAction, type WorkflowDefinition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
@@ -703,6 +703,9 @@ export const submissionRouter = router({
               : `No decision can be made while the paper is at ${here}.`
           })(),
         })
+
+      if (input.decision === 'DESK_REJECT' && !DESK_REJECT_STAGES.includes(sub.status))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'A desk reject is only for a paper not yet sent for review. After review, choose Reject.' })
 
       // Revision-round cap: at most 3 author↔reviewer rounds. After the third,
       // the editor must make a final call — accept or reject.

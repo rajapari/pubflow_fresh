@@ -35,6 +35,13 @@ describe('OBS-46: the revision-round limit in the decision list', () => {
     expect(last).toContain('ACCEPT')
     // Without a round, the stage alone decides (as before).
     expect(decisionsAt(journal, 'REVISED')).toContain('MAJOR_REVISION')
+    // After the last round: accept or reject, nothing else.
+    expect(last.sort()).toEqual(['ACCEPT', 'REJECT'])
+  })
+
+  it('offers a desk reject only before review', () => {
+    expect(decisionsAt(journal, 'DESK_REVIEW')).toContain('DESK_REJECT')
+    for (const status of ['PEER_REVIEW', 'REVISED']) expect(decisionsAt(journal, status)).not.toContain('DESK_REJECT')
   })
 })
 

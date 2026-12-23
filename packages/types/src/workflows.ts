@@ -614,6 +614,11 @@ export function findMove(def: WorkflowDefinition, from: string, to: string, acti
  *  editor makes a final decision. */
 export const MAX_REVISION_ROUNDS = 3
 
+/** A desk reject is a rejection without review, so it is offered only
+ *  before review starts (decided 2026-12-23). After review the editor
+ *  rejects; both lead to Rejected. */
+export const DESK_REJECT_STAGES: readonly string[] = ['SUBMITTED', 'DESK_REVIEW']
+
 /** The decisions an editor can record at this stage, in the workflow's
  *  order (at a journal's desk review there is no acceptance). Given the
  *  paper's revision round, revisions drop out once the rounds are used up
@@ -621,7 +626,9 @@ export const MAX_REVISION_ROUNDS = 3
 export function decisionsAt(def: WorkflowDefinition, status: string, revisionRound?: number): EditorialDecisionKey[] {
   const capped = revisionRound !== undefined && revisionRound >= MAX_REVISION_ROUNDS
   return (Object.entries(def.decisions) as Array<[EditorialDecisionKey, string | undefined]>)
-    .filter(([, to]) => to && findMove(def, status, to, 'decision') && !(capped && to === 'REVISION_REQUIRED'))
+    .filter(([d, to]) => to && findMove(def, status, to, 'decision')
+      && !(capped && to === 'REVISION_REQUIRED')
+      && (d !== 'DESK_REJECT' || DESK_REJECT_STAGES.includes(status)))
     .map(([d]) => d)
 }
 
