@@ -4,7 +4,7 @@ import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES, isProductionManager, workflowFor } from '@pubflow/types'
-import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertPrintPreflightPassed, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
+import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
 export const proofReviewRouter = router({
@@ -191,7 +191,7 @@ export const proofReviewRouter = router({
       // copy editor starts copy editing), so the decision below always lands
       // on a paper that is actually in PROOF_REVIEW.
       if (submission.status === 'TYPESETTING') {
-        await assertPrintPreflightPassed(ctx.prisma, input.submissionId)
+        await assertReadyForProof(ctx.prisma, input.submissionId)
         await ctx.prisma.submission.update({
           where: { id: input.submissionId },
           data: {
@@ -455,7 +455,18 @@ export const proofReviewRouter = router({
         pdfUrl = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, review.output.minioKey, 3600)
       }
 
-      return { review, pdfUrl, role: { isAuthor, isReviewer, isEditor } }
+      // DEF-20: the last "apply corrections" run, so a failure in the
+      // worker is seen by the people who asked for it.
+      const lastApplyRow = isEditor ? await ctx.prisma.auditEvent.findFirst({
+        where: { submissionId: review.submissionId, action: 'job', tool: { endsWith: '/CORRECTION_APPLY' } },
+        orderBy: { createdAt: 'desc' },
+        select: { ok: true, error: true, createdAt: true },
+      }) : null
+      const lastApply = lastApplyRow
+        ? { ok: lastApplyRow.ok, at: lastApplyRow.createdAt, error: lastApplyRow.ok ? null : 'The correction bot stopped with an error. Try again; if it fails again, the corrections must be made by hand.' }
+        : null
+
+      return { review, pdfUrl, role: { isAuthor, isReviewer, isEditor }, lastApply }
     }),
 
   // Raise a query on the proof (copyeditor/typesetter/editor).

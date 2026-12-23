@@ -154,7 +154,8 @@ export default function AuditLogPage() {
                   )}
                 </td>
                 <td className="px-4 py-2.5">
-                  {actionLabel(e.action)}
+                  {/* DEF-20: a job that failed doesn't read "Ran". */}
+                  {e.action === 'job' && !e.ok ? 'Failed to run' : actionLabel(e.action)}
                   {!e.ok && <p className="text-xs text-red-700">{e.error ?? 'Failed'}</p>}
                 </td>
                 <td className="max-w-[16rem] px-4 py-2.5 text-xs">

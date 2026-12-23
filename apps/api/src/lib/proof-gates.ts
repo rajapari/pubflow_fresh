@@ -44,6 +44,34 @@ export async function assertPrintPreflightPassed(db: Db, submissionId: string): 
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'Preflight check failed for the print PDF — fix the reported issues and re-run typesetting before moving to proof review.' })
 }
 
+/** Before a paper goes (back) to proof review (DEF-14, DEF-21): there is a
+ *  typeset PDF, it was made after the manuscript last changed, no accepted
+ *  correction is still waiting to be applied, and the print PDF passed
+ *  preflight. A paper used to go back to Proof Review with its corrections
+ *  unapplied and the old PDF. */
+export async function assertReadyForProof(db: Db, submissionId: string): Promise<void> {
+  const pending = await unappliedCorrections(db, submissionId)
+  if (pending)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `${pending} accepted correction${pending === 1 ? ' is' : 's are'} not applied yet. Apply them from the proof workbench (or reject them), then typeset again.` })
+  const pdf = await db.output.findFirst({
+    where: { submissionId, status: 'COMPLETED', format: { in: [...PDF_OUTPUT_FORMATS] } },
+    orderBy: [{ generatedAt: 'desc' }, { createdAt: 'desc' }],
+    select: { generatedAt: true, createdAt: true },
+  })
+  if (!pdf)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: 'There is no typeset PDF to proof yet. Typeset the paper first.' })
+  const manuscript = await db.manuscript.findFirst({
+    // (`not` alone would also skip rows with no source recorded.)
+    where: { submissionId, isLatest: true, OR: [{ source: null }, { source: { not: 'snapshot' } }] },
+    orderBy: { uploadedAt: 'desc' },
+    select: { version: true, uploadedAt: true },
+  })
+  const made = pdf.generatedAt ?? pdf.createdAt
+  if (manuscript && manuscript.uploadedAt > made)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `The manuscript changed (version ${manuscript.version}) after the last PDF was made. Typeset it again before sending it to proof.` })
+  await assertPrintPreflightPassed(db, submissionId)
+}
+
 const VALIDATED_FORMATS = ['JATS_XML', 'EPUB'] as const
 const FORMAT_NAME: Record<string, string> = { JATS_XML: 'JATS XML', EPUB: 'EPUB' }
 

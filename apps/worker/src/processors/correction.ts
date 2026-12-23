@@ -94,7 +94,7 @@ export async function correctionProcessor(job: Job) {
   // a second, blocked run simply re-reads state after the first commits and
   // (correctly) finds nothing left to do.
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${submissionId}))`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${submissionId}))`
 
     const corrections = await tx.proofCorrection.findMany({
       where: { submissionId, status: 'ACCEPTED' },

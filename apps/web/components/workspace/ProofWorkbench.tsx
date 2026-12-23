@@ -9,6 +9,7 @@ import { trpc } from '@/lib/trpc-client'
 import { Button } from '@/components/ui/Form'
 import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { toast } from 'sonner'
+import { formatDate } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { isProductionManager } from '@pubflow/types'
 import { labelFor } from '@/lib/utils'
@@ -238,6 +239,11 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                       {corrections.filter((c: any) => c.status === 'ACCEPTED').length} accepted correction(s) are not in the text yet.
                       Applying them makes a new manuscript version; any the bot can&apos;t place exactly stay accepted for you to make by hand.
                     </p>
+                    {data.lastApply && !data.lastApply.ok && (
+                      <p className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-red-800" role="alert">
+                        The last attempt to apply them failed ({formatDate(data.lastApply.at)}). {data.lastApply.error}
+                      </p>
+                    )}
                     <Button
                       onClick={async () => {
                         try {

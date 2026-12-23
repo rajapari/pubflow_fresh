@@ -39,11 +39,11 @@ function makePrintOutput(preflightReport: unknown, overrides: Partial<{ status: 
 }
 
 describe('preflight gate on advanceStatus → PROOF_REVIEW', () => {
-  it('no PDF_PRINT output at all: not blocked', async () => {
-    const updated = await editor.submission.advanceStatus({
+  // DEF-14: there must be something to proof.
+  it('no PDF at all: blocked', async () => {
+    await expect(editor.submission.advanceStatus({
       submissionId: fx.submissionId, toStatus: 'PROOF_REVIEW',
-    })
-    expect(updated.status).toBe('PROOF_REVIEW')
+    })).rejects.toThrow(/no typeset PDF/)
   })
 
   it('preflightReport.status "pass": allowed through', async () => {
@@ -83,12 +83,11 @@ describe('preflight gate on advanceStatus → PROOF_REVIEW', () => {
     })).rejects.toThrow(/has not completed yet/i)
   })
 
-  it('a non-COMPLETED PDF_PRINT output (typesetting itself failed) is ignored by the gate', async () => {
+  it('a non-COMPLETED PDF_PRINT output (typesetting itself failed) is not a PDF to proof', async () => {
     await makePrintOutput(null, { status: 'FAILED' })
-    const updated = await editor.submission.advanceStatus({
+    await expect(editor.submission.advanceStatus({
       submissionId: fx.submissionId, toStatus: 'PROOF_REVIEW',
-    })
-    expect(updated.status).toBe('PROOF_REVIEW')
+    })).rejects.toThrow(/no typeset PDF/)
   })
 
   it('uses the most recently created COMPLETED PDF_PRINT output, not an older one', async () => {
