@@ -48,4 +48,23 @@ describe('correctionProcessor', () => {
     expect(left.status).toBe('ACCEPTED')
     expect(left.note).toMatch(/apply manually/)
   })
+
+  it('rebuilds the content master from the corrected manuscript (OBS-39)', async () => {
+    await prisma.submission.update({ where: { id: fx.submissionId }, data: { status: 'PROOF_REVIEW' } })
+    await prisma.contentMaster.create({ data: { submissionId: fx.submissionId, kind: 'JATS', status: 'COMPLETED', source: 'manuscript' } })
+    const key = `${fx.tenantId}/${fx.submissionId}/proofed-r7-${Date.now()}.docx`
+    await uploadFixture(key, docx(['Results were good.']))
+    const last = await prisma.manuscript.findFirstOrThrow({ where: { submissionId: fx.submissionId, isLatest: true } })
+    await prisma.manuscript.update({ where: { id: last.id }, data: { isLatest: false } })
+    await prisma.manuscript.create({
+      data: { submissionId: fx.submissionId, version: last.version + 1, isLatest: true, format: 'DOCX', minioKey: key, minioPath: key, fileSizeBytes: 100, uploadedById: fx.authorId },
+    })
+    const round = await prisma.proofReview.create({ data: { submissionId: fx.submissionId, reviewerId: fx.proofReaderId } })
+    await prisma.proofCorrection.create({ data: { proofReviewId: round.id, submissionId: fx.submissionId, markedById: fx.proofReaderId, kind: 'REPLACE', targetText: 'good', newText: 'strong', status: 'ACCEPTED' } })
+
+    const result = await correctionProcessor({ data: { type: 'CORRECTION_APPLY', submissionId: fx.submissionId, requestedById: fx.editorId } } as Job)
+    expect(result.newVersion).toBe(last.version + 2)
+    const rebuilt = await prisma.contentMaster.findFirst({ where: { submissionId: fx.submissionId, status: 'QUEUED' } })
+    expect(rebuilt?.note).toBe('Rebuilt from the corrected manuscript')
+  })
 })

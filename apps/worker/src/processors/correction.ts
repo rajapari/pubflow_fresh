@@ -15,7 +15,9 @@
 // immutable), APPLIED flags, a WorkflowLog entry, and a notification nudge to
 // re-run typesetting.
 import { Job } from 'bullmq'
-import { CorrectionApplyJobSchema } from '@pubflow/types'
+import { Queue } from 'bullmq'
+import { CorrectionApplyJobSchema, MASTER_OUTPUTS, QUEUES, masterFormat, masterKindFor, mastersOpenAt } from '@pubflow/types'
+import { getConnection } from '../lib/redis-connection.js'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
 import { readZip, writeZip, crc32, encodeXml, collectTextNodes } from '../lib/docx.js'
@@ -81,6 +83,27 @@ export function correctionEdit(c: { kind: string; targetText: string | null; new
   return { manual: `${c.kind} corrections are positional; apply manually` }
 }
 
+let contentQueue: Queue | null = null
+
+/** OBS-39: the corrected manuscript is a new version, so the content
+ *  master is rebuilt from it (and the drafts made again), as for any new
+ *  version once a master exists. */
+async function rebuildMaster(submissionId: string, requestedById: string): Promise<void> {
+  const sub = await prisma.submission.findUnique({ where: { id: submissionId }, select: { status: true, workflowKey: true } })
+  const key = sub?.workflowKey ?? 'journal-article'
+  const kind = masterKindFor(key)
+  if (!sub || !kind || kind === 'assembled' || !mastersOpenAt(key, sub.status)) return
+  const exists = await prisma.contentMaster.findFirst({ where: { submissionId, status: { in: ['QUEUED', 'PROCESSING', 'COMPLETED'] } }, select: { id: true } })
+  if (!exists) return
+  const row = await prisma.contentMaster.create({
+    data: { submissionId, kind: masterFormat(kind), status: 'QUEUED', source: 'manuscript', note: 'Rebuilt from the corrected manuscript' },
+  })
+  contentQueue ??= new Queue(QUEUES.CONTENT, { connection: getConnection() })
+  await contentQueue.add('content-master', {
+    type: 'CONTENT', submissionId, masterId: row.id, action: 'build', generate: [...MASTER_OUTPUTS], requestedById,
+  }, { attempts: 2, backoff: { type: 'exponential', delay: 10_000 } })
+}
+
 export async function correctionProcessor(job: Job) {
   const data = CorrectionApplyJobSchema.parse(job.data)
   const { submissionId, requestedById } = data
@@ -93,7 +116,7 @@ export async function correctionProcessor(job: Job) {
   // for the same submission and auto-releases when the transaction ends, so
   // a second, blocked run simply re-reads state after the first commits and
   // (correctly) finds nothing left to do.
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${submissionId}))`
 
     const corrections = await tx.proofCorrection.findMany({
@@ -208,4 +231,6 @@ export async function correctionProcessor(job: Job) {
 
     return { applied: applied.length, manual: manual.length, newVersion: applied.length > 0 ? manuscript.version + 1 : undefined }
   }, { timeout: 120_000, maxWait: 30_000 })
+  if (result.newVersion) await rebuildMaster(submissionId, requestedById)
+  return result
 }
