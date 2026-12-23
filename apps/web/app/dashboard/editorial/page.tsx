@@ -11,6 +11,8 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
+import { NoAccess } from '@/components/ui/NoAccess'
+import { EDITORIAL_PAGE_ROLES } from '@/components/layout/Sidebar'
 import { hasMinRole, isEditorialStaff, workflowFor, decisionsAt, stageOf, nextAdvance, takesDecision, MAX_REVISION_ROUNDS, type UserRole } from '@pubflow/types'
 
 const TABS = [
@@ -49,7 +51,16 @@ interface DecisionModal {
   revisionRound: number
 }
 
+// OBS-47: the page opened by its address for roles without it in their menu.
+// The server still refuses their actions; this just doesn't offer them.
 export default function EditorialPage() {
+  const { user, ready } = useAuth()
+  if (!ready || !user) return null
+  if (!EDITORIAL_PAGE_ROLES.includes(user.role)) return <NoAccess />
+  return <EditorialDesk />
+}
+
+function EditorialDesk() {
   const { user } = useAuth()
   // submission.makeDecision is a chiefEditorProcedure (rank >= EDITOR_IN_CHIEF)
   // — SECTION_EDITOR has nav access to this page but would get a FORBIDDEN

@@ -8,6 +8,8 @@ import { useAuth } from '@/hooks/useAuth'
 // Roles that have no submission list (finance, marketing, board, readers)
 // get the areas built for them instead.
 const NO_SUBMISSIONS = ['FINANCE_MANAGER','MARKETING_MANAGER','BOARD_MEMBER','READER']
+// Who gets the Editorial page. The page itself checks the same list (OBS-47).
+export const EDITORIAL_PAGE_ROLES = ['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR','PROJECT_EDITOR']
 const PROD = ['SUPER_ADMIN','EDITOR_IN_CHIEF','PRODUCTION_EDITOR','VENDOR_MANAGER','PUBLISHER_MANAGER','PROJECT_EDITOR']
 // Book roles that hand out the roles below them (X5).
 const BOOK_ASSIGNERS = ['SUPER_ADMIN','EDITOR_IN_CHIEF','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR','PROJECT_EDITOR']
@@ -26,7 +28,7 @@ const NAV: NavItem[] = [
   // queue's actions never pass for a reviewer. Production editors and vendor
   // project managers see only the Production tab there; managing and guest
   // editors only the peer-review tabs (guest editors: their special issue).
-  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PRODUCTION_EDITOR','VENDOR_MANAGER','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR','PROJECT_EDITOR'] },
+  { label:'Editorial',    href:'/dashboard/editorial',    icon:Users,           roles:EDITORIAL_PAGE_ROLES },
   { label:'Reviews',      href:'/dashboard/reviews',      icon:MessageSquare,   roles:['SUPER_ADMIN','EDITOR_IN_CHIEF','SECTION_EDITOR','MANAGING_EDITOR','GUEST_EDITOR','PEER_REVIEWER','PUBLISHER_MANAGER','ACQUISITIONS_EDITOR','VOLUME_EDITOR'] },
   { label:'Copy Editing', href:'/dashboard/copyediting',  icon:PenLine,         roles:[...PROD,'SECTION_EDITOR','COPY_EDITOR'] },
   { label:'Artwork',      href:'/dashboard/artwork',       icon:Image,           roles:[...PROD,'ARTWORK_EDITOR'] },
