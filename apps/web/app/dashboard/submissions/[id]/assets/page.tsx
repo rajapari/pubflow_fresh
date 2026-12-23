@@ -8,7 +8,7 @@ import { acceptedAssetMimeTypes } from '@pubflow/types'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
-import { AltText, AssetReasons, VectorPdf, approveWarning } from '@/components/ui/AssetReasons'
+import { AltText, AssetReasons, FigureDetailsEditor, VectorPdf, approveWarning } from '@/components/ui/AssetReasons'
 import { Loader, AlertCircle, CheckCircle, X } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useConfirm, usePrompt } from '@/components/ui/ConfirmDialog'
@@ -197,6 +197,9 @@ export default function AssetsPage() {
                       </p>
                     )}
                     <AltText asset={asset} />
+                    {(isAssetEditor || asset.uploadedBy?.id === user?.id) && (
+                      <FigureDetailsEditor asset={asset} onSaved={() => assetsQuery.refetch()} />
+                    )}
                     {asset.metadata?.vector?.pdfKey && <VectorPdf assetId={asset.id} />}
                     <div className="flex gap-4 text-xs text-gray-500 mt-2">
                       <span>Size: {(asset.fileSizeBytes / 1024 / 1024).toFixed(2)} MB</span>

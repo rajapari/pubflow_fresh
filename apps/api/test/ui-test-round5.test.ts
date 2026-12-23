@@ -105,6 +105,8 @@ describe('replacement artwork (OBS-25)', () => {
     await author.asset.confirmUpload({ submissionId: sub.id, assetId: asset.id, minioKey: key, filename: 'fig01-v2.png', mimeType: 'image/png', fileSizeBytes: png.length, assetType: 'FIGURE' })
     const after = await prisma.asset.findUniqueOrThrow({ where: { id: asset.id } })
     expect(after).toMatchObject({ figureLabel: 'Figure 1', altText: 'Bar chart of yields', status: 'PENDING', minioKey: key })
+    // OBS-42 (round 8): the kept caption and alt text are flagged for a check.
+    expect(after.metadata).toMatchObject({ captionCheck: { previousFile: expect.any(String) } })
     const told = (await emailsAbout(sub.id)).find(e => e.template === 'ARTWORK_REPLACED')!
     expect(told.to).toContain(artworkEditor.email)
     expect(told.data['figure']).toBe('Figure 1')

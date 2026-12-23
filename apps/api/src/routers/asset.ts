@@ -230,7 +230,11 @@ export const assetRouter = router({
           reviewedAt: null,
           reviewedById: null,
           minioKeyProcessed: null,
-          metadata: qaNote,
+          // OBS-42: the caption and alt text were written for the old file.
+          // Flagged until someone checks them (approve or updateDetails).
+          metadata: existing
+            ? { ...qaNote, captionCheck: { replacedAt: new Date().toISOString(), previousFile: existing.filename } }
+            : qaNote,
         },
       })
 
@@ -324,7 +328,41 @@ export const assetRouter = router({
           // Recorded so the image-check bot can't undo it on a later run.
           reviewedAt: new Date(),
           reviewedById: ctx.user.id,
-          metadata: metadataWithout(existing.metadata, 'qa', 'rejectionReason', 'rejectedAt'),
+          // Approving confirms the caption check too: the page asks first.
+          metadata: metadataWithout(existing.metadata, 'qa', 'rejectionReason', 'rejectedAt', 'captionCheck'),
+        },
+      })
+    }),
+
+  // OBS-42: correct a figure's label, caption or alt text — say, after a
+  // replacement file the old caption no longer fits. There was no way to
+  // change them once uploaded. Artwork staff, or the paper's author until
+  // publication. Saving also clears the "check the caption" flag.
+  updateDetails: protectedProcedure
+    .input(z.object({
+      id: z.string().uuid(),
+      figureLabel: z.string().max(100).optional(),
+      caption: z.string().max(5000).optional(),
+      altText: z.string().max(2000).optional(),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      const asset = await ctx.prisma.asset.findFirst({
+        where: { id: input.id, submission: { tenantId: ctx.user.tenantId } },
+        include: { submission: { select: { authorId: true, status: true } } },
+      })
+      if (!asset) throw new TRPCError({ code: 'NOT_FOUND' })
+      const editor = ASSET_EDITOR_ROLES.includes(ctx.user.role)
+      const author = asset.submission.authorId === ctx.user.id
+      if (!editor && !author)
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only artwork staff or the author change a figure’s details' })
+      if (asset.submission.status === 'PUBLISHED')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The article is published: a change now needs a correction notice.' })
+      const clean = (v: string | undefined) => (v === undefined ? undefined : v.trim() || null)
+      return ctx.prisma.asset.update({
+        where: { id: asset.id },
+        data: {
+          figureLabel: clean(input.figureLabel), caption: clean(input.caption), altText: clean(input.altText),
+          metadata: metadataWithout(asset.metadata, 'captionCheck'),
         },
       })
     }),
