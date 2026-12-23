@@ -13,7 +13,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
 import { NoAccess } from '@/components/ui/NoAccess'
 import { EDITORIAL_PAGE_ROLES } from '@/components/layout/Sidebar'
-import { hasMinRole, isEditorialStaff, workflowFor, decisionsAt, stageOf, nextAdvance, takesDecision, MAX_REVISION_ROUNDS, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, workflowFor, decisionsAt, stageOf, nextAdvance, takesDecision, MAX_REVISION_ROUNDS, DESK_REJECT_STAGES, type UserRole } from '@pubflow/types'
 
 const TABS = [
   // Books (X4): contracted books in their editing rounds, or waiting for
@@ -681,13 +681,16 @@ Assign this reviewer anyway?`,
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label htmlFor="decision-notes" className="block text-sm font-medium text-gray-700">Letter to the author</label>
-                <button
-                  type="button" onClick={draftLetter} disabled={!decision || draftLetterM.isPending}
-                  className="text-xs font-medium text-brand-600 hover:text-brand-700 disabled:text-gray-400"
-                  title={decision ? undefined : 'Choose a decision first'}
-                >
-                  {draftLetterM.isPending ? 'Drafting…' : 'Draft from the reviews'}
-                </button>
+                {/* OBS-52: before review there are no reviews to draft from. */}
+                {!DESK_REJECT_STAGES.includes(decisionModal.currentStatus) && (
+                  <button
+                    type="button" onClick={draftLetter} disabled={!decision || draftLetterM.isPending}
+                    className="text-xs font-medium text-brand-600 hover:text-brand-700 disabled:text-gray-400"
+                    title={decision ? undefined : 'Choose a decision first'}
+                  >
+                    {draftLetterM.isPending ? 'Drafting…' : 'Draft from the reviews'}
+                  </button>
+                )}
               </div>
               <textarea
                 id="decision-notes"

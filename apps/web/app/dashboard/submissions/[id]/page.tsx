@@ -649,7 +649,8 @@ export default function SubmissionDetailPage() {
           </div>
         )}
 
-        {((sub.status === 'REVISION_REQUIRED' && (isAuthor || coAuthorEdits)) || (isDraft && coAuthorEdits)) && (
+        {/* OBS-51: the author of a draft can upload too (only a co-author with edit access could). */}
+        {(['REVISION_REQUIRED', 'DRAFT'].includes(sub.status) && (isAuthor || coAuthorEdits)) && (
           <div className="bg-white rounded-lg p-6 shadow">
             <h3 className="text-lg font-semibold mb-4">{isDraft ? 'Upload Manuscript' : 'Upload Revised Manuscript'}</h3>
             <FileUpload submissionId={sub.id} onUploadComplete={async () => { await handleUploadComplete() }} />
