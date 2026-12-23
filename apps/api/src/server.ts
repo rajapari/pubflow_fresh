@@ -4,6 +4,7 @@ import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import multipart from '@fastify/multipart'
 import sensible from '@fastify/sensible'
+import { trustProxySetting, rateLimitKey, jwtVerifier, RATE_LIMIT_MAX } from './lib/rate-limit.js'
 import { initSentry, sentryEnabled, registerSentryErrorHandler, captureException } from './lib/sentry.js'
 import { authPlugin } from './plugins/auth.js'
 import { onlyofficeCheckPlugin } from './plugins/onlyoffice-check.js'
@@ -44,7 +45,8 @@ export async function buildServer() {
         }
       } : {})
     },
-    trustProxy: true,
+    // Only private-network proxies may name the client address (OBS-48).
+    trustProxy: trustProxySetting(),
   })
 
   // Register sensible (adds httpErrors used in auth plugin)
@@ -64,7 +66,8 @@ export async function buildServer() {
     origin: process.env.APP_URL ?? 'http://localhost:3000',
     credentials: true,
   })
-  await app.register(rateLimit, { max: 200, timeWindow: '1 minute' })
+  // Per signed-in user, else per address (OBS-48).
+  await app.register(rateLimit, { max: RATE_LIMIT_MAX, timeWindow: '1 minute', keyGenerator: req => rateLimitKey(req, jwtVerifier) })
   await app.register(multipart, {
     limits: { fileSize: 500 * 1024 * 1024 }, // 500MB
   })
