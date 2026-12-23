@@ -64,7 +64,7 @@ describe('before proof review (DEF-14, DEF-21)', () => {
     await pdf(sub.id, new Date(Date.now() - 60_000))
     await manuscript(sub.id, 3, new Date())
     await expect(editor.proofReview.assign({ submissionId: sub.id, reviewerId: fx.proofReaderId }))
-      .rejects.toThrow(/changed \(version 3\) after the last PDF/)
+      .rejects.toThrow(/changed \(version 3\) after (the last|this) PDF/)
     await pdf(sub.id, new Date(Date.now() + 1000))
     await editor.proofReview.assign({ submissionId: sub.id, reviewerId: fx.proofReaderId })
     expect((await prisma.submission.findUniqueOrThrow({ where: { id: sub.id } })).status).toBe('PROOF_REVIEW')

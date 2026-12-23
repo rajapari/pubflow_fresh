@@ -4,7 +4,7 @@ import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
 import { QUEUES, isProductionManager, workflowFor } from '@pubflow/types'
-import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, correctionsConflict, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
+import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, correctionsConflict, moveOpenRoundsToNewestPdf, pdfOutdatedBy, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
 export const proofReviewRouter = router({
@@ -34,6 +34,7 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to view proof reviews for this submission' })
       }
 
+      await moveOpenRoundsToNewestPdf(ctx.prisma, input.submissionId)
       const reviews = await ctx.prisma.proofReview.findMany({
         where: { submissionId: input.submissionId },
         include: {
@@ -190,8 +191,11 @@ export const proofReviewRouter = router({
       // Assigning a proofreader starts the proof-review stage (as assigning a
       // copy editor starts copy editing), so the decision below always lands
       // on a paper that is actually in PROOF_REVIEW.
+      // DEF-21: checked whatever the stage. A reviewer added while the paper
+      // was already in proof review used to get a PDF made before the
+      // corrections.
+      await assertReadyForProof(ctx.prisma, input.submissionId, proofOutput.id)
       if (submission.status === 'TYPESETTING') {
-        await assertReadyForProof(ctx.prisma, input.submissionId)
         await ctx.prisma.submission.update({
           where: { id: input.submissionId },
           data: {
@@ -266,8 +270,10 @@ export const proofReviewRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      const first = await ctx.prisma.proofReview.findUniqueOrThrow({ where: { id: input.id }, select: { submissionId: true } })
+      await moveOpenRoundsToNewestPdf(ctx.prisma, first.submissionId)
       const review = await ctx.prisma.proofReview.findUniqueOrThrow({
-        where: { id: input.id },
+        where: { id: input.id }, include: { output: { select: { generatedAt: true, createdAt: true } } },
       })
 
       // Only the assigned reviewer can submit
@@ -286,6 +292,12 @@ export const proofReviewRouter = router({
           code: 'BAD_REQUEST',
           message: 'Cannot approve — no typeset output is linked to this proof review.',
         })
+      }
+      // DEF-21: a PDF made before the manuscript last changed can't be
+      // approved; asking for corrections to it is still fine.
+      if (input.status === 'APPROVED' && review.output) {
+        const stale = await pdfOutdatedBy(ctx.prisma, review.submissionId, review.output.generatedAt ?? review.output.createdAt)
+        if (stale) throw new TRPCError({ code: 'BAD_REQUEST', message: `This PDF is out of date: manuscript version ${stale} was made after it. Once the paper is typeset again, this proof moves to the new PDF.` })
       }
 
       // The review's status *is* the decision. It used to be overwritten with
@@ -431,7 +443,7 @@ export const proofReviewRouter = router({
       const review = await ctx.prisma.proofReview.findUniqueOrThrow({
         where: { id: input.proofReviewId },
         include: {
-          submission: { select: { id: true, title: true, status: true, authorId: true, tenantId: true } },
+          submission: { select: { id: true, title: true, status: true, authorId: true, tenantId: true, abstract: true, keywords: true, coAuthors: true, author: { select: { firstName: true, lastName: true } } } },
           reviewer:   { select: { id: true, email: true, firstName: true, lastName: true } },
           output:     true,
           queries:     { orderBy: { createdAt: 'asc' } },
@@ -449,6 +461,12 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized for this proof' })
       if (review.submission.tenantId !== ctx.user.tenantId)
         throw new TRPCError({ code: 'FORBIDDEN' })
+
+      // DEF-21: an open round shows the newest PDF of its kind.
+      await moveOpenRoundsToNewestPdf(ctx.prisma, review.submissionId)
+      const current = await ctx.prisma.proofReview.findUniqueOrThrow({ where: { id: review.id }, select: { output: true } })
+      review.output = current.output
+      if (review.outputId !== current.output?.id) review.outputId = current.output?.id ?? null
 
       let pdfUrl: string | null = null
       if (review.output?.minioKey) {
@@ -484,7 +502,27 @@ export const proofReviewRouter = router({
         }
       }
 
-      return { review, pdfUrl, role: { isAuthor, isReviewer, isEditor }, lastApply, conflicts }
+      // OBS-38: the title, abstract, keywords and author names in the
+      // typeset files come from the submission record, not the manuscript:
+      // a correction to them must be made there too.
+      const sub = review.submission
+      const names = [
+        [sub.author?.firstName, sub.author?.lastName].filter(Boolean).join(' '),
+        ...(Array.isArray(sub.coAuthors) ? (sub.coAuthors as Array<{ name?: string }>).map(c => c?.name ?? '') : []),
+      ].filter(Boolean)
+      const recordFields: Record<string, string> = {}
+      for (const c of review.corrections) {
+        const t = c.targetText?.trim()
+        if (!t || t.length < 3) continue
+        const field = sub.title.includes(t) ? 'title'
+          : sub.abstract?.includes(t) ? 'abstract'
+          : sub.keywords.some(k => k.includes(t)) ? 'keywords'
+          : names.some(n => n.includes(t)) ? 'author names' : null
+        if (field) recordFields[c.id] = field
+      }
+      const { abstract: _a, keywords: _k, coAuthors: _c, author: _au, ...submissionOut } = sub
+
+      return { review: { ...review, submission: submissionOut }, pdfUrl, role: { isAuthor, isReviewer, isEditor }, lastApply, conflicts, recordFields }
     }),
 
   // Raise a query on the proof (copyeditor/typesetter/editor).
@@ -663,6 +701,46 @@ export const proofReviewRouter = router({
           resolvedAt:   new Date(),
         },
       })
+    }),
+
+  // OBS-38: the title, abstract and keywords in the typeset files come from
+  // the submission record. An accepted correction to them is made there
+  // too, by production staff (W15 brings a full details editor).
+  applyToRecord: protectedProcedure
+    .input(z.object({ correctionId: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      if (!isProductionManager(ctx.user.role) || ctx.user.vendorId)
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the publisher’s production staff change the submission record' })
+      const c = await ctx.prisma.proofCorrection.findFirst({
+        where: { id: input.correctionId, proofReview: { submission: { tenantId: ctx.user.tenantId } } },
+        include: { proofReview: { include: { submission: { select: { id: true, title: true, abstract: true, keywords: true, status: true } } } } },
+      })
+      if (!c) throw new TRPCError({ code: 'NOT_FOUND' })
+      if (!['ACCEPTED', 'APPLIED'].includes(c.status))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Accept the correction first.' })
+      const sub = c.proofReview.submission
+      if (sub.status === 'PUBLISHED') throw new TRPCError({ code: 'BAD_REQUEST', message: 'The article is published: a change now needs a correction notice.' })
+      const target = c.targetText?.trim()
+      if (!target || !['REPLACE', 'DELETE', 'INSERT'].includes(c.kind) || (c.kind !== 'DELETE' && !c.newText))
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only a replacement, deletion or insertion with its text can be made in the record.' })
+      const replacement = c.kind === 'DELETE' ? '' : c.kind === 'INSERT' ? target + c.newText : c.newText!
+      const once = (text: string) => text.split(target).length === 2
+      const swap = (text: string) => text.replace(target, () => replacement).replace(/\s{2,}/g, ' ').trim()
+      let field: 'title' | 'abstract' | 'keywords'
+      const data: { title?: string; abstract?: string; keywords?: string[] } = {}
+      if (once(sub.title)) { field = 'title'; data.title = swap(sub.title) }
+      else if (sub.abstract && once(sub.abstract)) { field = 'abstract'; data.abstract = swap(sub.abstract) }
+      else if (sub.keywords.filter(k => k.includes(target)).length === 1) {
+        field = 'keywords'; data.keywords = sub.keywords.map(k => (k.includes(target) ? swap(k) : k)).filter(Boolean)
+      } else throw new TRPCError({ code: 'BAD_REQUEST', message: `“${target}” isn’t found exactly once in the title, abstract or keywords.` })
+      await ctx.prisma.submission.update({
+        where: { id: sub.id },
+        data: { ...data, workflowLogs: { create: {
+          fromStatus: sub.status, toStatus: sub.status, performedBy: ctx.user.id,
+          note: `Proof correction made in the ${field}: “${target}” → “${c.kind === 'DELETE' ? '' : replacement}”`,
+        } } },
+      })
+      return { field }
     }),
 
   // Run the Correction Applier bot: applies every ACCEPTED correction to the

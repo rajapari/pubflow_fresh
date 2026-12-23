@@ -49,27 +49,51 @@ export async function assertPrintPreflightPassed(db: Db, submissionId: string): 
  *  correction is still waiting to be applied, and the print PDF passed
  *  preflight. A paper used to go back to Proof Review with its corrections
  *  unapplied and the old PDF. */
-export async function assertReadyForProof(db: Db, submissionId: string): Promise<void> {
+export async function assertReadyForProof(db: Db, submissionId: string, outputId?: string): Promise<void> {
   const pending = await unappliedCorrections(db, submissionId)
   if (pending)
     throw new TRPCError({ code: 'BAD_REQUEST', message: `${pending} accepted correction${pending === 1 ? ' is' : 's are'} not applied yet. Apply them from the proof workbench (or reject them), then typeset again.` })
+  // The PDF being proofed: the one chosen, else the newest.
   const pdf = await db.output.findFirst({
-    where: { submissionId, status: 'COMPLETED', format: { in: [...PDF_OUTPUT_FORMATS] } },
+    where: { submissionId, status: 'COMPLETED', format: { in: [...PDF_OUTPUT_FORMATS] }, ...(outputId ? { id: outputId } : {}) },
     orderBy: [{ generatedAt: 'desc' }, { createdAt: 'desc' }],
     select: { generatedAt: true, createdAt: true },
   })
   if (!pdf)
     throw new TRPCError({ code: 'BAD_REQUEST', message: 'There is no typeset PDF to proof yet. Typeset the paper first.' })
+  const stale = await pdfOutdatedBy(db, submissionId, pdf.generatedAt ?? pdf.createdAt)
+  if (stale)
+    throw new TRPCError({ code: 'BAD_REQUEST', message: `The manuscript changed (version ${stale}) after this PDF was made. Typeset it again before sending it to proof.` })
+  await assertPrintPreflightPassed(db, submissionId)
+}
+
+/** The version of the manuscript made after a PDF of this date, if any. */
+export async function pdfOutdatedBy(db: Db, submissionId: string, made: Date): Promise<number | null> {
   const manuscript = await db.manuscript.findFirst({
     // (`not` alone would also skip rows with no source recorded.)
     where: { submissionId, isLatest: true, OR: [{ source: null }, { source: { not: 'snapshot' } }] },
     orderBy: { uploadedAt: 'desc' },
     select: { version: true, uploadedAt: true },
   })
-  const made = pdf.generatedAt ?? pdf.createdAt
-  if (manuscript && manuscript.uploadedAt > made)
-    throw new TRPCError({ code: 'BAD_REQUEST', message: `The manuscript changed (version ${manuscript.version}) after the last PDF was made. Typeset it again before sending it to proof.` })
-  await assertPrintPreflightPassed(db, submissionId)
+  return manuscript && manuscript.uploadedAt > made ? manuscript.version : null
+}
+
+/** DEF-21: an open proof round follows the newest PDF of its kind. A round
+ *  used to stay on the PDF it was opened with, so a proofreader approved a
+ *  PDF made before the corrections. */
+export async function moveOpenRoundsToNewestPdf(db: Db, submissionId: string): Promise<void> {
+  const open = await db.proofReview.findMany({
+    where: { submissionId, status: { notIn: [...PROOF_DECIDED_STATUSES] }, outputId: { not: null } },
+    select: { id: true, output: { select: { id: true, format: true } } },
+  })
+  for (const r of open) {
+    if (!r.output) continue
+    const newest = await db.output.findFirst({
+      where: { submissionId, status: 'COMPLETED', format: r.output.format },
+      orderBy: [{ generatedAt: 'desc' }, { createdAt: 'desc' }], select: { id: true },
+    })
+    if (newest && newest.id !== r.output.id) await db.proofReview.update({ where: { id: r.id }, data: { outputId: newest.id } })
+  }
 }
 
 const VALIDATED_FORMATS = ['JATS_XML', 'EPUB'] as const

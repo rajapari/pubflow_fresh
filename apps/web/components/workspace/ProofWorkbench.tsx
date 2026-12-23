@@ -58,6 +58,7 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
   const delCorrM      = trpc.proofReview.deleteCorrection.useMutation()
   const submitM       = trpc.proofReview.submit.useMutation()
   const applyM        = trpc.proofReview.applyCorrections.useMutation()
+  const toRecordM     = trpc.proofReview.applyToRecord.useMutation()
 
   const [tab, setTab] = React.useState<'queries' | 'corrections'>('corrections')
 
@@ -339,6 +340,22 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                       : <p className="text-red-700 line-through">{c.targetText}</p>)}
                     {c.newText && <p className="text-green-700">{c.newText}</p>}
                     {c.note && <p className="mt-1 text-gray-500">{c.note}</p>}
+                    {data.recordFields?.[c.id] && (
+                      <p className="mt-1 rounded bg-sky-50 px-2 py-1 text-xs text-sky-900" role="note">
+                        This text is in the {data.recordFields[c.id]} of the submission record, which the typeset files take it from.
+                        Applying the correction changes the manuscript only, so the record must change too.
+                        {isProductionManager(user?.role) && !user?.vendorId && data.recordFields[c.id] !== 'author names' && ['ACCEPTED', 'APPLIED'].includes(c.status) && (
+                          <button
+                            onClick={async () => {
+                              try { const r = await toRecordM.mutateAsync({ correctionId: c.id }); toast.success(`Changed in the ${r.field}. Typeset again to see it.`); refresh() }
+                              catch (err: any) { toast.error(err.message ?? 'Could not change the record') }
+                            }}
+                            className="ml-1 font-medium text-sky-700 underline"
+                          >Make this change in the submission record too</button>
+                        )}
+                        {data.recordFields[c.id] === 'author names' && ' Author names are changed by the editorial office (a details editor comes with W15).'}
+                      </p>
+                    )}
                     {(data.conflicts?.[c.id] ?? []).map((k: any, i: number) => (
                       <p key={i} className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-800" role="alert">
                         Conflicts with {k.who}&apos;s {k.status === 'ACCEPTED' ? 'accepted' : 'open'} correction: “{k.targetText}”{k.newText ? <> → “{k.newText}”</> : ' deleted'}. Accept only one of them.

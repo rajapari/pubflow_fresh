@@ -109,6 +109,8 @@ describe('proofReview.assign requires a completed output; submit requires one to
       data: {
         submissionId: fx.submissionId, format: 'PDF_PRINT', engine: 'LATEX',
         minioKey: `outputs/${fx.submissionId}/test.pdf`, status: 'COMPLETED', generatedAt: new Date(),
+        // Every assignment now checks the print PDF passed preflight (DEF-21, round 7).
+        preflightReport: { status: 'pass' },
       },
     })
     // The fixture's round 1 is still open, so the new reviewer joins it.
