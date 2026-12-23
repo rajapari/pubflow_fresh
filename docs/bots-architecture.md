@@ -446,6 +446,20 @@ The seed also assigns *Demo Journal of Science* to the vendor, creates the
 special issue with the guest editor, and adds one submitted paper to it that
 lists the co-author.
 
+**A second organisation, Second Demo Press** (`second-demo`), is there to
+check that organisations never see each other's journals, papers or people.
+It has its own journal (*Second Demo Journal of Ecology*), one paper at
+Submitted and one at Copyediting, and these sign-ins:
+
+| Role | Email | Password |
+|------|-------|----------|
+| Editor-in-Chief | editor@second-demo.local | Editor@Second2025! |
+| Production Editor | production@second-demo.local | Production@Second2025! |
+| Author | author@second-demo.local | Author@Second2025! |
+
+`pnpm db:seed` creates it; `pnpm --filter @pubflow/db db:seed:second-org`
+adds it alone, without resetting the first organisation's passwords.
+
 #### What each publishing role can do (built 2026-12-09)
 
 | Role | Can | Cannot |
