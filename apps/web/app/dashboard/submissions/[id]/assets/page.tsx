@@ -3,7 +3,9 @@
 import { useState } from 'react'
 import { useParams } from 'next/navigation'
 import { trpc } from '@/lib/trpc-client'
-import { AssetUpload } from '@/components/ui/AssetUpload'
+import { AssetUpload, detectAssetMime } from '@/components/ui/AssetUpload'
+import { acceptedAssetMimeTypes } from '@pubflow/types'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/Form'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { AltText, AssetReasons, VectorPdf, approveWarning } from '@/components/ui/AssetReasons'
@@ -32,6 +34,29 @@ export default function AssetsPage() {
   const approveMutation = trpc.asset.approve.useMutation()
   const rejectMutation = trpc.asset.reject.useMutation()
   const deleteMutation = trpc.asset.delete.useMutation()
+  const getUrlMutation = trpc.asset.getUploadUrl.useMutation()
+  const confirmMutation = trpc.asset.confirmUpload.useMutation()
+  const [replacing, setReplacing] = useState<string | null>(null)
+
+  // OBS-26: a replacement goes into the same figure, so its label, caption
+  // and alt text stay (removing it and uploading again lost them), and the
+  // artwork editor is told it has come.
+  const handleReplace = async (asset: { id: string; assetType: string }, file: File) => {
+    type AssetType = 'FIGURE' | 'TABLE' | 'SUPPLEMENTARY' | 'GRAPHICAL_ABSTRACT' | 'COVER'
+    const type = asset.assetType as AssetType
+    const mimeType = detectAssetMime(file, acceptedAssetMimeTypes(type))
+    setReplacing(asset.id)
+    try {
+      const { url, minioKey } = await getUrlMutation.mutateAsync({ submissionId, filename: file.name, mimeType, assetType: type })
+      const put = await fetch(url, { method: 'PUT', headers: { 'Content-Type': mimeType }, body: file })
+      if (!put.ok) throw new Error(`Upload failed (HTTP ${put.status})`)
+      await confirmMutation.mutateAsync({ submissionId, assetId: asset.id, minioKey, filename: file.name, mimeType, fileSizeBytes: file.size, assetType: type })
+      toast.success('Replacement uploaded. The artwork editor has been told.')
+      assetsQuery.refetch()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not upload the replacement')
+    } finally { setReplacing(null) }
+  }
 
   const handleApprove = async (asset: { id: string; filename: string; metadata?: unknown }) => {
     const warning = approveWarning(asset)
@@ -211,9 +236,14 @@ export default function AssetsPage() {
                     <div className="space-y-2">
                       <p className="text-sm text-yellow-700 font-medium">Needs revision — see the reasons below</p>
                       {(isAssetEditor || asset.uploadedBy?.id === user?.id) && (
-                        <Button onClick={() => handleDelete(asset.id)} variant="outline" size="sm">
-                          Remove & Re-upload
-                        </Button>
+                        <label className={`inline-flex cursor-pointer items-center rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 ${replacing ? 'pointer-events-none opacity-60' : ''}`}>
+                          {replacing === asset.id ? <Loader className="mr-1 h-4 w-4 animate-spin" /> : null}
+                          Upload a replacement
+                          <input
+                            type="file" className="sr-only"
+                            onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handleReplace(asset, f) }}
+                          />
+                        </label>
                       )}
                     </div>
                   )}

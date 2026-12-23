@@ -23,7 +23,8 @@ export async function notifyRole(
   queues: Queues,
   submissionId: string,
   roles: string[],
-  template: 'COPYEDIT_READY' | 'PROOF_READY' | 'ARTWORK_READY' | 'TYPESETTING_READY' | 'PROOF_APPROVED',
+  template: 'COPYEDIT_READY' | 'PROOF_READY' | 'ARTWORK_READY' | 'TYPESETTING_READY' | 'PROOF_APPROVED' | 'ARTWORK_REPLACED',
+  extra: Record<string, string> = {},
 ): Promise<void> {
   const sub = await prisma.submission.findUnique({
     where: { id: submissionId },
@@ -43,7 +44,7 @@ export async function notifyRole(
     type: 'NOTIFICATION',
     to: staff.map(s => s.email),
     template,
-    data: { submissionId, title: sub.title },
+    data: { ...extra, submissionId, title: sub.title },
   })
 }
 

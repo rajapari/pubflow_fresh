@@ -12,6 +12,7 @@
 //   - a paragraph whose variables are all filled in is shown; a paragraph
 //     using an empty variable is left out (e.g. "Reason: {{reason}}")
 //   - list variables (marked as lists below) go on a line of their own
+import { articleUrl } from './public-url.js'
 
 export const EMAIL_TEMPLATE_KEYS = [
   'USER_INVITED',
@@ -20,7 +21,7 @@ export const EMAIL_TEMPLATE_KEYS = [
   'DECISION_MADE', 'REVISION_REQUESTED', 'REVISION_RECEIVED', 'REVISION_ACKNOWLEDGED',
   'COPYEDIT_READY', 'COPY_EDIT_ASSIGNED', 'COPYEDIT_SUBMITTED', 'AUTHOR_QUERIES', 'AUTHOR_QUERIES_ANSWERED',
   'MANUSCRIPT_VERSION_PROPOSED', 'MANUSCRIPT_VERSION_DECIDED',
-  'ARTWORK_READY', 'ARTWORK_REPLACEMENT_REQUESTED',
+  'ARTWORK_READY', 'ARTWORK_REPLACEMENT_REQUESTED', 'ARTWORK_REPLACED',
   'TYPESETTING_READY', 'OUTPUT_VALIDATION_ISSUES',
   'PROOF_READY', 'PROOF_CHANGES_REQUESTED', 'PROOF_APPROVED',
   'PUBLISHED', 'NOTICE_PUBLISHED',
@@ -406,6 +407,20 @@ Automatic image checks are running on its figures. Review the results and approv
     variables: [TITLE, v('artworkUrl', 'Link to the artwork page', 'https://pubflow.example.org/dashboard/artwork')],
   }),
 
+  ARTWORK_REPLACED: def({
+    key: 'ARTWORK_REPLACED', stage: 'Artwork', label: 'Replacement artwork uploaded',
+    recipients: 'Artwork editors (a vendor’s only for the vendor’s journals)',
+    subject: 'Replacement uploaded: {{figure}}, {{title}}',
+    body: `# A replacement file has been uploaded
+
+The author has uploaded a new file for **{{figure}}** of **{{title}}**. The image checks run again; it is waiting for your review.
+
+[Open artwork review →]({{artworkUrl}})`,
+    variables: [TITLE,
+      v('figure', 'The figure (its label, else its file name)', 'Figure 2'),
+      v('artworkUrl', 'Link to the artwork page', 'https://pubflow.example.org/dashboard/artwork')],
+  }),
+
   TYPESETTING_READY: def({
     key: 'TYPESETTING_READY', stage: 'Typesetting', label: 'Ready for typesetting',
     recipients: 'Typesetters (a vendor’s only for the vendor’s journals)',
@@ -490,8 +505,14 @@ The proof of **{{title}}** has gone back to typesetting with the corrections ask
     subject: 'Your article has been published',
     body: `# Congratulations!
 
-**{{title}}** is now published in {{journal}}.`,
-    variables: [TITLE],
+**{{title}}** is now published in {{journal}}.
+
+DOI: {{doi}}
+
+[Read it online →]({{articleUrl}})`,
+    variables: [TITLE,
+      v('doi', 'The DOI (the paragraph is left out when there is none)', '10.1234/pubflow.2026.1'),
+      v('articleUrl', "Link to the article's public page", 'https://pubflow.example.org/press/articles/10.1234/pubflow.2026.1')],
   }),
   NOTICE_PUBLISHED: def({
     key: 'NOTICE_PUBLISHED', stage: 'Publication', label: 'Correction or retraction published',
@@ -749,6 +770,13 @@ export function emailValues(
     case 'REVIEW_DECLINED':
       vars['reviewerName'] = str('reviewerName') || 'A reviewer'
       vars['reason'] = str('reason')
+      break
+    case 'PUBLISHED':
+      vars['doi'] = str('doi')
+      vars['articleUrl'] = str('tenantSlug') && sid ? articleUrl(app, str('tenantSlug'), { id: sid, doi: str('doi') || null }) : ''
+      break
+    case 'ARTWORK_REPLACED':
+      vars['figure'] = str('figure') || 'a figure'
       break
     case 'ARTWORK_REPLACEMENT_REQUESTED':
       vars['figure'] = str('figure') || 'a figure'

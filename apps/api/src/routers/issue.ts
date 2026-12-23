@@ -439,14 +439,16 @@ export const issueRouter = router({
         publishable.map(sub => dispatchStageBots(prisma, queues, sub.id, 'PUBLISHED')),
       )
 
-      // Queue PUBLISHED notifications for each author
+      // Queue PUBLISHED notifications for each author, with the article's
+      // address and DOI (OBS-27).
+      const owner = await prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { slug: true } })
       await Promise.all(
         publishable.map(sub =>
           queues[QUEUES.NOTIFICATION].add(`published-${sub.id}`, {
             type: 'NOTIFICATION',
             to:   [sub.author.email],
             template: 'PUBLISHED',
-            data: { submissionId: sub.id, title: sub.title },
+            data: { submissionId: sub.id, title: sub.title, doi: doiMap.get(sub.id) ?? sub.doi ?? '', tenantSlug: owner?.slug ?? '' },
           })
         )
       )
@@ -454,7 +456,6 @@ export const issueRouter = router({
       // Outside services (X3): each call goes through its adapter (live,
       // test system or mock) and is recorded on the issue or article, in the
       // background — a slow or failing service never fails the publish.
-      const owner = await prisma.tenant.findUnique({ where: { id: user.tenantId }, select: { slug: true } })
 
       // CrossRef metadata deposit
       if (doiEnabled) {

@@ -19,7 +19,7 @@ interface AssetUploadProps {
 
 // The accepted list depends on the asset type — supplementary material
 // (datasets, code, media, documents) used to be held to the image list.
-function detectAssetMime(file: File, accepted: Record<string, string>): string {
+export function detectAssetMime(file: File, accepted: Record<string, string>): string {
   if (file.type && accepted[file.type]) return file.type
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   return ASSET_EXTENSION_MIME[ext] ?? file.type

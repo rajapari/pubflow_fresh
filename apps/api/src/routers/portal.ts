@@ -20,6 +20,28 @@ const publicCoAuthors = (raw: unknown): PublicCoAuthor[] =>
 
 const imageFiles = { where: { kind: { in: ['LOGO', 'COVER'] as ('LOGO' | 'COVER')[] } }, select: { id: true, kind: true } }
 
+// DEF-19: readers get one file per format, the newest that was made, and
+// never one whose validation failed (an older or failed EPUB used to be
+// listed next to the good one, and could be downloaded).
+const PUBLIC_FORMATS = ['PDF_PRINT', 'PDF_WEB', 'HTML', 'EPUB', 'JATS_XML'] as const
+const publicOutputQuery = {
+  where:   { status: 'COMPLETED' as const, format: { in: [...PUBLIC_FORMATS] } },
+  select:  { id: true, format: true, fileSizeBytes: true, createdAt: true, validationReport: true },
+  orderBy: { createdAt: 'desc' as const },
+}
+function publicOutputs<T extends { id: string; format: string; validationReport: unknown }>(outputs: T[]): Array<Omit<T, 'validationReport'>> {
+  const seen = new Set<string>()
+  const out: Array<Omit<T, 'validationReport'>> = []
+  for (const { validationReport, ...o } of outputs) { // newest first
+    if (seen.has(o.format)) continue
+    seen.add(o.format)
+    const status = (validationReport as { status?: string } | null)?.status
+    if (status === 'fail' || status === 'error') continue
+    out.push(o)
+  }
+  return out
+}
+
 export const portalRouter = router({
   journal: publicProcedure
     .input(z.object({ tenantSlug: z.string() }))
@@ -121,11 +143,7 @@ export const portalRouter = router({
             select:  { id: true, type: true, title: true, body: true, publishedAt: true },
             orderBy: { publishedAt: 'desc' },
           },
-          outputs: {
-            where:   { status: 'COMPLETED', format: { in: ['PDF_PRINT', 'PDF_WEB', 'HTML', 'EPUB', 'JATS_XML'] } },
-            select:  { id: true, format: true, fileSizeBytes: true, createdAt: true },
-            orderBy: { createdAt: 'desc' },
-          },
+          outputs: publicOutputQuery,
           // Supplementary files an editor has approved.
           assets: {
             where:   { assetType: 'SUPPLEMENTARY', status: 'APPROVED' },
@@ -140,9 +158,10 @@ export const portalRouter = router({
       // An article's own date: a later round of its issue publishes later.
       const publishedAt = s.publishedAt ?? s.issue?.publishedAt ?? null
       const year = publishedAt?.getFullYear() ?? s.issue?.year ?? new Date().getFullYear()
-      const { publication: { setupFiles, ...publication }, issue, assets, ...rest } = s
+      const { publication: { setupFiles, ...publication }, issue, assets, outputs, ...rest } = s
       return {
         ...rest,
+        outputs: publicOutputs(outputs),
         publishedAt,
         supplementary: assets,
         coAuthors: publicCoAuthors(s.coAuthors),
@@ -166,9 +185,11 @@ export const portalRouter = router({
     .query(async ({ ctx, input }) => {
       const output = await ctx.prisma.output.findFirst({
         where:   { id: input.outputId, status: 'COMPLETED', submission: { tenant: { slug: input.tenantSlug }, status: 'PUBLISHED' } },
-        select:  { minioKey: true, format: true },
+        select:  { minioKey: true, format: true, submission: { select: { outputs: publicOutputQuery } } },
       })
-      if (!output) throw new TRPCError({ code: 'NOT_FOUND' })
+      // Only a file the article page lists can be downloaded.
+      if (!output || !publicOutputs(output.submission.outputs).some(o => o.id === input.outputId))
+        throw new TRPCError({ code: 'NOT_FOUND' })
       const url = await ctx.minio.client.presignedGetObject(ctx.minio.bucket, output.minioKey, 3600)
       return { url, format: output.format }
     }),

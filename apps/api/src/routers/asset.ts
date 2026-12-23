@@ -8,6 +8,7 @@ import {
   PRODUCTION_STATUSES,
 } from '@pubflow/types'
 import { checkAsset, minioReader } from '../lib/file-inspect.js'
+import { notifyRole } from '../lib/bot-dispatch.js'
 import type { Prisma } from '@pubflow/db'
 
 function assertAcceptedType(assetType: AssetType, mimeType: string, filename: string) {
@@ -187,7 +188,7 @@ export const assetRouter = router({
 
       // assetId comes from the client, so the update branch below must never
       // reach an asset that belongs to another submission (or tenant).
-      const existing = await ctx.prisma.asset.findUnique({ where: { id: input.assetId }, select: { submissionId: true } })
+      const existing = await ctx.prisma.asset.findUnique({ where: { id: input.assetId }, select: { submissionId: true, figureLabel: true, filename: true } })
       if (existing && existing.submissionId !== input.submissionId) {
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Not authorized to replace this asset' })
       }
@@ -245,6 +246,12 @@ export const assetRouter = router({
           tasks: ['VALIDATE_DPI', 'EXTRACT_METADATA', 'GENERATE_THUMBNAIL'],
           // Minimum dpi comes from the journal's production settings (image bot).
         })
+      }
+
+      // OBS-25: the artwork editors hear that a replacement has come.
+      if (existing && submission.status !== 'DRAFT' && !ASSET_EDITOR_ROLES.includes(ctx.user.role)) {
+        await notifyRole(ctx.prisma, ctx.queues, submission.id, ['ARTWORK_EDITOR'], 'ARTWORK_REPLACED',
+          { figure: existing.figureLabel || existing.filename })
       }
 
       return asset
