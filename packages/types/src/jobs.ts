@@ -396,7 +396,8 @@ export const ContentJobSchema = z.object({
   submissionId: z.string().uuid(),
   // The QUEUED row this job fills (for outputs: the master to use).
   masterId: z.string().uuid(),
-  action: z.enum(['build', 'edit', 'outputs']),
+  // artwork (F0): the approved figures put into the master in use.
+  action: z.enum(['build', 'edit', 'outputs', 'artwork']),
   editMinioKey: z.string().optional(),
   editFormat: z.enum(['docx', 'odt', 'xml']).optional(),
   generate: z.array(z.enum(['PDF_WEB', 'PDF_PRINT', 'EPUB', 'HTML', 'JATS_XML'])).default([]),

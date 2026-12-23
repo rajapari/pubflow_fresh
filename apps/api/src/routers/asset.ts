@@ -9,6 +9,7 @@ import {
 } from '@pubflow/types'
 import { checkAsset, minioReader } from '../lib/file-inspect.js'
 import { notifyRole } from '../lib/bot-dispatch.js'
+import { refreshArtwork } from '../lib/content-master.js'
 import type { Prisma } from '@pubflow/db'
 
 function assertAcceptedType(assetType: AssetType, mimeType: string, filename: string) {
@@ -321,7 +322,7 @@ export const assetRouter = router({
       })
       if (!existing) throw new TRPCError({ code: 'NOT_FOUND' })
 
-      return ctx.prisma.asset.update({
+      const approved = await ctx.prisma.asset.update({
         where: { id: input.id },
         data: {
           status: 'APPROVED',
@@ -332,6 +333,10 @@ export const assetRouter = router({
           metadata: metadataWithout(existing.metadata, 'qa', 'rejectionReason', 'rejectedAt', 'captionCheck'),
         },
       })
+      // F0: the approved file goes into the typeset files.
+      if (existing.assetType === 'FIGURE')
+        await refreshArtwork(ctx.prisma, ctx.queues, existing.submissionId, ctx.user.id, `Artwork approved: ${existing.figureLabel || existing.filename}`)
+      return approved
     }),
 
   // OBS-42: correct a figure's label, caption or alt text — say, after a
@@ -358,13 +363,20 @@ export const assetRouter = router({
       if (asset.submission.status === 'PUBLISHED')
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'The article is published: a change now needs a correction notice.' })
       const clean = (v: string | undefined) => (v === undefined ? undefined : v.trim() || null)
-      return ctx.prisma.asset.update({
+      const updated = await ctx.prisma.asset.update({
         where: { id: asset.id },
         data: {
           figureLabel: clean(input.figureLabel), caption: clean(input.caption), altText: clean(input.altText),
           metadata: metadataWithout(asset.metadata, 'captionCheck'),
         },
       })
+      // F0 (OBS-43): an approved figure's label, caption and alt text are
+      // what the typeset files show, so a change rebuilds the master's
+      // figures, and PDFs made before it are out of date.
+      const changed = (['figureLabel', 'caption', 'altText'] as const).some(k => (updated[k] ?? null) !== (asset[k] ?? null))
+      if (changed && asset.status === 'APPROVED' && asset.assetType === 'FIGURE')
+        await refreshArtwork(ctx.prisma, ctx.queues, asset.submissionId, ctx.user.id, `Figure details changed: ${updated.figureLabel || asset.filename}`)
+      return updated
     }),
 
   // Reject asset with revision feedback (editors only)

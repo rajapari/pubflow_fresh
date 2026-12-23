@@ -81,7 +81,7 @@ export function FigureDetailsEditor({ asset, onSaved }: {
       <label className="block">Label<input className={field} value={label} onChange={e => setLabel(e.target.value)} /></label>
       <label className="block">Caption<textarea className={field} rows={2} value={caption} onChange={e => setCaption(e.target.value)} /></label>
       <label className="block">Alt text<textarea className={field} rows={2} value={alt} onChange={e => setAlt(e.target.value)} /></label>
-      <p className="text-gray-500">For now the typeset PDF, EPUB and HTML take each figure and its caption from the manuscript, not from here. Change the caption in the manuscript too.</p>
+      <p className="text-gray-500">Once the figure is approved, the typeset PDF, EPUB and HTML use this file with this label, caption and alt text, in place of the manuscript&apos;s figure with the same number. A change makes earlier PDFs out of date.</p>
       <div className="flex gap-3">
         <button onClick={submit} disabled={save.isPending} className="font-medium text-blue-700 hover:underline">
           {flagged ? 'Save (they fit the new file)' : 'Save'}

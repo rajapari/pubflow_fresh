@@ -14,7 +14,7 @@ const STATUS_STYLE: Record<string, string> = {
   COMPLETED: 'bg-green-50 text-green-700', FAILED: 'bg-red-50 text-red-700', RETRYING: 'bg-amber-50 text-amber-700',
 }
 const VALIDATION_STYLE: Record<string, string> = { pass: 'text-green-700', warn: 'text-amber-700', fail: 'text-red-700', error: 'text-gray-500' }
-const SOURCE_LABEL: Record<string, string> = { manuscript: 'from the manuscript', edit: 'from an edited file', assembled: 'assembled from its parts' }
+const SOURCE_LABEL: Record<string, string> = { manuscript: 'from the manuscript', edit: 'from an edited file', assembled: 'assembled from its parts', artwork: 'with the approved artwork put in' }
 const FORMAT_LABEL: Record<string, string> = { PDF_WEB: 'PDF', PDF_PRINT: 'Print PDF', EPUB: 'EPUB', HTML: 'HTML', JATS_XML: 'XML' }
 
 export function ContentMasterPanel({ submissionId }: { submissionId: string }) {

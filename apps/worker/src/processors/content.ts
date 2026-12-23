@@ -161,6 +161,73 @@ async function mediaPayload(media: Record<string, string>): Promise<Record<strin
   return out
 }
 
+// ── Approved artwork (F0) ────────────────────────────────
+// The master's figures take the artwork approved in PubFlow, with the
+// caption and alt text kept there, matched by figure number. Until F0 the
+// typeset files only ever had the manuscript's own images.
+
+type FigureSpec = { number: number; label: string; href: string; caption?: string; altText?: string; filename: string }
+
+/** "Figure 3", "Fig. 3", or failing a label "fig03.png": the number. */
+export function figureNumberOf(label: string | null, filename: string): number | null {
+  const m = (label ?? '').match(/fig(?:ure)?\.?\s*(\d{1,3})\b/i) ?? filename.match(/fig(?:ure)?[\s_.-]*0*(\d{1,3})(?!\d)/i)
+  return m ? Number(m[1]) : null
+}
+
+const IMAGE_URL = () => process.env.IMAGE_SERVICE_URL ?? 'http://localhost:5002'
+
+/** A file LaTeX, EPUB and HTML can all use: PNG or JPEG as uploaded,
+ *  other raster formats converted to a full-size PNG. */
+async function typesettable(data: Buffer): Promise<{ data: Buffer; ext: '.png' | '.jpg' } | null> {
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { data, ext: '.png' }
+  if (data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return { data, ext: '.jpg' }
+  try {
+    const res = await fetch(`${IMAGE_URL()}/process`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: data.toString('base64'), tasks: ['CONVERT_FORMAT'] }),
+    })
+    if (!res.ok) return null
+    const body = await res.json() as { processed?: string; mimeType?: string }
+    if (!body.processed || body.mimeType !== 'image/png') return null
+    return { data: Buffer.from(body.processed, 'base64'), ext: '.png' }
+  } catch {
+    return null
+  }
+}
+
+/** The approved figures to put in the master, their files (base64, under
+ *  artwork/) and notes on any that can't be used. */
+export async function approvedArtwork(submissionId: string): Promise<{ figures: FigureSpec[]; media: Record<string, string>; notes: string[] }> {
+  const assets = await prisma.asset.findMany({
+    where: { submissionId, assetType: 'FIGURE' },
+    orderBy: { uploadedAt: 'desc' },
+    select: { filename: true, figureLabel: true, caption: true, altText: true, status: true, minioKey: true, metadata: true },
+  })
+  const figures: FigureSpec[] = [], media: Record<string, string> = {}, notes: string[] = []
+  const taken = new Set<number>()
+  for (const a of assets) {
+    const n = figureNumberOf(a.figureLabel, a.filename)
+    if (n === null) { notes.push(`${a.filename} has no figure number (label), so it can't be placed.`); continue }
+    const label = `Figure ${n}`
+    if (a.status !== 'APPROVED') {
+      if (!taken.has(n)) notes.push(`${label} (${a.filename}) is not approved yet: the last approved file, or the manuscript's image, is used.`)
+      continue
+    }
+    if (taken.has(n)) { notes.push(`${a.filename} is an older approved file for ${label}; the newest is used.`); continue }
+    taken.add(n)
+    if ((a.metadata as { vector?: unknown } | null)?.vector) {
+      notes.push(`${label} (${a.filename}) is a vector figure: it is placed once its print and web versions are made (F1). The manuscript's image is used.`)
+      continue
+    }
+    const file = await typesettable(await downloadFromMinio(a.minioKey))
+    if (!file) { notes.push(`${label} (${a.filename}) couldn't be converted for typesetting: the manuscript's image is used.`); continue }
+    const href = `artwork/figure-${n}${file.ext}`
+    media[href] = file.data.toString('base64')
+    figures.push({ number: n, label, href, filename: a.filename, ...(a.caption ? { caption: a.caption } : {}), ...(a.altText ? { altText: a.altText } : {}) })
+  }
+  return { figures, media, notes }
+}
+
 /** Store a finished build as the next version and make it the latest. */
 async function store(
   masterId: string, submissionId: string, kind: MasterKind, reply: MasterReply,
@@ -201,7 +268,7 @@ async function store(
     await tx.workflowLog.create({
       data: {
         submissionId, toStatus: sub.status, performedBy: row.createdById ?? 'SYSTEM',
-        note: `Content master v${version} (${masterFormat(kind)}) ${row.source === 'edit' ? 'from an edited file' : row.source === 'assembled' ? 'assembled from its parts' : 'built from the manuscript'}`,
+        note: `Content master v${version} (${masterFormat(kind)}) ${row.source === 'edit' ? 'from an edited file' : row.source === 'assembled' ? 'assembled from its parts' : row.source === 'artwork' ? 'with the approved artwork put in again' : 'built from the manuscript'}`,
         metadata: { masterId, version, validation: validation.status } as Prisma.InputJsonValue,
       },
     })
@@ -217,8 +284,9 @@ async function partMaster(partId: string, title: string) {
   if (!ms) throw new UnrecoverableError(`"${title}" has no manuscript yet, so the book cannot be assembled.`)
   const row = await prisma.contentMaster.create({ data: { submissionId: partId, kind: 'BITS', source: 'manuscript', sourceManuscriptId: ms.id, status: 'PROCESSING' } })
   const { meta, flavour } = await recordMeta(partId)
-  const reply = await contentServices.call<MasterReply>('/master', { kind: 'part', inputFormat: ms.format, content: ms.content.toString('base64'), meta, jatsFlavour: flavour })
-  return store(row.id, partId, 'part', reply)
+  const art = await approvedArtwork(partId)
+  const reply = await contentServices.call<MasterReply>('/master', { kind: 'part', inputFormat: ms.format, content: ms.content.toString('base64'), meta, jatsFlavour: flavour, figures: art.figures })
+  return store(row.id, partId, 'part', { ...reply, media: { ...reply.media, ...art.media } }, {}, art.notes)
 }
 
 async function assembleBook(d: ContentJob) {
@@ -249,7 +317,9 @@ async function assembleBook(d: ContentJob) {
 
 async function buildFromFile(d: ContentJob, kind: Exclude<MasterKind, 'assembled'>, input: { format: string; content: Buffer }) {
   const { meta, flavour } = await recordMeta(d.submissionId)
-  const reply = await contentServices.call<MasterReply>('/master', { kind, inputFormat: input.format, content: input.content.toString('base64'), meta, jatsFlavour: flavour })
+  const art = await approvedArtwork(d.submissionId)
+  const built = await contentServices.call<MasterReply>('/master', { kind, inputFormat: input.format, content: input.content.toString('base64'), meta, jatsFlavour: flavour, figures: art.figures })
+  const reply = { ...built, media: { ...built.media, ...art.media } }
   // An XML edit keeps the images of the version it was made from: a
   // restored master (W2) its own, an edit those of the master in use.
   let media: Record<string, string> = {}
@@ -260,7 +330,7 @@ async function buildFromFile(d: ContentJob, kind: Exclude<MasterKind, 'assembled
     const prev = restored ?? await prisma.contentMaster.findFirst({ where: { submissionId: d.submissionId, isLatest: true, status: 'COMPLETED' } })
     media = (prev?.media ?? {}) as Record<string, string>
   }
-  return store(d.masterId, d.submissionId, kind, reply, media)
+  return store(d.masterId, d.submissionId, kind, reply, media, art.notes)
 }
 
 // ── Outputs ──────────────────────────────────────────────
@@ -323,7 +393,14 @@ export async function contentProcessor(job: Job) {
     const kind = masterKindFor(sub.workflowKey)
     if (!kind) throw new UnrecoverableError(`A ${workflowFor(sub.workflowKey).name.toLowerCase()} has no text of its own: each of its volumes has a master.`)
     let master
-    if (d.action === 'edit') {
+    if (d.action === 'artwork') {
+      // F0: the approved artwork put into the master in use, keeping its
+      // text: corrections and edits made to it are not lost.
+      if (kind === 'assembled') throw new UnrecoverableError('Artwork goes into each chapter or entry; assemble the book again after.')
+      const current = await prisma.contentMaster.findFirst({ where: { submissionId: d.submissionId, isLatest: true, status: 'COMPLETED' } })
+      if (!current?.minioKey) throw new UnrecoverableError('There is no master yet to put the artwork into.')
+      master = await buildFromFile({ ...d, editMinioKey: current.minioKey }, kind, { format: 'xml', content: await downloadFromMinio(current.minioKey) })
+    } else if (d.action === 'edit') {
       if (kind === 'assembled') throw new UnrecoverableError('Edit the chapter or entry itself, then assemble the book again.')
       if (!d.editMinioKey || !d.editFormat) throw new UnrecoverableError('No edited file was sent.')
       master = await buildFromFile(d, kind, { format: d.editFormat, content: await downloadFromMinio(d.editMinioKey) })

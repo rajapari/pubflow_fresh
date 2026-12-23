@@ -277,7 +277,7 @@ export const proofReviewRouter = router({
       const first = await ctx.prisma.proofReview.findUniqueOrThrow({ where: { id: input.id }, select: { submissionId: true } })
       await moveOpenRoundsToNewestPdf(ctx.prisma, first.submissionId)
       const review = await ctx.prisma.proofReview.findUniqueOrThrow({
-        where: { id: input.id }, include: { output: { select: { generatedAt: true, createdAt: true } } },
+        where: { id: input.id }, include: { output: { select: { generatedAt: true, createdAt: true, masterId: true } } },
       })
 
       // Only the assigned reviewer can submit
@@ -300,7 +300,7 @@ export const proofReviewRouter = router({
       // DEF-21: a PDF made before the manuscript last changed can't be
       // approved; asking for corrections to it is still fine.
       if (input.status === 'APPROVED' && review.output) {
-        const stale = await pdfOutdatedBy(ctx.prisma, review.submissionId, review.output.generatedAt ?? review.output.createdAt)
+        const stale = await pdfOutdatedBy(ctx.prisma, review.submissionId, review.output.generatedAt ?? review.output.createdAt, review.output.masterId)
         if (stale) throw new TRPCError({ code: 'BAD_REQUEST', message: `This PDF is out of date: ${stale[0].toLowerCase() + stale.slice(1)} after it was made. Once the paper is typeset again, this proof moves to the new PDF.` })
       }
 
