@@ -3,7 +3,7 @@ import { TRPCError } from '@trpc/server'
 import { assertAssignable } from '../lib/access-scope.js'
 import { coAuthorAccess } from '../lib/submission-access.js'
 import { router, protectedProcedure } from '../trpc/procedures.js'
-import { MASTER_OUTPUTS, QUEUES, isProductionManager, masterKindFor, mastersOpenAt, workflowFor } from '@pubflow/types'
+import { QUEUES, isProductionManager, masterKindFor, mastersOpenAt, workflowFor } from '@pubflow/types'
 import { hasMaster, queueMasterBuild } from '../lib/content-master.js'
 import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, correctionsConflict, moveOpenRoundsToNewestPdf, pdfOutdatedBy, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
@@ -683,6 +683,10 @@ export const proofReviewRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN' })
       if (!manager && correction.markedById === ctx.user.id && input.status !== 'APPLIED')
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Someone else decides on a correction you marked.' })
+      // DEF-22: "made by hand" closes an accepted correction the bot can't
+      // place (say, a title the Word file words differently).
+      if (input.status === 'APPLIED' && correction.status !== 'ACCEPTED')
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Only an accepted correction can be marked as made.' })
       // Two accepted changes to the same words can't both be applied.
       if (input.status === 'ACCEPTED') {
         const others = await ctx.prisma.proofCorrection.findMany({
@@ -700,6 +704,7 @@ export const proofReviewRouter = router({
           status:       input.status,
           resolvedById: ctx.user.id,
           resolvedAt:   new Date(),
+          ...(input.status === 'APPLIED' ? { note: 'Made by hand.' } : {}),
         },
       })
     }),
@@ -743,12 +748,19 @@ export const proofReviewRouter = router({
           metadata: { recordChange: field, correctionId: c.id },
         } } },
       })
+      // DEF-22: the change is made, so the correction is done. It used to
+      // stay accepted ("not in the text"), since the Word file words the
+      // title differently, and blocked the next round.
+      if (c.status === 'ACCEPTED') await ctx.prisma.proofCorrection.update({
+        where: { id: c.id },
+        data: { status: 'APPLIED', resolvedById: ctx.user.id, resolvedAt: new Date(), note: `Made in the ${field} of the submission record.` },
+      })
       // The master takes these from the record too: rebuild it, as after
       // applying corrections to the manuscript (OBS-39).
       const kind = masterKindFor(sub.workflowKey)
       const rebuilt = !!kind && kind !== 'assembled' && mastersOpenAt(sub.workflowKey, sub.status) && await hasMaster(ctx.prisma, sub.id)
       if (rebuilt) await queueMasterBuild(ctx.prisma, ctx.queues, sub.id, {
-        action: 'build', generate: MASTER_OUTPUTS, createdById: ctx.user.id, note: `Rebuilt after the ${field} changed`,
+        action: 'build', generate: [], createdById: ctx.user.id, note: `Rebuilt after the ${field} changed`,
       })
       return { field, rebuilt }
     }),

@@ -142,6 +142,18 @@ export const typeSettingRouter = router({
         where: { submissionId: sub.id, isLatest: true, status: 'COMPLETED' },
         select: { id: true, kind: true, minioKey: true, media: true },
       })
+      // A rebuild under way (after corrections, or a title change in the
+      // record) would make this file from the old master: a PDF with the
+      // old text that still looks up to date. Wait for it. (Builds older
+      // than half an hour are treated as stuck, not waited on.)
+      if (master) {
+        const building = await prisma.contentMaster.findFirst({
+          where: { submissionId: sub.id, status: { in: ['QUEUED', 'PROCESSING'] }, createdAt: { gt: new Date(Date.now() - 30 * 60_000) } },
+          select: { id: true },
+        })
+        if (building)
+          throw new TRPCError({ code: 'CONFLICT', message: 'The content master is being rebuilt. Generate the file once it is ready (see the content master panel).' })
+      }
       const masterFormat = master ? (master.kind === 'JATS' ? 'jats' : 'bits') : null
       if (!sub.manuscripts[0] && !master)
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'No manuscript uploaded yet' })

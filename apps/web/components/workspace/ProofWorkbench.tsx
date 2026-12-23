@@ -384,6 +384,18 @@ export function ProofWorkbench({ reviewId, height = 'h-[calc(100vh-4rem)]' }: { 
                           </button>
                         </>
                       )}
+                      {c.status === 'ACCEPTED' && (isProductionManager(user?.role) || user?.role === 'TYPESETTER') && (
+                        <button
+                          onClick={async () => {
+                            if (!(await confirm({ title: 'Mark as made by hand?', message: 'Do this only once the change is in the file the paper is typeset from.', confirmLabel: 'Mark as made' }))) return
+                            try { await setCorrM.mutateAsync({ correctionId: c.id, status: 'APPLIED' }); refresh() }
+                            catch (err: any) { toast.error(err.message ?? 'Could not mark the correction') }
+                          }}
+                          className="text-xs text-gray-700 hover:underline"
+                        >
+                          <Check className="inline h-3 w-3" /> Mark as made by hand
+                        </button>
+                      )}
                       {c.status === 'OPEN' && !readonly && (
                         <button
                           onClick={async () => {

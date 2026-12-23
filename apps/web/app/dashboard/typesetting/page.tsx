@@ -103,6 +103,32 @@ function ValidationNote({ report }: { report: any }) {
   )
 }
 
+// OBS-41: the print PDF's preflight result, which decides whether the paper
+// can go to proof. It arrives after the file does.
+function PreflightNote({ report, made }: { report: any; made: Date }) {
+  const row = 'mt-1.5 border-t border-gray-100 pt-1.5 text-xs'
+  if (!report?.status || report.status === 'pending')
+    return <p className={`${row} text-gray-500`}>{Date.now() - made.getTime() < PREFLIGHT_WAIT_MS ? 'Preflight: checking…' : 'Preflight has not reported. Generate the print PDF again if this stays.'}</p>
+  const issues = (Array.isArray(report.checks) ? report.checks : []).filter((c: any) => c.status === 'warn' || c.status === 'fail')
+  const label: Record<string, [string, string]> = {
+    pass: ['Preflight passed', 'text-green-700'], warn: ['Preflight passed with warnings', 'text-amber-700'],
+    fail: ['Preflight failed: this PDF can’t go to proof', 'text-red-700'], error: ['Preflight could not run', 'text-red-700'],
+  }
+  const [text, colour] = label[report.status] ?? [`Preflight: ${report.status}`, 'text-gray-600']
+  return (
+    <div className={row}>
+      <p className={`font-medium ${colour}`}>{text}</p>
+      {issues.length > 0 && (
+        <ul className="mt-0.5 space-y-0.5">
+          {issues.map((c: any) => <li key={c.id} className={c.status === 'fail' ? 'text-red-600' : 'text-amber-700'}><span className="font-medium">{c.label}:</span> {c.detail}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+const PREFLIGHT_WAIT_MS = 5 * 60_000
+const madeAt = (o: { generatedAt?: string | Date | null; createdAt: string | Date }) => new Date(o.generatedAt ?? o.createdAt)
+
 // Layout and accessibility advice: only the points worth a look are listed.
 function CheckNote({ title, report }: { title: string; report: any }) {
   if (!report?.status) return null
@@ -144,8 +170,12 @@ export default function TypesettingPage() {
     { enabled: !!expandedId, refetchInterval: jobsRunning ? 3000 : false }
   )
   useEffect(() => {
-    const outputs = outputsQ.data as Array<{ status: string }> | undefined
-    setJobsRunning(!!outputs?.some(o => o.status === 'QUEUED' || o.status === 'PROCESSING'))
+    const outputs = outputsQ.data as Array<{ status: string; format: string; preflightReport: any; generatedAt: string | null; createdAt: string }> | undefined
+    // OBS-41: also keep looking while a new print PDF waits for preflight.
+    const awaitingPreflight = (o: NonNullable<typeof outputs>[number]) =>
+      o.format === 'PDF_PRINT' && o.status === 'COMPLETED' && (!o.preflightReport?.status || o.preflightReport.status === 'pending')
+      && Date.now() - madeAt(o).getTime() < PREFLIGHT_WAIT_MS
+    setJobsRunning(!!outputs?.some(o => o.status === 'QUEUED' || o.status === 'PROCESSING' || awaitingPreflight(o)))
   }, [outputsQ.data])
 
   const jatsSelected = outputFormat === 'JATS_XML'
@@ -299,6 +329,7 @@ export default function TypesettingPage() {
                               )}
                             </div>
                           </div>
+                          {out.format === 'PDF_PRINT' && out.status === 'COMPLETED' && <PreflightNote report={out.preflightReport} made={madeAt(out)} />}
                           <ValidationNote report={out.validationReport} />
                           <CheckNote title="Page layout" report={out.layoutReport} />
                           <CheckNote title="Accessibility" report={out.accessibilityReport} />

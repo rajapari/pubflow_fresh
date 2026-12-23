@@ -16,7 +16,7 @@
 // re-run typesetting.
 import { Job } from 'bullmq'
 import { Queue } from 'bullmq'
-import { CorrectionApplyJobSchema, MASTER_OUTPUTS, QUEUES, masterFormat, masterKindFor, mastersOpenAt } from '@pubflow/types'
+import { CorrectionApplyJobSchema, QUEUES, masterFormat, masterKindFor, mastersOpenAt } from '@pubflow/types'
 import { getConnection } from '../lib/redis-connection.js'
 import { prisma } from '../lib/prisma.js'
 import { downloadFromMinio, uploadToMinio } from '../lib/storage.js'
@@ -100,7 +100,10 @@ async function rebuildMaster(submissionId: string, requestedById: string): Promi
   })
   contentQueue ??= new Queue(QUEUES.CONTENT, { connection: getConnection() })
   await contentQueue.add('content-master', {
-    type: 'CONTENT', submissionId, masterId: row.id, action: 'build', generate: [...MASTER_OUTPUTS], requestedById,
+    // OBS-40: only the master. The typesetter makes the files they want
+    // from it; generating them all here left PDFs, EPUBs and HTML nobody
+    // asked for.
+    type: 'CONTENT', submissionId, masterId: row.id, action: 'build', generate: [], requestedById,
   }, { attempts: 2, backoff: { type: 'exponential', delay: 10_000 } })
 }
 
