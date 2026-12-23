@@ -4,7 +4,7 @@ import type { AnyRouter } from '@trpc/server'
 import { router, protectedProcedure, editorialProcedure, chiefEditorProcedure, workflowProcedure } from '../trpc/procedures.js'
 import { CreateSubmissionSchema, EditorialDecisionSchema,
          SubmissionStatusSchema, SubmissionStatus,
-         workflowFor, stageOf, findMove, decisionsAt, movesFrom, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
+         workflowFor, stageOf, findMove, decisionsAt, movesFrom, MAX_REVISION_ROUNDS, decisionOnlyStatuses, startableWorkflows, parentWorkflows, starterDocument,
          type WorkflowAction, type WorkflowDefinition } from '@pubflow/types'
 import { MinioStorage } from '../plugins/minio.js'
 import type { PrismaClient } from '@pubflow/db'
@@ -706,7 +706,6 @@ export const submissionRouter = router({
 
       // Revision-round cap: at most 3 author↔reviewer rounds. After the third,
       // the editor must make a final call — accept or reject.
-      const MAX_REVISION_ROUNDS = 3
       const isRevisionDecision  = nextStatus === 'REVISION_REQUIRED'
       if (isRevisionDecision && sub.revisionRound >= MAX_REVISION_ROUNDS)
         throw new TRPCError({

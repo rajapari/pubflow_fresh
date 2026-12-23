@@ -610,11 +610,18 @@ export function findMove(def: WorkflowDefinition, from: string, to: string, acti
   return def.transitions.find(tr => tr.from === from && tr.to === to && (!action || tr.action === action))
 }
 
+/** At most this many author↔reviewer revision rounds; after the last, the
+ *  editor makes a final decision. */
+export const MAX_REVISION_ROUNDS = 3
+
 /** The decisions an editor can record at this stage, in the workflow's
- *  order (at a journal's desk review there is no acceptance). */
-export function decisionsAt(def: WorkflowDefinition, status: string): EditorialDecisionKey[] {
+ *  order (at a journal's desk review there is no acceptance). Given the
+ *  paper's revision round, revisions drop out once the rounds are used up
+ *  (OBS-46: the editor used to find out only when the decision was refused). */
+export function decisionsAt(def: WorkflowDefinition, status: string, revisionRound?: number): EditorialDecisionKey[] {
+  const capped = revisionRound !== undefined && revisionRound >= MAX_REVISION_ROUNDS
   return (Object.entries(def.decisions) as Array<[EditorialDecisionKey, string | undefined]>)
-    .filter(([, to]) => to && findMove(def, status, to, 'decision'))
+    .filter(([, to]) => to && findMove(def, status, to, 'decision') && !(capped && to === 'REVISION_REQUIRED'))
     .map(([d]) => d)
 }
 

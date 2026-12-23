@@ -11,7 +11,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog'
 import { formatDate, labelFor } from '@/lib/utils'
 import { useAuth } from '@/hooks/useAuth'
 import { useActionLock } from '@/hooks/useActionLock'
-import { hasMinRole, isEditorialStaff, workflowFor, decisionsAt, stageOf, nextAdvance, takesDecision, type UserRole } from '@pubflow/types'
+import { hasMinRole, isEditorialStaff, workflowFor, decisionsAt, stageOf, nextAdvance, takesDecision, MAX_REVISION_ROUNDS, type UserRole } from '@pubflow/types'
 
 const TABS = [
   // Books (X4): contracted books in their editing rounds, or waiting for
@@ -46,6 +46,7 @@ interface DecisionModal {
   submissionTitle: string
   currentStatus: string
   workflowKey?: string | null
+  revisionRound: number
 }
 
 export default function EditorialPage() {
@@ -389,7 +390,7 @@ Assign this reviewer anyway?`,
                           {/* Editorial decision (for DESK_REVIEW or PEER_REVIEW stage) */}
                           {canDecide && takesDecision(flow, sub.status) && (
                             <button
-                              onClick={() => setDecisionModal({ submissionId: sub.id, submissionTitle: sub.title, currentStatus: sub.status, workflowKey: (sub as { workflowKey?: string | null }).workflowKey })}
+                              onClick={() => setDecisionModal({ submissionId: sub.id, submissionTitle: sub.title, currentStatus: sub.status, workflowKey: (sub as { workflowKey?: string | null }).workflowKey, revisionRound: (sub as { revisionRound?: number }).revisionRound ?? 0 })}
                               className="flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 transition-colors"
                             >
                               <CheckCircle size={12} />
@@ -625,10 +626,20 @@ Assign this reviewer anyway?`,
                 <option value="" disabled>Choose a decision…</option>
                 {/* Only what the workflow allows here (at desk review: desk
                     reject; accepting there needs peer review first). */}
-                {decisionsAt(workflowFor(decisionModal.workflowKey), decisionModal.currentStatus).map(d => (
+                {decisionsAt(workflowFor(decisionModal.workflowKey), decisionModal.currentStatus, decisionModal.revisionRound).map(d => (
                   <option key={d} value={d}>{DECISION_LABELS[d]}</option>
                 ))}
               </select>
+              {/* OBS-46: say where the paper stands against the round limit. */}
+              {decisionModal.revisionRound >= MAX_REVISION_ROUNDS ? (
+                <p className="mt-1.5 text-xs text-amber-700">
+                  All {MAX_REVISION_ROUNDS} revision rounds are used, so no further revision can be asked for. Accept or reject.
+                </p>
+              ) : decisionModal.revisionRound === MAX_REVISION_ROUNDS - 1 && (decision === 'MINOR_REVISION' || decision === 'MAJOR_REVISION') ? (
+                <p className="mt-1.5 text-xs text-amber-700">
+                  This is the last revision round allowed ({MAX_REVISION_ROUNDS} of {MAX_REVISION_ROUNDS}). After it, the paper must be accepted or rejected. Consider saying so in the letter.
+                </p>
+              ) : null}
             </div>
             <div>
               <div className="mb-1 flex items-center justify-between">
