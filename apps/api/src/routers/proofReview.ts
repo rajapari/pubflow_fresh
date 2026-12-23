@@ -8,6 +8,9 @@ import { hasMaster, queueMasterBuild } from '../lib/content-master.js'
 import { PDF_OUTPUT_FORMATS, PROOF_DECIDED_STATUSES, assertReadyForProof, correctionsConflict, moveOpenRoundsToNewestPdf, pdfOutdatedBy, proofRounds, unappliedCorrections } from '../lib/proof-gates.js'
 import { dispatchStageBots } from '../lib/bot-dispatch.js'
 
+/** Add a line to a correction's note without losing what was there. */
+const withNote = (note: string | null, line: string) => (note ? `${note} — ${line}` : line)
+
 export const proofReviewRouter = router({
   // List all proof reviews for a submission
   listForSubmission: protectedProcedure
@@ -704,7 +707,9 @@ export const proofReviewRouter = router({
           status:       input.status,
           resolvedById: ctx.user.id,
           resolvedAt:   new Date(),
-          ...(input.status === 'APPLIED' ? { note: 'Made by hand.' } : {}),
+          // OBS-45: the proofreader's note (and any bot note) stays; how it
+          // was made is added after it.
+          ...(input.status === 'APPLIED' ? { note: withNote(correction.note, 'Made by hand.') } : {}),
         },
       })
     }),
@@ -753,7 +758,7 @@ export const proofReviewRouter = router({
       // title differently, and blocked the next round.
       if (c.status === 'ACCEPTED') await ctx.prisma.proofCorrection.update({
         where: { id: c.id },
-        data: { status: 'APPLIED', resolvedById: ctx.user.id, resolvedAt: new Date(), note: `Made in the ${field} of the submission record.` },
+        data: { status: 'APPLIED', resolvedById: ctx.user.id, resolvedAt: new Date(), note: withNote(c.note, `Made in the ${field} of the submission record.`) },
       })
       // The master takes these from the record too: rebuild it, as after
       // applying corrections to the manuscript (OBS-39).

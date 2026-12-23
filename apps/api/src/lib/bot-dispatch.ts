@@ -226,13 +226,12 @@ export async function dispatchStageBots(
         break
       }
 
-      // Entering proof review: tell the editors and proofreaders. The author
-      // hears when they are given a proof round to check (proofReview.assign);
-      // also emailing them here sent the same "Proof ready" several times.
-      case 'PROOF_REVIEW': {
-        await notifyRole(prisma, queues, submissionId, ['PROOF_READER', 'EDITOR_IN_CHIEF'], 'PROOF_READY')
+      // Entering proof review emails nobody (OBS-44). "Proof ready" goes to
+      // each person given a proof round (proofReview.assign); emailing every
+      // proofreader here reached people never assigned to the paper, before
+      // anyone was.
+      case 'PROOF_REVIEW':
         break
-      }
 
       // Proof approved: the article is ready to publish or go into an issue.
       case 'APPROVED': {

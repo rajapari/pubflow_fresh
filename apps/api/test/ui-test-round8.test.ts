@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { prisma } from '../src/lib/prisma.js'
 import { assertReadyForProof } from '../src/lib/proof-gates.js'
-import { makeCaller, registerTestFileForCleanup } from './caller.js'
+import { QUEUES } from '@pubflow/types'
+import { dispatchStageBots } from '../src/lib/bot-dispatch.js'
+import { getQueues, makeCaller, registerTestFileForCleanup } from './caller.js'
 import { createProofFixture, type ApiFixture } from './fixtures.js'
 
 let fx: ApiFixture
@@ -66,7 +68,10 @@ describe('DEF-22: closing a correction the manuscript can’t take', () => {
     const accepted = await mk('ACCEPTED')
     await expect(reader.proofReview.setCorrectionStatus({ correctionId: accepted.id, status: 'APPLIED' })).rejects.toThrow(/production staff/)
     await production.proofReview.setCorrectionStatus({ correctionId: accepted.id, status: 'APPLIED' })
-    expect(await prisma.proofCorrection.findUniqueOrThrow({ where: { id: accepted.id } })).toMatchObject({ status: 'APPLIED', note: 'Made by hand.' })
+    expect(await prisma.proofCorrection.findUniqueOrThrow({ where: { id: accepted.id } })).toMatchObject({
+      // OBS-45 (round 9): the earlier note stays, with how it was made after it.
+      status: 'APPLIED', note: 'Target text not found in the manuscript — apply manually. — Made by hand.',
+    })
   })
 })
 
@@ -107,5 +112,16 @@ describe('OBS-42: a replaced figure’s caption is checked', () => {
     expect((await prisma.asset.findUniqueOrThrow({ where: { id: a.id } })).metadata).not.toHaveProperty('captionCheck')
     const published = await figure('PUBLISHED')
     await expect(artwork.asset.updateDetails({ id: published.id, caption: 'x' })).rejects.toThrow(/published/)
+  })
+})
+
+describe('OBS-44 (round 9): entering proof review', () => {
+  it('emails nobody until someone is given a proof round', async () => {
+    const sub = await paper()
+    await dispatchStageBots(prisma, getQueues(), sub.id, 'PROOF_REVIEW')
+    const jobs = await getQueues()[QUEUES.NOTIFICATION].getJobs(['waiting', 'delayed', 'prioritized', 'active', 'completed', 'failed'], 0, 5000)
+    const ready = jobs.map(j => j.data as { template: string; data: Record<string, unknown> })
+      .filter(d => d.data?.['submissionId'] === sub.id && d.template === 'PROOF_READY')
+    expect(ready).toEqual([])
   })
 })
