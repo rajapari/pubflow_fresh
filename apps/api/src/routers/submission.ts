@@ -1663,10 +1663,13 @@ export const submissionRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const { user, prisma } = ctx
-      const sub = await prisma.submission.findFirst({
-        where: { id: input.id, tenantId: user.tenantId, authorId: user.id },
-      })
-      if (!sub) throw new TRPCError({ code: 'NOT_FOUND' })
+      const sub = await prisma.submission.findFirst({ where: { id: input.id, tenantId: user.tenantId } })
+      // Someone else's paper stays "not found", unless they're its co-author:
+      // then they're told why.
+      if (!sub || (sub.authorId !== user.id && !(await coAuthorAccess(prisma, user, sub.id))))
+        throw new TRPCError({ code: 'NOT_FOUND' })
+      if (sub.authorId !== user.id)
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'Only the corresponding author can change the licence, copyright agreement and statements.' })
       if (!['DRAFT', 'SUBMITTED', 'REVISION_REQUIRED', 'REVISED'].includes(sub.status))
         throw new TRPCError({ code: 'BAD_REQUEST', message: `Cannot edit compliance info while ${sub.status}` })
       if (input.licenseType) await assertLicenceOffered(prisma, user.tenantId, sub.publicationId, input.licenseType)

@@ -43,4 +43,23 @@ describe('DEF-24: the author saves the licence and statements on a draft', () =>
     await author.submission.updateCompliance(page({ agreeToCopyright: false }))
     expect((await prisma.submission.findUniqueOrThrow({ where: { id: sub.id } })).copyrightAgreedAt).toBeNull()
   })
+
+  it('a co-author is told only the corresponding author can; a stranger finds nothing', async () => {
+    const mk = (tag: string) => prisma.user.create({
+      data: { tenantId: fx.tenantId, keycloakId: `kc-r13-${randomUUID()}`, email: `${tag}-${randomUUID().slice(0, 8)}@test.local`, role: 'AUTHOR' },
+    })
+    const co = await mk('co'), stranger = await mk('stranger')
+    const sub = await prisma.submission.create({
+      data: {
+        tenantId: fx.tenantId, publicationId: fx.publicationId, authorId: fx.authorId, title: `Round 13 ${randomUUID().slice(0, 6)}`, status: 'DRAFT',
+        coAuthors: [{ name: 'Co Author', email: co.email }],
+      },
+    })
+    await prisma.coAuthorAccess.create({ data: { submissionId: sub.id, email: co.email, level: 'EDIT' } })
+    const input = { id: sub.id, licenseType: 'CC_BY' as const, agreeToCopyright: true }
+    await expect(makeCaller({ id: co.id, tenantId: fx.tenantId, role: 'AUTHOR', email: co.email }).submission.updateCompliance(input))
+      .rejects.toThrow(/Only the corresponding author/)
+    await expect(makeCaller({ id: stranger.id, tenantId: fx.tenantId, role: 'AUTHOR', email: stranger.email }).submission.updateCompliance(input))
+      .rejects.toThrow(/NOT_FOUND/)
+  })
 })
